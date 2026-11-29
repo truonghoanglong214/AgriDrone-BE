@@ -216,6 +216,15 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 return PrepareFailure("DRONE_CAPABILITY_MISMATCH", "The drone does not satisfy the pinned service capabilities.");
             }
 
+            var missionBoundaryVersionId = await ResolveAndPinFollowUpBoundaryAsync(
+                order, request.ActorId, now, token);
+            if (!order.RequiresBaselineMapping && !missionBoundaryVersionId.HasValue)
+            {
+                return PrepareFailure(
+                    "FOLLOW_UP_BOUNDARY_NOT_FOUND",
+                    "A Follow-up Order requires an approved farm boundary.");
+            }
+
             var lastAttemptIndex = await db.Set<CaptureAttempt>()
                 .Where(value => value.OrderId == order.Id)
                 .MaxAsync(value => (int?)value.AttemptIndex, token);
@@ -238,7 +247,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 order.TenantId,
                 order.FarmId,
                 [],
-                order.FarmBoundaryVersionId,
+                missionBoundaryVersionId,
                 drone.Id,
                 request.ActorId,
                 missionCode,
@@ -1923,6 +1932,15 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (isDiseaseCapture)
                 appointment.ConfirmDiseaseCaptureByManager(request.ActorId, now);
 
+            var missionBoundaryVersionId = parentMission?.FarmBoundaryVersionId
+                ?? await ResolveAndPinFollowUpBoundaryAsync(order, request.ActorId, now, token);
+            if (!order.RequiresBaselineMapping && !missionBoundaryVersionId.HasValue)
+            {
+                return ReflightFailure(
+                    "FOLLOW_UP_BOUNDARY_NOT_FOUND",
+                    "A Follow-up Order requires an approved farm boundary.");
+            }
+
             var successorId = Guid.CreateVersion7();
             using var flightParameters = JsonSerializer.SerializeToDocument(new
             {
@@ -1940,7 +1958,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 order.TenantId,
                 order.FarmId,
                 parentMission?.ScopeZoneIds ?? [],
-                parentMission?.FarmBoundaryVersionId ?? order.FarmBoundaryVersionId,
+                missionBoundaryVersionId,
                 drone.Id,
                 request.ActorId,
                 $"V3R{parent.AttemptIndex + 1}-{order.Id:N}",
@@ -2739,6 +2757,62 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             """);
         command.Parameters.Add(new NpgsqlParameter("actor_id", actorId));
         return await command.ExecuteScalarAsync(token) is Guid;
+    }
+
+    private async Task<Guid?> ResolveAndPinFollowUpBoundaryAsync(
+        SurveyOrder order,
+        Guid actorId,
+        DateTimeOffset now,
+        CancellationToken token)
+    {
+        if (order.FarmBoundaryVersionId is Guid existingBoundaryId &&
+            existingBoundaryId != Guid.Empty)
+        {
+            return existingBoundaryId;
+        }
+
+        if (order.RequiresBaselineMapping)
+        {
+            return null;
+        }
+
+        await using var command = CreateCommand(
+            """
+            SELECT id
+            FROM farm.farm_boundaries
+            WHERE tenant_id = @tenant_id
+              AND farm_id = @farm_id
+              AND status = 'APPROVED'::system.farm_boundary_status
+            LIMIT 1
+            FOR SHARE
+            """);
+        command.Parameters.Add(new NpgsqlParameter("tenant_id", order.TenantId));
+        command.Parameters.Add(new NpgsqlParameter("farm_id", order.FarmId));
+
+        Guid? boundaryId = await command.ExecuteScalarAsync(token) is Guid approvedId && approvedId != Guid.Empty
+            ? approvedId
+            : null;
+
+        if (!boundaryId.HasValue)
+        {
+            var mapId = order.FarmBaseMapVersionId ?? order.BaselineMapVersionId;
+            if (mapId.HasValue)
+            {
+                boundaryId = await db.Set<FarmBaseMapVersion>()
+                    .AsNoTracking()
+                    .Where(m => m.Id == mapId.Value && m.TenantId == order.TenantId && m.FarmId == order.FarmId)
+                    .Select(m => m.FarmBoundaryVersionId)
+                    .SingleOrDefaultAsync(token);
+            }
+        }
+
+        if (boundaryId is Guid resolved && resolved != Guid.Empty)
+        {
+            order.PinFollowUpFarmBoundary(resolved, actorId, now);
+            return resolved;
+        }
+
+        return null;
     }
 
     private static string GetErrorMessage(Exception exception)

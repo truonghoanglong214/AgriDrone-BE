@@ -75,6 +75,11 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
             var baselineId = prerequisites.FarmBaseline.V3BaselineMapVersionId ??
                 prerequisites.FarmBaseline.CurrentPublishedBaseMapVersionId.Value;
             order.SetBaselineMapVersion(baselineId, order.Version, context.ApprovedAt);
+            if (prerequisites.FarmBaseline.FarmBoundaryVersionId is Guid boundaryId &&
+                boundaryId != Guid.Empty)
+            {
+                order.PinFollowUpFarmBoundary(boundaryId, context.ActorId, context.ApprovedAt);
+            }
             if (primaryAssignmentId is null)
             {
                 order.AssignManager(managerId);
