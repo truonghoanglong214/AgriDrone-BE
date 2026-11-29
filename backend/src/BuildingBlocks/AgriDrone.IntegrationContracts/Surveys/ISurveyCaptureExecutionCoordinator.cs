@@ -183,6 +183,27 @@ public record ReopenCaptureInputManifestResult(
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
+public record RejectCaptureQualityRequest(
+    Guid OrderId,
+    uint ExpectedOrderVersion,
+    Guid AttemptId,
+    uint ExpectedAttemptVersion,
+    Guid ActorId,
+    Guid CorrelationId,
+    Guid OperationId,
+    string PayloadFingerprint,
+    string Reason,
+    string TechnicalQualityEvidence);
+
+public record RejectCaptureQualityResult(
+    bool Success,
+    Guid AttemptId,
+    string Status,
+    uint Version,
+    uint OrderVersion,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
 public record ApproveCaptureInputRequest(
     Guid OrderId,
     uint ExpectedOrderVersion,
@@ -347,6 +368,10 @@ public interface ISurveyCaptureExecutionCoordinator
 
     Task<RecoverCaptureMissionResult> RecoverApprovedMissionAsync(
         RecoverCaptureMissionRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<RejectCaptureQualityResult> RejectCaptureQualityAsync(
+        RejectCaptureQualityRequest request,
         CancellationToken cancellationToken = default);
 
     Task<CreateQualityReflightResult> CreateQualityReflightAsync(

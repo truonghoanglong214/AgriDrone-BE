@@ -125,6 +125,14 @@ public sealed record ApproveV3CaptureInputRequest(
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: StringLength(500)] string? Notes = null);
 
+public sealed record RejectV3CaptureQualityRequest(
+    [param: Required] uint? ExpectedOrderVersion,
+    [param: Required] uint? ExpectedAttemptVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
+    [param: Required, StringLength(500, MinimumLength = 1)] string Reason,
+    [param: Required, StringLength(500, MinimumLength = 1)] string TechnicalQualityEvidence);
+
 public sealed record CreateV3QualityReflightRequest(
     [param: Required] Guid? DroneId,
     [param: Required] DateOnly? ScheduledDate,

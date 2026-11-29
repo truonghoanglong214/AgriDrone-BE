@@ -1667,6 +1667,114 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             manifest.TotalSizeBytes, attempt.Status.ToString(), attempt.Version,
             ProcessingJobId: jobId, OrderVersion: order.Version);
 
+    public Task<RejectCaptureQualityResult> RejectCaptureQualityAsync(
+        RejectCaptureQualityRequest request,
+        CancellationToken cancellationToken = default) => ExecuteAsync(
+        async token =>
+        {
+            if (!await LockOrderAsync(request.OrderId, token))
+            {
+                return RejectQualityFailure("ORDER_NOT_FOUND", "Survey Order was not found.");
+            }
+            var now = clock.GetUtcNow();
+            var order = await db.Set<SurveyOrder>().SingleOrDefaultAsync(
+                value => value.Id == request.OrderId, token);
+            if (order is null || order.Scope != ContractScope.V3)
+            {
+                return RejectQualityFailure("ORDER_NOT_FOUND", "Survey Order was not found or is not V3.");
+            }
+            if (!await IsAssignedManagerAsync(
+                    order.TenantId,
+                    order.FarmId,
+                    order.Id,
+                    request.ActorId,
+                    token))
+            {
+                return RejectQualityFailure("MANAGER_FORBIDDEN", "The actor is not the active assigned Manager.");
+            }
+
+            var attempt = await db.Set<CaptureAttempt>()
+                .Include(value => value.History)
+                .SingleOrDefaultAsync(value =>
+                    value.Id == request.AttemptId &&
+                    value.OrderId == request.OrderId,
+                    token);
+            if (attempt is null)
+            {
+                return RejectQualityFailure("ATTEMPT_NOT_FOUND", "Capture attempt was not found.");
+            }
+
+            var replayFingerprint = await ReadOperationFingerprintAsync(
+                attempt.Id, request.OperationId, token);
+            if (replayFingerprint is not null)
+            {
+                return string.Equals(replayFingerprint, request.PayloadFingerprint, StringComparison.Ordinal)
+                    ? new RejectCaptureQualityResult(
+                        true, attempt.Id, attempt.Status.ToString(), attempt.Version, order.Version)
+                    : RejectQualityFailure("OPERATION_CONFLICT", "The operation identifier was already used with another payload.");
+            }
+
+            if (order.CurrentApprovedResultRevisionId != null ||
+                order.Version != request.ExpectedOrderVersion ||
+                attempt.Version != request.ExpectedAttemptVersion ||
+                order.Status is not (SurveyOrderStatus.Processing or SurveyOrderStatus.AwaitingProcessing or SurveyOrderStatus.AwaitingInputReview or SurveyOrderStatus.AwaitingCaptureUpload) ||
+                attempt.Status is not (CaptureAttemptStatus.Processing or CaptureAttemptStatus.Uploaded or CaptureAttemptStatus.AwaitingUpload))
+            {
+                return RejectQualityFailure("REJECT_QUALITY_VERSION_CONFLICT", "Attempt or Order state is stale or cannot be rejected.");
+            }
+
+            var mission = await db.Set<DroneMission>().SingleOrDefaultAsync(value =>
+                value.CaptureAttemptId == attempt.Id &&
+                value.SurveyOrderId == order.Id,
+                token);
+
+            var manifest = await db.Set<CaptureInputManifest>()
+                .Where(value => value.CaptureAttemptId == attempt.Id && value.SurveyOrderId == order.Id)
+                .OrderByDescending(value => value.CreatedAt)
+                .FirstOrDefaultAsync(token);
+            if (manifest is not null)
+            {
+                var job = await FindCaptureMappingJob(manifest).SingleOrDefaultAsync(token);
+                if (job is not null && job.Status == AiJobStatus.Queued)
+                {
+                    job.CancelQueuedCaptureMapping(now);
+                }
+            }
+
+            attempt.RequireReflight(
+                request.TechnicalQualityEvidence,
+                request.Reason,
+                request.ActorId,
+                now,
+                "V3_CAPTURE_COORDINATOR",
+                request.CorrelationId,
+                request.OperationId,
+                request.PayloadFingerprint,
+                request.ExpectedAttemptVersion);
+
+            order.TransitionToAwaitingReflightDecisionV3(now);
+
+            AddCaptureEvidence(
+                order,
+                request.ActorId,
+                request.CorrelationId,
+                "CAPTURE_QUALITY_REJECTED",
+                now,
+                attempt.Id,
+                mission?.Id);
+
+            await db.SaveChangesAsync(token);
+
+            return new RejectCaptureQualityResult(
+                true,
+                attempt.Id,
+                attempt.Status.ToString(),
+                attempt.Version,
+                order.Version);
+        },
+        RejectQualityException,
+        cancellationToken);
+
     public Task<CreateQualityReflightResult> CreateQualityReflightAsync(
         CreateQualityReflightRequest request,
         CancellationToken cancellationToken = default) => ExecuteAsync(
@@ -2680,6 +2788,10 @@ internal sealed class SurveyCaptureExecutionCoordinator(
         new(false, Guid.Empty, 0, Guid.Empty, "UNCHANGED", 0, code, message);
     private static CreateQualityReflightResult ReflightException(Exception exception) =>
         ReflightFailure("REFLIGHT_CONFLICT", GetErrorMessage(exception));
+    private static RejectCaptureQualityResult RejectQualityFailure(string code, string message) =>
+        new(false, Guid.Empty, "UNCHANGED", 0, 0, code, message);
+    private static RejectCaptureQualityResult RejectQualityException(Exception exception) =>
+        RejectQualityFailure("REJECT_QUALITY_CONFLICT", GetErrorMessage(exception));
     private static CancelCaptureOrderResult CancelFailure(
         Guid orderId,
         string code,
