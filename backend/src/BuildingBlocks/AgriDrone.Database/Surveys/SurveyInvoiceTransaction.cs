@@ -126,7 +126,7 @@ internal sealed class SurveyInvoiceTransaction(
                 return Result.Failure<FinalizeSurveyOrderInvoiceResponse>(AppError.NotFound("Order.NotFound", "Survey order was not found."));
 
             // ADR 0020 Rank 1: Authorize operator/approver BEFORE Order Rank 2 and BEFORE receipt Rank 3
-            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, actorId, cancellationToken))
+            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, scope.Id, actorId, cancellationToken))
                 return Result.Failure<FinalizeSurveyOrderInvoiceResponse>(AppError.Forbidden("InvoiceFinalization.ManagerForbidden", "The actor is not an active assigned Manager for this farm."));
 
             // ADR 0020 Rank 2: Lock Order(s) FOR UPDATE
@@ -487,7 +487,7 @@ internal sealed class SurveyInvoiceTransaction(
                 return Result.Failure<CorrectSurveyOrderPreReleaseInvoiceResponse>(AppError.NotFound("Order.NotFound", "Survey order was not found."));
 
             // ADR 0020 Rank 1: Authorize operator/approver BEFORE Order Rank 2 and BEFORE receipt Rank 3
-            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, actorId, cancellationToken))
+            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, scope.Id, actorId, cancellationToken))
                 return Result.Failure<CorrectSurveyOrderPreReleaseInvoiceResponse>(AppError.Forbidden("InvoiceCorrection.ManagerForbidden", "The actor is not an active assigned Manager for this farm."));
 
             // ADR 0020 Rank 2: Lock Order(s) FOR UPDATE
@@ -1954,6 +1954,7 @@ internal sealed class SurveyInvoiceTransaction(
     private async Task<bool> IsAssignedManagerAsync(
         Guid tenantId,
         Guid farmId,
+        Guid orderId,
         Guid actorId,
         CancellationToken cancellationToken)
     {
@@ -1986,10 +1987,16 @@ internal sealed class SurveyInvoiceTransaction(
 
         return await ReadAuthorizationValueAsync(
             """
-            SELECT id FROM identity.farm_manager_assignments
-            WHERE tenant_id = @tenant_id AND farm_id = @farm_id
-              AND system_manager_profile_id = @profile_id AND ended_at IS NULL
-            FOR SHARE
+            SELECT survey_order.id FROM survey.survey_orders AS survey_order
+            WHERE survey_order.id = @order_id AND survey_order.tenant_id = @tenant_id
+              AND survey_order.farm_id = @farm_id
+              AND COALESCE(survey_order.assigned_system_manager_profile_id, (
+                  SELECT assignment.system_manager_profile_id
+                  FROM identity.farm_manager_assignments AS assignment
+                  WHERE assignment.tenant_id = @tenant_id AND assignment.farm_id = @farm_id
+                    AND assignment.ended_at IS NULL
+                  FOR SHARE OF assignment
+              )) = @profile_id
             """, cancellationToken, profileId) is Guid;
 
         async Task<object?> ReadAuthorizationValueAsync(string sql, CancellationToken token, Guid? lockedProfileId = null)
@@ -1999,7 +2006,10 @@ internal sealed class SurveyInvoiceTransaction(
             command.Parameters.Add(new NpgsqlParameter("actor_id", actorId));
             command.Parameters.Add(new NpgsqlParameter("farm_id", farmId));
             if (lockedProfileId.HasValue)
+            {
                 command.Parameters.Add(new NpgsqlParameter("profile_id", lockedProfileId.Value));
+                command.Parameters.Add(new NpgsqlParameter("order_id", orderId));
+            }
 
             return await command.ExecuteScalarAsync(token);
         }

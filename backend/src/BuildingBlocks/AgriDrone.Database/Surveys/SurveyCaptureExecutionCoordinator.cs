@@ -43,7 +43,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
         {
             var order = await db.Set<SurveyOrder>().AsNoTracking().SingleOrDefaultAsync(
                 value => value.Id == orderId && value.Scope == ContractScope.V3, token);
-            if (order is null || !await IsAssignedManagerAsync(order.TenantId, order.FarmId, actorId, token))
+            if (order is null || !await IsAssignedManagerAsync(order.TenantId, order.FarmId, order.Id, actorId, token))
                 return null;
 
             if (order.DepositObligationId is not { } obligationId ||
@@ -103,6 +103,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -308,7 +309,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             {
                 return PostponementFailure(request, "CAPTURE_GRAPH_NOT_FOUND", "The V3 Order was not found.");
             }
-            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, request.ActorId, token))
+            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, request.OrderId, request.ActorId, token))
             {
                 return PostponementFailure(request, "MANAGER_FORBIDDEN", "Only the active assigned Manager can postpone capture.");
             }
@@ -456,7 +457,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             var order = await db.Set<SurveyOrder>().SingleOrDefaultAsync(value => value.Id == request.OrderId, token);
             if (order is null)
                 return PrepareFailure("ORDER_NOT_FOUND", "Survey Order was not found.");
-            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, request.ActorId, token))
+            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, order.Id, request.ActorId, token))
                 return PrepareFailure("MANAGER_FORBIDDEN", "The actor is not the active assigned Manager.");
 
             var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -588,7 +589,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             var order = await db.Set<SurveyOrder>().SingleOrDefaultAsync(value => value.Id == request.OrderId, token);
             if (order is null)
                 return PrepareFailure("ORDER_NOT_FOUND", "Survey Order was not found.");
-            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, request.ActorId, token))
+            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, order.Id, request.ActorId, token))
                 return PrepareFailure("MANAGER_FORBIDDEN", "The actor is not the active assigned Manager.");
 
             var attempt = await db.Set<CaptureAttempt>().AsNoTracking().SingleOrDefaultAsync(value =>
@@ -691,6 +692,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -821,6 +823,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -902,6 +905,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -962,7 +966,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (order is null)
                 return ReopenFailure("CAPTURE_MANIFEST_NOT_FOUND", "V3 order or manifest was not found.");
 
-            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, request.ActorId, token))
+            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, order.Id, request.ActorId, token))
                 return ReopenFailure("MANAGER_FORBIDDEN", "The actor is not the active assigned Manager.");
 
             var attempt = await db.Set<CaptureAttempt>()
@@ -1216,6 +1220,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -1343,7 +1348,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (order is null)
                 return RecoverMissionFailure("CAPTURE_NOT_FOUND", "V3 order or capture attempt was not found.");
 
-            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, request.ActorId, token))
+            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, order.Id, request.ActorId, token))
                 return RecoverMissionFailure("MANAGER_FORBIDDEN", "The actor is not the active assigned Manager.");
 
             var attempt = await db.Set<CaptureAttempt>().AsNoTracking().SingleOrDefaultAsync(
@@ -1436,6 +1441,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -1676,6 +1682,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!await IsAssignedManagerAsync(
                     order.TenantId,
                     order.FarmId,
+                    order.Id,
                     request.ActorId,
                     token))
             {
@@ -1769,11 +1776,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 return ReflightFailure("DRONE_NOT_READY", "The selected drone is not operational or lacks the pinned service capabilities.");
             }
 
-            var managerProfileId = await ReadAssignedManagerProfileIdAsync(
-                order.TenantId,
-                order.FarmId,
-                request.ActorId,
-                token);
+            var managerProfileId = await ReadAssignedManagerProfileIdAsync(order.Id, request.ActorId, token);
             if (!managerProfileId.HasValue)
             {
                 return ReflightFailure("MANAGER_FORBIDDEN", "The assigned Manager profile was not found.");
@@ -2296,7 +2299,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             {
                 return NoShowFailure(request, "ORDER_NOT_READY", "The V3 Order is not at the expected ReadyForCapture version.");
             }
-            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, request.ActorId, token))
+            if (!await IsAssignedManagerAsync(order.TenantId, order.FarmId, order.Id, request.ActorId, token))
             {
                 return NoShowFailure(request, "MANAGER_FORBIDDEN", "Only the active assigned Manager can record operational no-show evidence.");
             }
@@ -2541,6 +2544,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
     private async Task<bool> IsAssignedManagerAsync(
         Guid tenantId,
         Guid farmId,
+        Guid orderId,
         Guid actorId,
         CancellationToken token)
     {
@@ -2548,48 +2552,45 @@ internal sealed class SurveyCaptureExecutionCoordinator(
         {
             await _probe.HitAsync(SurveyCaptureCheckpoint.BeforeAssignmentLock, token);
             await using var command = CreateCommand("""
-                SELECT assignment.id
-                FROM identity.farm_manager_assignments AS assignment
-                INNER JOIN identity.system_manager_profiles AS profile
-                    ON profile.id = assignment.system_manager_profile_id
-                WHERE assignment.tenant_id = @tenant_id
-                  AND assignment.farm_id = @farm_id
-                  AND assignment.ended_at IS NULL
-                  AND profile.user_id = @actor_id
+                SELECT profile.id
+                FROM survey.survey_orders AS survey_order
+                JOIN identity.system_manager_profiles AS profile
+                    ON profile.id = COALESCE(survey_order.assigned_system_manager_profile_id, (
+                        SELECT assignment.system_manager_profile_id
+                        FROM identity.farm_manager_assignments AS assignment
+                        WHERE assignment.tenant_id = @tenant_id AND assignment.farm_id = @farm_id
+                          AND assignment.ended_at IS NULL
+                        FOR SHARE OF assignment
+                    ))
+                JOIN identity.users AS app_user ON app_user.id = profile.user_id
+                WHERE survey_order.id = @order_id AND survey_order.tenant_id = @tenant_id
+                  AND survey_order.farm_id = @farm_id AND profile.user_id = @actor_id
                   AND profile.status = 'ACTIVE'::system.system_manager_profile_status
-                FOR SHARE OF assignment
+                  AND app_user.status = 'ACTIVE'::system.user_status
+                FOR SHARE OF profile, app_user
                 """);
             command.Parameters.Add(new NpgsqlParameter("tenant_id", tenantId));
             command.Parameters.Add(new NpgsqlParameter("farm_id", farmId));
+            command.Parameters.Add(new NpgsqlParameter("order_id", orderId));
             command.Parameters.Add(new NpgsqlParameter("actor_id", actorId));
             return await command.ExecuteScalarAsync(token) is Guid;
         }
 
-        return await db.Set<FarmManagerAssignment>()
-            .AsNoTracking()
-            .AnyAsync(value =>
-                value.TenantId == tenantId &&
-                value.FarmId == farmId &&
-                value.EndedAt == null &&
-                value.SystemManagerProfile.UserId == actorId &&
-                value.SystemManagerProfile.Status == SystemManagerProfileStatus.Active,
-                token);
+        return await ReadAssignedManagerProfileIdAsync(orderId, actorId, token) is not null;
     }
 
     private Task<Guid?> ReadAssignedManagerProfileIdAsync(
-        Guid tenantId,
-        Guid farmId,
-        Guid actorId,
-        CancellationToken token) => db.Set<FarmManagerAssignment>()
-        .AsNoTracking()
-        .Where(value =>
-            value.TenantId == tenantId &&
-            value.FarmId == farmId &&
-            value.EndedAt == null &&
-            value.SystemManagerProfile.UserId == actorId &&
-            value.SystemManagerProfile.Status == SystemManagerProfileStatus.Active)
-        .Select(value => (Guid?)value.SystemManagerProfileId)
-        .SingleOrDefaultAsync(token);
+        Guid orderId, Guid actorId, CancellationToken token) =>
+        (from order in db.Set<SurveyOrder>().AsNoTracking()
+         from profile in db.Set<SystemManagerProfile>().AsNoTracking()
+         where order.Id == orderId && profile.UserId == actorId &&
+               profile.Status == SystemManagerProfileStatus.Active &&
+               (order.AssignedSystemManagerProfileId == profile.Id ||
+                order.AssignedSystemManagerProfileId == null &&
+                db.Set<FarmManagerAssignment>().Any(assignment =>
+                    assignment.TenantId == order.TenantId && assignment.FarmId == order.FarmId &&
+                    assignment.EndedAt == null && assignment.SystemManagerProfileId == profile.Id))
+         select (Guid?)profile.Id).SingleOrDefaultAsync(token);
 
     private async Task<bool> HasOwnerAccessAsync(
         Guid tenantId,

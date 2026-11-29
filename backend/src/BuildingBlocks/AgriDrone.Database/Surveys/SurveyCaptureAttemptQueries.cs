@@ -61,6 +61,7 @@ internal sealed class SurveyCaptureAttemptQueries(
             if (!await resultReview.IsAssignedManagerAsync(
                     orderScope.TenantId,
                     orderScope.FarmId,
+                    orderId,
                     actorId,
                     cancellationToken))
             {

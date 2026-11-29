@@ -154,6 +154,7 @@ public sealed class SurveyOrder : AggregateRoot
     public Guid TenantId { get; private set; }
     public Guid FarmId { get; private set; }
     public Guid SurveyRequestId { get; private set; }
+    public Guid? AssignedSystemManagerProfileId { get; private set; }
     public Guid SurveyServiceId { get; private set; }
     public Guid? SurveyServicePriceId { get; private set; }
     public ConfirmedSurveyPoleCount? ConfirmedSurveyPoleCount { get; private set; }
@@ -681,6 +682,12 @@ public sealed class SurveyOrder : AggregateRoot
         ScopeType = scopeType;
         ScopeConfirmedBy = confirmedBy;
         ScopeConfirmedAt = confirmedAt;
+    }
+
+    public void AssignManager(Guid systemManagerProfileId)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(systemManagerProfileId, Guid.Empty);
+        AssignedSystemManagerProfileId = systemManagerProfileId;
     }
 
     public void EnsureVersion(uint expectedVersion)

@@ -72,7 +72,7 @@ internal sealed class SurveyOrderOperationalContextV4Query(
             .OrderByDescending(value => value.UpdatedAt)
             .FirstOrDefault();
 
-        var access = await managerAccess.ResolveFarmAccessAsync(order.FarmId, cancellationToken);
+        var access = await managerAccess.ResolveOrderAccessAsync(order.FarmId, order.Id, cancellationToken);
         var managerReady = access.IsAllowed && access.TenantId == order.TenantId;
 
         // Boundary version details

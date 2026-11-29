@@ -33,15 +33,15 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
             farm.FarmId != farmId ||
             prerequisites.CurrentPrimaryAssignment is not { } assignment ||
             assignment.TenantId != tenantId ||
-            assignment.FarmId != farmId ||
-            assignment.SystemManagerProfileId !=
-                prerequisites.Manager.SystemManagerProfileId)
+            assignment.FarmId != farmId)
         {
             return Task.FromResult(
                 Result.Failure<SurveyApprovalOrchestrationResult>(
                     SurveyApprovalError.RequestContextInvalid()));
         }
 
+        var managerId = prerequisites.Manager.SystemManagerProfileId;
+        Guid? primaryAssignmentId = assignment.SystemManagerProfileId == managerId ? assignment.AssignmentId : null;
         SurveyOrder order;
         if (request.SurveyService.Scope == ContractScope.V3)
         {
@@ -75,6 +75,10 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
             var baselineId = prerequisites.FarmBaseline.V3BaselineMapVersionId ??
                 prerequisites.FarmBaseline.CurrentPublishedBaseMapVersionId.Value;
             order.SetBaselineMapVersion(baselineId, order.Version, context.ApprovedAt);
+            if (primaryAssignmentId is null)
+            {
+                order.AssignManager(managerId);
+            }
             orderRepository.Add(order);
 
             var commercialSnapshot = SurveyOrderCommercialSnapshot.Create(
@@ -110,6 +114,12 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
         }
         else
         {
+            if (primaryAssignmentId is null)
+            {
+                return Task.FromResult(Result.Failure<SurveyApprovalOrchestrationResult>(
+                    SurveyApprovalError.RequestContextInvalid()));
+            }
+
             order = SurveyOrder.Create(
                 numberGenerator.CreateOrderNumber(),
                 tenantId,
@@ -134,8 +144,8 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
                 order,
                 tenantId,
                 farmId,
-                prerequisites.Manager.SystemManagerProfileId,
-                assignment.AssignmentId,
+                managerId,
+                primaryAssignmentId,
                 OwnerInvitationId: null)));
     }
 }

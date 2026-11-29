@@ -17,6 +17,7 @@ using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Messaging;
 using AgriDrone.SharedInfrastructure.Messaging.Consumers;
 using AgriDrone.SharedInfrastructure.Persistence;
+using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -68,6 +69,7 @@ public static class DependencyInjection
             SurveyInvoiceTransaction>();
         services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Invoices.ISurveyInvoiceQueries,
             SurveyInvoiceQueries>();
+        services.AddScoped<ISystemManagerOrderAssignmentQuery, SystemManagerOrderAssignmentQuery>();
         services.AddScoped<ISystemManagerSurveyOrderQueries,
             SystemManagerSurveyOrderQueries>();
         services.AddScoped<IV3TenantOwnerSurveyOrderQueries, V3TenantOwnerSurveyOrderQueries>();

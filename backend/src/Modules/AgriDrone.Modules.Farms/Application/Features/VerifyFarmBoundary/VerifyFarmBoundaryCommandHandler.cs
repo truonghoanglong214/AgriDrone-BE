@@ -33,7 +33,7 @@ internal sealed class VerifyFarmBoundaryCommandHandler(
                 AuthenticationError.CurrentUserRequired());
         }
 
-        var access = await managerAccessService.ResolveFarmAccessAsync(
+        var access = await managerAccessService.ResolvePrimaryFarmAccessAsync(
             command.FarmId,
             cancellationToken);
 

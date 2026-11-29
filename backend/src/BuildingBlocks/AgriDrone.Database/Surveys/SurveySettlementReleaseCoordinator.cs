@@ -710,7 +710,7 @@ internal sealed class SurveySettlementReleaseCoordinator(
                 return (false, null, "SettlementRelease.Forbidden", "Manager actor is required to trigger settlement release.");
             }
 
-            if (!await resultReview.IsAssignedManagerAsync(discovery.TenantId, discovery.FarmId, managerActorId, cancellationToken))
+            if (!await resultReview.IsAssignedManagerAsync(discovery.TenantId, discovery.FarmId, request.OrderId, managerActorId, cancellationToken))
             {
                 return (false, null, "SettlementRelease.ManagerForbidden", "Actor is not an active assigned Manager for this farm.");
             }
@@ -729,7 +729,7 @@ internal sealed class SurveySettlementReleaseCoordinator(
 
         if (discoveredApprovalActorId is Guid approvalActorId)
         {
-            if (!await resultReview.IsAssignedManagerAsync(discovery.TenantId, discovery.FarmId, approvalActorId, cancellationToken))
+            if (!await resultReview.IsAssignedManagerAsync(discovery.TenantId, discovery.FarmId, request.OrderId, approvalActorId, cancellationToken))
                 return (false, null, "SettlementRelease.ApprovalAssignmentRevoked", "The approving Manager assignment is no longer active for this farm.");
 
             return (true, approvalActorId, null, null);

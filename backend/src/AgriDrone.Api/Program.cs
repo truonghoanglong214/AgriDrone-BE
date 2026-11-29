@@ -1,3 +1,5 @@
+using AgriDrone.Api;
+using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.Api.Legacy;
 using AgriDrone.Api.ModelBinding;
 using AgriDrone.Api.Reporting;
@@ -210,6 +212,9 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             }));
 });
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ISystemManagerOrderScope, HttpSystemManagerOrderScope>();
 
 // Modules
 builder.Services
