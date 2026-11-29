@@ -84,7 +84,7 @@ RUN set -eux; \
             if [ "$mirror" = "default" ]; then \
                 cp /tmp/ubuntu.sources.orig /etc/apt/sources.list.d/ubuntu.sources; \
             else \
-                sed -E "s|https?://(archive|security)\.ubuntu\.com/ubuntu|${mirror}|g" \
+                sed -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu#${mirror}#g" \
                     /tmp/ubuntu.sources.orig > /etc/apt/sources.list.d/ubuntu.sources; \
             fi; \
         fi; \
