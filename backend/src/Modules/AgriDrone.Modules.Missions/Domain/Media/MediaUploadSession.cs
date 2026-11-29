@@ -1,4 +1,4 @@
-﻿using AgriDrone.SharedKernel.Domain;
+using AgriDrone.SharedKernel.Domain;
 
 namespace AgriDrone.Modules.Missions.Domain.Media;
 

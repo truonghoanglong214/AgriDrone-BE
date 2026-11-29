@@ -12,4 +12,5 @@ public sealed record MissionOrthophotoStatusResponse(
     string? TifUrl,
     MapBounds? Bounds,
     MapCorners? Corners,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    string? Stage = null);
