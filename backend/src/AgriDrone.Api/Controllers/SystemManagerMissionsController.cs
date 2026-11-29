@@ -6,6 +6,7 @@ using AgriDrone.Api.Contracts.Farms;
 using AgriDrone.Api.Mapping;
 using AgriDrone.Modules.Farms.Application.Features.GetAssignedFarmOperationalContext;
 using AgriDrone.Modules.Farms.Application.Features.VerifyFarmBoundary;
+using AgriDrone.Modules.Missions.Application.Features.Missions;
 using AgriDrone.Modules.Missions.Application.Features.Missions.CompleteMissionPreflight;
 using AgriDrone.Modules.Missions.Application.Features.Missions.GetActivePreflightChecklist;
 using AgriDrone.Modules.Missions.Application.Features.Missions.GetMissionDetails;
@@ -36,6 +37,28 @@ public sealed class SystemManagerMissionsController(
     IMissionComboAnalysisPublisher comboAnalysisPublisher,
     IExecutionContext executionContext) : ControllerBase
 {
+    /// <summary>Lấy chi tiết một mission trong farm mà SystemManager có quyền xử lý.</summary>
+    [HttpGet]
+    [ProducesResponseType<MissionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetMissionDetails(
+        [FromRoute] Guid farmId,
+        [FromRoute] Guid missionId,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(
+            farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId ||
+            access.FarmId != farmId)
+            return Results.Forbid();
+
+        var result = await sender.Send(
+            new GetMissionDetailsQuery(tenantId, farmId, missionId),
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
     /// <summary>Lấy danh sách cây CSV đã lưu cho mission.</summary>
     [HttpGet("plant-gps")]
     public async Task<IResult> GetPlantGps(

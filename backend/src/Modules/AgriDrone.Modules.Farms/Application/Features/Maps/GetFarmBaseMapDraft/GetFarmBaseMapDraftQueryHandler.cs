@@ -13,7 +13,8 @@ namespace AgriDrone.Modules.Farms.Application.Features.Maps.GetFarmBaseMapDraft;
 internal sealed class GetFarmBaseMapDraftQueryHandler(
     FarmsDbContext dbContext,
     ISystemManagerAccessService managerAccessService,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    ISystemManagerOrderAssignmentQuery orderAssignments)
     : IRequestHandler<GetFarmBaseMapDraftQuery, Result<FarmBaseMapDraftResponse>>
 {
     public async Task<Result<FarmBaseMapDraftResponse>> Handle(
@@ -30,14 +31,15 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
             query.FarmId,
             cancellationToken);
 
-        if (!access.IsAllowed)
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId ||
+            access.ManagerProfileId is not Guid managerProfileId)
         {
             return Result.Failure<FarmBaseMapDraftResponse>(FarmError.NotFound());
         }
 
         var queryable = dbContext.FarmBaseMapVersions
             .AsNoTracking()
-            .Where(m => m.FarmId == query.FarmId);
+            .Where(m => m.FarmId == query.FarmId && m.TenantId == tenantId);
 
         if (query.DraftId.HasValue)
         {
@@ -50,6 +52,21 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
             if (query.SurveyOrderId.HasValue)
             {
                 queryable = queryable.Where(m => m.SourceSurveyOrderId == query.SurveyOrderId.Value);
+            }
+            else
+            {
+                var visibility = await orderAssignments.GetFarmOrderVisibilityAsync(
+                    tenantId, query.FarmId, managerProfileId, cancellationToken);
+                if (!visibility.IsPrimaryManager)
+                {
+                    return Result.Failure<FarmBaseMapDraftResponse>(FarmError.NotFound());
+                }
+
+                var excludedOrderIds = visibility.OtherManagerOrderIds;
+                if (excludedOrderIds.Count > 0)
+                {
+                    queryable = queryable.Where(m => !excludedOrderIds.Contains(m.SourceSurveyOrderId));
+                }
             }
         }
 

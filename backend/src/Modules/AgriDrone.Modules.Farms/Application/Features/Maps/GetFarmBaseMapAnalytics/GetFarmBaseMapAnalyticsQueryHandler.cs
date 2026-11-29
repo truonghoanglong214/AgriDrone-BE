@@ -36,8 +36,10 @@ internal sealed class GetFarmBaseMapAnalyticsQueryHandler(
                 AppError.NotFound("Farm.NotFound", "Farm was not found."));
         }
 
-        var versions = await dbContext.FarmBaseMapVersions.AsNoTracking()
-            .Where(v => v.FarmId == request.FarmId && v.Status != FarmBaseMapStatus.Draft)
+        var versions = await FarmBaseMapReadAccess.FilterUnpublishedMaps(
+                dbContext.FarmBaseMapVersions.AsNoTracking().Where(v => v.FarmId == request.FarmId),
+                access.OtherManagerOrderIds)
+            .Where(v => v.Status != FarmBaseMapStatus.Draft)
             .OrderBy(v => v.VersionNumber)
             .ToListAsync(cancellationToken);
 

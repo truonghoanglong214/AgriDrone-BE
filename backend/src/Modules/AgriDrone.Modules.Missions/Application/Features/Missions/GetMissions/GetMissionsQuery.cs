@@ -14,5 +14,7 @@ public sealed record GetMissionsQuery(
     MissionType? MissionType,
     MissionStatus? Status,
     string? Search,
-    Guid? TenantId = null)
+    Guid? TenantId = null,
+    Guid? SurveyOrderId = null,
+    Guid? ViewerManagerProfileId = null)
     : IRequest<Result<PagedResult<MissionListItemResponse>>>;
