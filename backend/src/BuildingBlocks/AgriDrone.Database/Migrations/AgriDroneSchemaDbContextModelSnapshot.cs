@@ -4366,6 +4366,15 @@ namespace AgriDrone.Database.Migrations
                         .HasDatabaseName("ix_notifications_user_unread")
                         .HasFilter("is_read = FALSE");
 
+                    b.HasIndex("NotificationType", "EntityId", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_notifications_quality_refund_event_recipient")
+                        .HasFilter("entity_type = 'QualityRefundCase'");
+
+                    b.HasIndex("UserId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_notifications_user_created_id");
+
                     b.ToTable("notifications", "notification", t =>
                         {
                             t.HasComment("In-app notifications such as severe disease, task assignment, or processing completion.");
@@ -4373,6 +4382,8 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_notification_farm_tenant_context", "farm_id IS NULL OR tenant_id IS NOT NULL");
 
                             t.HasCheckConstraint("ck_notification_health_publication", "source_publication_id IS NULL OR (notification_type = 'PLANT_HEALTH_PUBLISHED' AND tenant_id IS NOT NULL AND farm_id IS NOT NULL AND entity_type IS NOT NULL AND entity_type = 'PlantHealthPublication' AND entity_id IS NOT NULL AND entity_id = source_publication_id)");
+
+                            t.HasCheckConstraint("ck_notification_quality_refund_context", "entity_type IS DISTINCT FROM 'QualityRefundCase' OR (tenant_id IS NOT NULL AND farm_id IS NOT NULL AND entity_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_notification_read_time", "(is_read = FALSE AND read_at IS NULL) OR (is_read = TRUE AND read_at IS NOT NULL)");
                         });
