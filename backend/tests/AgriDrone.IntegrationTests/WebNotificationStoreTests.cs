@@ -70,7 +70,7 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
     [Fact]
     public async Task ExplicitOrderManagerTakesPrecedenceOverThePrimaryFarmManager()
     {
-        var seeded = await SeedV3OrderGraphAsync(DatabaseName);
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName, initialStatus: SurveyOrderStatus.Completed);
         await using var db = CreateContext(DatabaseName);
         var time = DateTimeOffset.UtcNow;
         var assignedManager = SystemManagerProfile.Create(seeded.AdminUserId, time);
@@ -85,15 +85,48 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
             ON CONFLICT DO NOTHING
             """);
 
-        var recipients = WebNotificationRecipients.CurrentOrderManagers(db)
-            .Where(manager => manager.OrderId == seeded.OrderId)
-            .Select(manager => manager.UserId);
+        var recipients = WebNotificationRecipients.CurrentOrderManagerUserIds(
+            db, seeded.OrderId, seeded.TenantId, seeded.FarmId);
         Assert.Equal(seeded.ManagerUserId, await recipients.SingleAsync());
 
         var order = await db.Set<SurveyOrder>().SingleAsync(item => item.Id == seeded.OrderId);
+        var refundCase = QualityRefundCase.ReportV3(
+            order, Guid.CreateVersion7(), seeded.OwnerUserId,
+            [new ReportedPoleIssue("P-01", "WRONG_POLE", "Mismatch")],
+            "Wrong pole reported", "evidence-ref",
+            "Vietcombank", "0123456789", "OWNER TEST", time);
+        var primaryNotification = Notification.ForQualityRefund(
+            seeded.ManagerUserId, seeded.TenantId, seeded.FarmId, refundCase.Id,
+            Notification.QualityRefundSubmitted, "Submitted", "Needs review", time);
+        var assignedNotification = Notification.ForQualityRefund(
+            seeded.AdminUserId, seeded.TenantId, seeded.FarmId, refundCase.Id,
+            Notification.QualityRefundSubmitted, "Submitted", "Needs review", time);
+        var verifiedNotification = Notification.ForQualityRefund(
+            seeded.AdminUserId, seeded.TenantId, seeded.FarmId, refundCase.Id,
+            Notification.QualityRefundVerified, "Verified", "Needs decision", time.AddMinutes(1));
+        db.Set<QualityRefundCase>().Add(refundCase);
+        db.Set<Notification>().AddRange(primaryNotification, assignedNotification, verifiedNotification);
+        await db.SaveChangesAsync();
+
+        var store = new WebNotificationStore(db);
+        var primaryScope = new WebNotificationScope(seeded.ManagerUserId, null, true, false);
+        var assignedScope = new WebNotificationScope(seeded.AdminUserId, null, true, false);
+        var adminScope = new WebNotificationScope(seeded.AdminUserId, null, false, true);
+
+        Assert.Equal(1, await store.CountUnreadAsync(primaryScope, CancellationToken.None));
+        Assert.Single(await store.ListAsync(primaryScope, 20, false, null, CancellationToken.None));
+        Assert.Equal(0, await store.CountUnreadAsync(assignedScope, CancellationToken.None));
+        Assert.Equal(1, await store.CountUnreadAsync(adminScope, CancellationToken.None));
+
         order.AssignManager(assignedManager.Id);
         await db.SaveChangesAsync();
 
         Assert.Equal(seeded.AdminUserId, await recipients.SingleAsync());
+        Assert.Equal(0, await store.CountUnreadAsync(primaryScope, CancellationToken.None));
+        Assert.Equal(1, await store.CountUnreadAsync(assignedScope, CancellationToken.None));
+        Assert.True(await store.MarkReadAsync(assignedScope, assignedNotification.Id, time.AddMinutes(2), CancellationToken.None));
+        Assert.Equal(0, await store.CountUnreadAsync(assignedScope, CancellationToken.None));
+        await store.MarkAllReadAsync(adminScope, time.AddMinutes(3), CancellationToken.None);
+        Assert.Equal(0, await store.CountUnreadAsync(adminScope, CancellationToken.None));
     }
 }

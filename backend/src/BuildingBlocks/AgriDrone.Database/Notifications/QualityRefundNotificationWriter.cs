@@ -50,10 +50,8 @@ internal sealed class QualityRefundNotificationWriter(
         AgriDroneSchemaDbContext db, QualityRefundCase refundCase, QualityRefundNotificationEvent notificationEvent) =>
         notificationEvent switch
         {
-            QualityRefundNotificationEvent.Submitted => WebNotificationRecipients.CurrentOrderManagers(db)
-                .Where(manager => manager.OrderId == refundCase.SurveyOrderId && manager.TenantId == refundCase.TenantId &&
-                    manager.FarmId == refundCase.FarmId)
-                .Select(manager => manager.UserId),
+            QualityRefundNotificationEvent.Submitted => WebNotificationRecipients.CurrentOrderManagerUserIds(
+                db, refundCase.SurveyOrderId, refundCase.TenantId, refundCase.FarmId),
             QualityRefundNotificationEvent.Verified => WebNotificationRecipients.ActiveUsersWithRole(db, SystemRoleCodes.SystemAdmin),
             _ => db.Set<User>().AsNoTracking().Where(user => user.Id == refundCase.ReportedBy).Select(user => user.Id)
         };
