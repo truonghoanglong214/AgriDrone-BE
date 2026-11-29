@@ -39,8 +39,8 @@ RUN dotnet publish src/AgriDrone.Api/AgriDrone.Api.csproj \
     --no-restore
 
 # Build self-contained EF migration bundle for Linux x64
-ENV Jwt__Secret="BuildTimePlaceholderSecretKeyDoNotUseInProd1234567890!"
-RUN dotnet ef migrations bundle \
+RUN Jwt__Secret="BuildTimePlaceholderSecretKeyDoNotUseInProd1234567890!" \
+    dotnet ef migrations bundle \
     --project src/BuildingBlocks/AgriDrone.Database/AgriDrone.Database.csproj \
     --startup-project src/AgriDrone.Api/AgriDrone.Api.csproj \
     --context AgriDroneSchemaDbContext \
@@ -69,9 +69,37 @@ RUN case "$TARGETARCH" in \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# Install curl for healthcheck
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+# Install curl for healthcheck (prefer Azure/Kernel.org mirrors to avoid archive.ubuntu.com timeouts on CI)
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+        cp /etc/apt/sources.list.d/ubuntu.sources /tmp/ubuntu.sources.orig; \
+    fi; \
+    installed=0; \
+    for mirror in \
+        "http://azure.archive.ubuntu.com/ubuntu" \
+        "https://mirrors.edge.kernel.org/ubuntu" \
+        "http://mirrors.edge.kernel.org/ubuntu" \
+        "default"; do \
+        if [ -f /tmp/ubuntu.sources.orig ]; then \
+            if [ "$mirror" = "default" ]; then \
+                cp /tmp/ubuntu.sources.orig /etc/apt/sources.list.d/ubuntu.sources; \
+            else \
+                sed -E "s|https?://(archive|security)\.ubuntu\.com/ubuntu|${mirror}|g" \
+                    /tmp/ubuntu.sources.orig > /etc/apt/sources.list.d/ubuntu.sources; \
+            fi; \
+        fi; \
+        rm -rf /var/lib/apt/lists/*; \
+        if apt-get update -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 \
+           && apt-get install -y --no-install-recommends curl; then \
+            installed=1; \
+            break; \
+        fi; \
+    done; \
+    if [ -f /tmp/ubuntu.sources.orig ]; then \
+        cp /tmp/ubuntu.sources.orig /etc/apt/sources.list.d/ubuntu.sources; \
+    fi; \
+    rm -rf /tmp/ubuntu.sources.orig /var/lib/apt/lists/*; \
+    test "$installed" -eq 1
 
 COPY --from=blackbox-decoder /usr/local/bin/blackbox_decode /usr/local/bin/blackbox_decode
 
