@@ -52,8 +52,17 @@ internal sealed class MinioObjectStorage(
             SanitizeObjectName(request.ObjectName);
 
         var prefix = $"tenants/{request.TenantId:D}/media/{(request.MissionId ?? request.MediaAssetId):D}";
-        if (request.MissionId.HasValue && request.UploadRevisionId != Guid.Empty)
-            prefix += $"/uploads/{request.UploadRevisionId:D}/{request.MediaAssetId:D}";
+        if (request.MissionId.HasValue)
+        {
+            if (request.UploadRevisionId != Guid.Empty)
+            {
+                prefix += $"/uploads/{request.UploadRevisionId:D}/{request.MediaAssetId:D}";
+            }
+            else
+            {
+                prefix += $"/assets/{request.MediaAssetId:D}";
+            }
+        }
         var objectName = $"{prefix}/{safeObjectName}";
 
         var expiresAt = timeProvider.GetUtcNow()
