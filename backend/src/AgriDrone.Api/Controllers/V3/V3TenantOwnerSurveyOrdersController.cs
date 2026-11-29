@@ -3,6 +3,7 @@ using AgriDrone.Api.Contracts.Surveys.Payments;
 using AgriDrone.Api.Contracts.Surveys.V3;
 using AgriDrone.Api.Mapping;
 using AgriDrone.IntegrationContracts.Surveys;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ConfirmSurveyAppointment;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.RequestSurveyAppointmentReschedule;
@@ -27,7 +28,8 @@ namespace AgriDrone.Api.Controllers.V3;
 public sealed class V3TenantOwnerSurveyOrdersController(
     ISender sender,
     ISurveyCaptureExecutionCoordinator captureCoordinator,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IV3OrderLifecycleActions lifecycleActions)
     : ControllerBase
 {
     /// <summary>Lấy danh sách đơn khảo sát V3 và lịch bay hiện hành của tenant.</summary>
@@ -127,6 +129,7 @@ public sealed class V3TenantOwnerSurveyOrdersController(
     }
 
     [HttpPost("{orderId:guid}/cancellation")]
+    [ProducesResponseType<V3CancellationRequestView>(StatusCodes.Status202Accepted)]
     public async Task<IResult> CancelBeforeCapture(
         [FromRoute] Guid orderId,
         [FromBody] CancelV3OwnerOrderRequest request,
@@ -155,6 +158,14 @@ public sealed class V3TenantOwnerSurveyOrdersController(
                 request.OperationId!.Value,
                 request.PayloadFingerprint),
             cancellationToken);
+        if (result.ErrorCode == "ADMIN_DECISION_REQUIRED")
+        {
+            var queued = await lifecycleActions.RequestCancellationAsync(
+                orderId, request.ExpectedOrderVersion.Value, request.OperationId.Value,
+                request.ReasonCode ?? "OWNER_REQUESTED_CANCELLATION", request.ReasonDescription, cancellationToken);
+            return queued.ToHttpResult(HttpContext, response => Results.Accepted(value: response));
+        }
+
         return result.Success
             ? Results.Ok(result)
             : Results.Problem(

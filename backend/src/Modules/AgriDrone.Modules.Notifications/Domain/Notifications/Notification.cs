@@ -6,6 +6,10 @@ public sealed class Notification : Entity
 {
     public const string SurveyV3Released = "SURVEY_V3_RELEASED";
     public const string SurveyOrderEntityType = "SurveyOrder";
+    public const string SurveyRequestEntityType = "SurveyRequest";
+    public const string OwnerAudience = "OWNER";
+    public const string ManagerAudience = "MANAGER";
+    public const string AdminAudience = "ADMIN";
     public const string QualityRefundEntityType = "QualityRefundCase";
     public const string QualityRefundSubmitted = "QUALITY_REFUND_SUBMITTED";
     public const string QualityRefundVerified = "QUALITY_REFUND_VERIFIED";
@@ -39,6 +43,10 @@ public sealed class Notification : Entity
     public DateTimeOffset? ReadAt { get; private set; }
 
     public Guid? SourcePublicationId { get; private set; }
+
+    public string? LifecycleEventKey { get; private set; }
+
+    public string? LifecycleAudience { get; private set; }
 
     public static Notification ForV3SurveyRelease(
         Guid ownerId, Guid tenantId, Guid farmId, Guid orderId, DateTimeOffset createdAt)

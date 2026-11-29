@@ -1,6 +1,7 @@
 using AgriDrone.Api.Contracts.Surveys.V3;
 using AgriDrone.Api.Mapping;
 using AgriDrone.IntegrationContracts.Surveys;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
@@ -16,8 +17,46 @@ namespace AgriDrone.Api.Controllers.V3;
 public sealed class V3SystemAdminSurveyOrdersController(
     ISender sender,
     ISurveyCaptureExecutionCoordinator captureCoordinator,
-    IExecutionContext executionContext) : ControllerBase
+    IExecutionContext executionContext,
+    IV3OrderLifecycleActions lifecycleActions) : ControllerBase
 {
+    [HttpGet("{orderId:guid}/cancellation-request")]
+    [ProducesResponseType<V3CancellationRequestView>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetCancellationRequest(Guid orderId, CancellationToken cancellationToken)
+    {
+        var result = await lifecycleActions.GetCancellationRequestAsync(orderId, cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    [HttpPut("{orderId:guid}/manager")]
+    [ProducesResponseType<V3OrderManagerChangeView>(StatusCodes.Status200OK)]
+    public async Task<IResult> AssignManager(
+        Guid orderId, [FromBody] AssignV3OrderManagerRequest request, CancellationToken cancellationToken)
+    {
+        var result = await lifecycleActions.AssignManagerAsync(orderId, request.ExpectedOrderVersion!.Value,
+            request.OperationId, request.ManagerProfileId, request.Reason, cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    [HttpGet("{orderId:guid}/cancellation-refunds")]
+    [ProducesResponseType<IReadOnlyList<V3CancellationRefundView>>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetCancellationRefunds(Guid orderId, CancellationToken cancellationToken)
+    {
+        var result = await lifecycleActions.GetCancellationRefundsAsync(orderId, cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    [HttpPost("{orderId:guid}/cancellation-refunds/{obligationId:guid}/record-transfer")]
+    [ProducesResponseType<V3CancellationRefundTransferView>(StatusCodes.Status200OK)]
+    public async Task<IResult> RecordCancellationRefundTransfer(
+        Guid orderId, Guid obligationId, [FromBody] RecordV3CancellationRefundTransferRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await lifecycleActions.RecordCancellationRefundTransferAsync(orderId, obligationId,
+            request.OperationId, request.TransferReference, request.Amount, cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
     [HttpPost("{orderId:guid}/cancellation-decisions")]
     public async Task<IResult> DecideCancellation(
         [FromRoute] Guid orderId,

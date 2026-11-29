@@ -4310,6 +4310,16 @@ namespace AgriDrone.Database.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_read");
 
+                    b.Property<string>("LifecycleAudience")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("lifecycle_audience");
+
+                    b.Property<string>("LifecycleEventKey")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("lifecycle_event_key");
+
                     b.Property<string>("Message")
                         .IsRequired()
                         .HasColumnType("text")
@@ -4357,6 +4367,11 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasIndex("FarmId", "TenantId");
 
+                    b.HasIndex("LifecycleEventKey", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_notifications_lifecycle_event_recipient")
+                        .HasFilter("lifecycle_event_key IS NOT NULL");
+
                     b.HasIndex("TenantId", "CreatedAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_notifications_tenant_created");
@@ -4386,6 +4401,8 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_notification_quality_refund_context", "entity_type IS DISTINCT FROM 'QualityRefundCase' OR (tenant_id IS NOT NULL AND farm_id IS NOT NULL AND entity_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_notification_read_time", "(is_read = FALSE AND read_at IS NULL) OR (is_read = TRUE AND read_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_notification_survey_lifecycle_context", "(lifecycle_event_key IS NULL AND lifecycle_audience IS NULL) OR (lifecycle_event_key IS NOT NULL AND lifecycle_audience IS NOT NULL AND entity_type IS NOT NULL AND entity_id IS NOT NULL AND ((lifecycle_audience = 'ADMIN' AND entity_type = 'SurveyRequest') OR (lifecycle_audience = 'OWNER' AND entity_type = 'SurveyRequest' AND tenant_id IS NOT NULL) OR (lifecycle_audience IN ('OWNER','MANAGER','ADMIN') AND entity_type = 'SurveyOrder' AND tenant_id IS NOT NULL AND farm_id IS NOT NULL)))");
                         });
                 });
 

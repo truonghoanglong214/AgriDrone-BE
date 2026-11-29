@@ -31,6 +31,7 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
 
         var farms = db.Set<Farm>();
         var cases = V3Cases();
+        var requests = db.Set<SurveyRequest>();
         var rows = await query
             .OrderByDescending(notification => notification.CreatedAt)
             .ThenByDescending(notification => notification.Id)
@@ -44,9 +45,15 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
                 notification.IsRead,
                 FarmName = farms.Where(farm => farm.Id == notification.FarmId &&
                         farm.TenantId == notification.TenantId && farm.DeletedAt == null)
-                    .Select(farm => farm.Name).FirstOrDefault(),
+                    .Select(farm => farm.Name).FirstOrDefault() ??
+                    (notification.EntityType == Notification.SurveyRequestEntityType
+                        ? requests.Where(request => request.Id == notification.EntityId)
+                            .Select(request => request.FarmName).FirstOrDefault()
+                        : null),
                 IsRelease = notification.NotificationType == Notification.SurveyV3Released,
                 notification.EntityId,
+                notification.EntityType,
+                notification.LifecycleAudience,
                 CaseOrderId = cases.Where(item => item.Id == notification.EntityId &&
                         item.TenantId == notification.TenantId && item.FarmId == notification.FarmId)
                     .Select(item => (Guid?)item.SurveyOrderId).FirstOrDefault(),
@@ -61,14 +68,23 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
 
         return rows.ConvertAll(row => new WebNotificationItem(
             row.Id, row.Title, row.Message, row.FarmName, row.CreatedAt.UtcDateTime, row.IsRead,
-            row.IsRelease
-                ? row.CanOpenResult && row.EntityId is Guid orderId
-                    ? new WebNotificationTarget("SURVEY_RESULT", orderId)
-                    : null
-                : row.CaseOrderId is Guid caseOrderId && row.EntityId is Guid caseId
-                    ? new WebNotificationTarget("QUALITY_REFUND", caseOrderId, caseId)
-                    : null));
+            GetTarget(row.EntityType, row.EntityId, row.LifecycleAudience, row.CaseOrderId,
+                row.IsRelease && row.CanOpenResult)));
     }
+
+    private static WebNotificationTarget? GetTarget(
+        string? entityType, Guid? entityId, string? audience, Guid? caseOrderId, bool canOpenResult) =>
+        (entityType, audience, entityId) switch
+        {
+            (Notification.SurveyOrderEntityType, null, Guid id) when canOpenResult => new("SURVEY_RESULT", id),
+            (Notification.QualityRefundEntityType, null, Guid id) when caseOrderId.HasValue =>
+                new("QUALITY_REFUND", caseOrderId, id),
+            (Notification.SurveyOrderEntityType, Notification.OwnerAudience or Notification.ManagerAudience, Guid id) =>
+                new("SURVEY_ORDER", id),
+            (Notification.SurveyRequestEntityType, Notification.AdminAudience, Guid id) =>
+                new("SURVEY_REQUEST", RequestId: id),
+            _ => null
+        };
 
     public Task<int> CountUnreadAsync(WebNotificationScope scope, CancellationToken cancellationToken) =>
         VisibleTo(scope).CountAsync(notification => !notification.IsRead, cancellationToken);
@@ -97,6 +113,8 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
         var notifications = db.Set<Notification>().AsNoTracking()
             .Where(notification => notification.UserId == scope.UserId);
         var cases = V3Cases();
+        var v3Orders = db.Set<SurveyOrder>().Where(order => order.Scope == ContractScope.V3);
+        var requests = db.Set<SurveyRequest>();
         if (scope.TenantId is Guid tenantId)
         {
             var memberships = db.Set<TenantMembership>();
@@ -112,19 +130,38 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
                     notification.NotificationType == Notification.QualityRefundTransferred) &&
                     notification.EntityType == Notification.QualityRefundEntityType &&
                     cases.Any(item => item.Id == notification.EntityId && item.TenantId == tenantId &&
-                        item.FarmId == notification.FarmId && item.ReportedBy == scope.UserId))));
+                        item.FarmId == notification.FarmId && item.ReportedBy == scope.UserId)) ||
+                 (notification.LifecycleAudience == Notification.OwnerAudience &&
+                    ((notification.EntityType == Notification.SurveyOrderEntityType && v3Orders.Any(order =>
+                        order.Id == notification.EntityId && order.TenantId == tenantId && order.FarmId == notification.FarmId)) ||
+                     (notification.EntityType == Notification.SurveyRequestEntityType && requests.Any(request =>
+                        request.Id == notification.EntityId && request.TenantId == tenantId &&
+                        request.FarmId == notification.FarmId && request.RequestedByUserId == scope.UserId))))));
         }
 
         var managedOrders = WebNotificationRecipients.ManagedActiveOrdersForUser(db, scope.UserId);
         var adminIds = WebNotificationRecipients.ActiveUsersWithRole(db, SystemRoleCodes.SystemAdmin);
-        return notifications.Where(notification => notification.EntityType == Notification.QualityRefundEntityType &&
-            cases.Any(item => item.Id == notification.EntityId && item.TenantId == notification.TenantId &&
+        return notifications.Where(notification =>
+            (notification.EntityType == Notification.QualityRefundEntityType && cases.Any(item =>
+                item.Id == notification.EntityId && item.TenantId == notification.TenantId &&
                 item.FarmId == notification.FarmId &&
                 ((scope.IsSystemManager && notification.NotificationType == Notification.QualityRefundSubmitted &&
                     managedOrders.Any(order => order.Id == item.SurveyOrderId && order.TenantId == item.TenantId &&
                         order.FarmId == item.FarmId)) ||
                  (scope.IsSystemAdmin && notification.NotificationType == Notification.QualityRefundVerified &&
-                    adminIds.Contains(scope.UserId)))));
+                    adminIds.Contains(scope.UserId))))) ||
+            (scope.IsSystemManager && notification.LifecycleAudience == Notification.ManagerAudience &&
+                notification.EntityType == Notification.SurveyOrderEntityType && managedOrders.Any(order =>
+                    order.Id == notification.EntityId && order.TenantId == notification.TenantId &&
+                    order.FarmId == notification.FarmId && order.Scope == ContractScope.V3)) ||
+            (scope.IsSystemAdmin && notification.LifecycleAudience == Notification.AdminAudience &&
+                adminIds.Contains(scope.UserId) &&
+                ((notification.EntityType == Notification.SurveyOrderEntityType && v3Orders.Any(order =>
+                    order.Id == notification.EntityId && order.TenantId == notification.TenantId &&
+                    order.FarmId == notification.FarmId)) ||
+                 (notification.EntityType == Notification.SurveyRequestEntityType && requests.Any(request =>
+                    request.Id == notification.EntityId && request.TenantId == notification.TenantId &&
+                    request.FarmId == notification.FarmId)))));
     }
 
     private IQueryable<QualityRefundCase> V3Cases() =>

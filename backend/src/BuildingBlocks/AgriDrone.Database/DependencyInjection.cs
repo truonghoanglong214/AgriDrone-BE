@@ -87,6 +87,7 @@ public static class DependencyInjection
         services.TryAddScoped<IV3QualityRefundFundingReader, V3QualityRefundFundingReader>();
         services.AddScoped<IQualityRefundNotificationWriter, QualityRefundNotificationWriter>();
         services.AddScoped<IWebNotificationStore, WebNotificationStore>();
+        services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();
         services.TryAddScoped<IV3ResultReleaseProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3FinancialLedgerFactsReader,

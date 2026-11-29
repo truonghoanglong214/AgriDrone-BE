@@ -1,4 +1,5 @@
 using AgriDrone.Database.Notifications;
+using AgriDrone.Database.Surveys;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Notifications.Domain.Notifications;
@@ -21,6 +22,7 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
         var newItem = Notification.ForV3SurveyRelease(order.OwnerUserId, order.TenantId, order.FarmId, order.OrderId, time.AddMinutes(1));
 
         await using var db = CreateContext(DatabaseName);
+        await db.Set<Notification>().Where(item => item.LifecycleEventKey != null).ExecuteDeleteAsync();
         db.Set<Notification>().AddRange(first, second, other);
         await db.SaveChangesAsync();
 
@@ -70,7 +72,7 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
     [Fact]
     public async Task ExplicitOrderManagerTakesPrecedenceOverThePrimaryFarmManager()
     {
-        var seeded = await SeedV3OrderGraphAsync(DatabaseName, initialStatus: SurveyOrderStatus.Completed);
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName, initialStatus: SurveyOrderStatus.AwaitingAppointment);
         await using var db = CreateContext(DatabaseName);
         var time = DateTimeOffset.UtcNow;
         var assignedManager = SystemManagerProfile.Create(seeded.AdminUserId, time);
@@ -84,29 +86,18 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
             WHERE staff.id IN ({seeded.ManagerUserId}, {seeded.AdminUserId}) AND role.code = 'SYSTEM_MANAGER'
             ON CONFLICT DO NOTHING
             """);
+        await db.Set<Notification>().Where(item => item.LifecycleEventKey != null).ExecuteDeleteAsync();
 
         var recipients = WebNotificationRecipients.CurrentOrderManagerUserIds(
             db, seeded.OrderId, seeded.TenantId, seeded.FarmId);
         Assert.Equal(seeded.ManagerUserId, await recipients.SingleAsync());
 
-        var order = await db.Set<SurveyOrder>().SingleAsync(item => item.Id == seeded.OrderId);
-        var refundCase = QualityRefundCase.ReportV3(
-            order, Guid.CreateVersion7(), seeded.OwnerUserId,
-            [new ReportedPoleIssue("P-01", "WRONG_POLE", "Mismatch")],
-            "Wrong pole reported", "evidence-ref",
-            "Vietcombank", "0123456789", "OWNER TEST", time);
-        var primaryNotification = Notification.ForQualityRefund(
-            seeded.ManagerUserId, seeded.TenantId, seeded.FarmId, refundCase.Id,
-            Notification.QualityRefundSubmitted, "Submitted", "Needs review", time);
-        var assignedNotification = Notification.ForQualityRefund(
-            seeded.AdminUserId, seeded.TenantId, seeded.FarmId, refundCase.Id,
-            Notification.QualityRefundSubmitted, "Submitted", "Needs review", time);
-        var verifiedNotification = Notification.ForQualityRefund(
-            seeded.AdminUserId, seeded.TenantId, seeded.FarmId, refundCase.Id,
-            Notification.QualityRefundVerified, "Verified", "Needs decision", time.AddMinutes(1));
-        db.Set<QualityRefundCase>().Add(refundCase);
-        db.Set<Notification>().AddRange(primaryNotification, assignedNotification, verifiedNotification);
-        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT notification.publish_order_notice({seeded.OrderId}, 'SURVEY_REFLIGHT_REQUIRED', 'test-reflight',
+                ARRAY['MANAGER'], 'Flight failed', 'Needs review', {time});
+            SELECT notification.publish_order_notice({seeded.OrderId}, 'SURVEY_CANCELLATION_DECISION_REQUIRED', 'test-admin',
+                ARRAY['ADMIN'], 'Decision required', 'Needs review', {time});
+            """);
 
         var store = new WebNotificationStore(db);
         var primaryScope = new WebNotificationScope(seeded.ManagerUserId, null, true, false);
@@ -114,19 +105,80 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
         var adminScope = new WebNotificationScope(seeded.AdminUserId, null, false, true);
 
         Assert.Equal(1, await store.CountUnreadAsync(primaryScope, CancellationToken.None));
-        Assert.Single(await store.ListAsync(primaryScope, 20, false, null, CancellationToken.None));
+        var oldNotice = Assert.Single(await store.ListAsync(primaryScope, 20, false, null, CancellationToken.None));
+        Assert.Equal("SURVEY_ORDER", oldNotice.Target?.Type);
+        Assert.Equal(seeded.OrderId, oldNotice.Target?.OrderId);
         Assert.Equal(0, await store.CountUnreadAsync(assignedScope, CancellationToken.None));
         Assert.Equal(1, await store.CountUnreadAsync(adminScope, CancellationToken.None));
 
-        order.AssignManager(assignedManager.Id);
-        await db.SaveChangesAsync();
+        var orderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
+        var actions = new V3OrderLifecycleActions(db, new TestExecutionContext(seeded.AdminUserId), TimeProvider.System);
+        var operationId = Guid.NewGuid();
+        var change = await actions.AssignManagerAsync(seeded.OrderId, orderVersion, operationId,
+            assignedManager.Id, "Manager reassigned", CancellationToken.None);
+        Assert.True(change.IsSuccess);
+        var replay = await actions.AssignManagerAsync(seeded.OrderId, orderVersion, operationId,
+            assignedManager.Id, "Manager reassigned", CancellationToken.None);
+        Assert.True(replay.IsSuccess);
 
         Assert.Equal(seeded.AdminUserId, await recipients.SingleAsync());
         Assert.Equal(0, await store.CountUnreadAsync(primaryScope, CancellationToken.None));
+        Assert.False(await store.MarkReadAsync(primaryScope, oldNotice.Id, time, CancellationToken.None));
         Assert.Equal(1, await store.CountUnreadAsync(assignedScope, CancellationToken.None));
+        var assignedNotification = Assert.Single(await store.ListAsync(assignedScope, 20, false, null, CancellationToken.None));
         Assert.True(await store.MarkReadAsync(assignedScope, assignedNotification.Id, time.AddMinutes(2), CancellationToken.None));
         Assert.Equal(0, await store.CountUnreadAsync(assignedScope, CancellationToken.None));
+        Assert.Null(Assert.Single(await store.ListAsync(adminScope, 20, false, null, CancellationToken.None)).Target);
         await store.MarkAllReadAsync(adminScope, time.AddMinutes(3), CancellationToken.None);
         Assert.Equal(0, await store.CountUnreadAsync(adminScope, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PublicRequestNoticeUsesTheQuoteTransactionAndRequestId()
+    {
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName);
+        await using var db = CreateContext(DatabaseName);
+        var store = new WebNotificationStore(db);
+        var scope = new WebNotificationScope(seeded.AdminUserId, null, false, true);
+        var requestId = Guid.NewGuid();
+        var requestNumber = $"REQ-{requestId:N}";
+        var quoteId = Guid.NewGuid();
+
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await RecordRequestAsync();
+            Assert.Equal(1, await store.CountUnreadAsync(scope, CancellationToken.None));
+            await transaction.RollbackAsync();
+        }
+        Assert.Equal(0, await store.CountUnreadAsync(scope, CancellationToken.None));
+
+        await RecordRequestAsync();
+        await RecordRequestAsync();
+        var notice = Assert.Single(await store.ListAsync(scope, 20, true, null, CancellationToken.None));
+        Assert.Equal("Test Farm", notice.FarmName);
+        Assert.Equal("SURVEY_REQUEST", notice.Target?.Type);
+        Assert.Equal(requestId, notice.Target?.RequestId);
+        Assert.Null(notice.Target?.OrderId);
+
+        Task<int> RecordRequestAsync() => db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO survey.survey_requests
+                (id, request_number, kind, tenant_code, tenant_name, survey_service_id, caller_scope, idempotency_key,
+                 applicant_name, applicant_email, applicant_phone, farm_name, farm_address, approximate_area_ha, map_location)
+            SELECT {requestId}, {requestNumber}, 'NEW_CUSTOMER', {requestNumber}, 'Test Public Tenant', survey_service_id,
+                   'public:test', {requestNumber}, applicant_name, applicant_email, applicant_phone,
+                   farm_name, farm_address, approximate_area_ha, map_location
+            FROM survey.survey_requests WHERE id = {seeded.RequestId}
+            ON CONFLICT (caller_scope, idempotency_key) DO NOTHING;
+
+            INSERT INTO survey.request_quote_snapshots
+                (id, survey_request_id, business_policy_version_id, policy_fingerprint,
+                 survey_service_revision_id, survey_service_revision_version, price_version_id, price_version_number,
+                 price_per_pole, currency, deposit_policy_id, deposit_version_number, deposit_amount, evaluated_at, created_at)
+            SELECT {quoteId}, {requestId}, business_policy_version_id, policy_fingerprint,
+                   survey_service_revision_id, survey_service_revision_version, price_version_id, price_version_number,
+                   price_per_pole, currency, deposit_policy_id, deposit_version_number, deposit_amount, evaluated_at, created_at
+            FROM survey.order_commercial_snapshots WHERE survey_order_id = {seeded.OrderId}
+            ON CONFLICT (survey_request_id) DO NOTHING;
+            """);
     }
 }
