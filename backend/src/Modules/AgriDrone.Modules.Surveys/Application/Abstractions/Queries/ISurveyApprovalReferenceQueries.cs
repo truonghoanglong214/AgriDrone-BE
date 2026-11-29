@@ -122,7 +122,8 @@ public sealed record SurveyApprovalFarmBaselineReference(
     Guid FarmId,
     Guid? CurrentPublishedBaseMapVersionId,
     int? ConfirmedActivePoleCount,
-    Guid? V3BaselineMapVersionId = null);
+    Guid? V3BaselineMapVersionId = null,
+    Guid? FarmBoundaryVersionId = null);
 
 public sealed record SurveyApprovalPreviousOrderReference(
     Guid SurveyOrderId,

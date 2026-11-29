@@ -305,7 +305,8 @@ internal sealed class SurveyApprovalReferenceQueries(
             farmId,
             eligibility.IsEligible ? eligibility.BaseMapVersionId : null,
             eligibility.IsEligible ? eligibility.ConfirmedActivePoleCount : null,
-            eligibility.IsEligible ? eligibility.BaselineMapVersionId : null);
+            eligibility.IsEligible ? eligibility.BaselineMapVersionId : null,
+            eligibility.IsEligible ? eligibility.FarmBoundaryVersionId : null);
     }
 
     public async Task<SurveyApprovalPreviousOrderReference?>

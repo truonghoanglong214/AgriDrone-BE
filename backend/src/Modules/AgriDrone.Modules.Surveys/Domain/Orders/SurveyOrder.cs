@@ -1029,6 +1029,38 @@ public sealed class SurveyOrder : AggregateRoot
         Version++;
     }
 
+    public void PinFollowUpFarmBoundary(
+        Guid farmBoundaryVersionId,
+        Guid confirmedBy,
+        DateTimeOffset occurredAt)
+    {
+        EnsureV3Scope();
+        if (RequiresBaselineMapping)
+        {
+            throw new SurveyDomainException(
+                SurveyOrderDomainErrorCodes.InvalidTransition,
+                "Only follow-up orders can pin an existing approved farm boundary.");
+        }
+
+        DomainGuard.NotEmpty(farmBoundaryVersionId, nameof(farmBoundaryVersionId));
+        DomainGuard.NotEmpty(confirmedBy, nameof(confirmedBy));
+        DomainGuard.Utc(occurredAt, nameof(occurredAt));
+        SurveyTransitionGuard.EnsureTimestamp(occurredAt, UpdatedAt);
+
+        if (FarmBoundaryVersionId.HasValue && FarmBoundaryVersionId.Value != farmBoundaryVersionId)
+        {
+            throw new SurveyDomainException(
+                SurveyOrderDomainErrorCodes.InvalidTransition,
+                "Follow-up order already has a different pinned farm boundary.");
+        }
+
+        FarmBoundaryVersionId = farmBoundaryVersionId;
+        ScopeConfirmedBy ??= confirmedBy;
+        ScopeConfirmedAt ??= occurredAt;
+        UpdatedAt = occurredAt;
+        Version++;
+    }
+
     public Result RecordInternalApprovedResult(
         SurveyInternalApprovedResultRevision resultRevision,
         SurveyInternalApprovedResultRevision? currentRevision,
