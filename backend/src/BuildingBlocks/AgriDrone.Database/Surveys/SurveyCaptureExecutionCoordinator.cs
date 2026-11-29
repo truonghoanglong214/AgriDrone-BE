@@ -1027,6 +1027,46 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 mission.StartUploading(now);
             job?.CancelQueuedCaptureMapping(now);
             manifest.MarkSuperseded(now);
+
+            if (request.DiscardPreviousMedia)
+            {
+                var existingMediaLinks = await db.Set<MissionMedia>()
+                    .Include(mm => mm.Media)
+                    .Where(mm => mm.MissionId == mission.Id)
+                    .ToListAsync(token);
+
+                foreach (var link in existingMediaLinks)
+                {
+                    if (link.Media is not null)
+                    {
+                        link.Media.MarkDeleted(now);
+                        if (_objectStorage is not null && !string.IsNullOrWhiteSpace(link.Media.Url))
+                        {
+                            try
+                            {
+                                await _objectStorage.DeleteAsync(link.Media.Url, token);
+                            }
+                            catch
+                            {
+                                // Storage cleanup failure must not block manifest reopening.
+                            }
+                        }
+                    }
+                }
+                if (existingMediaLinks.Count > 0)
+                {
+                    db.Set<MissionMedia>().RemoveRange(existingMediaLinks);
+                }
+
+                var existingSessions = await db.Set<MediaUploadSession>()
+                    .Where(s => s.MissionId == mission.Id)
+                    .ToListAsync(token);
+                if (existingSessions.Count > 0)
+                {
+                    db.Set<MediaUploadSession>().RemoveRange(existingSessions);
+                }
+            }
+
             attempt.ReopenUpload(manifest.Id, now, request.ActorId, request.CorrelationId, request.OperationId,
                 request.PayloadFingerprint, request.Reason, request.ExpectedAttemptVersion);
             order.TransitionToAwaitingCaptureUploadV3(now);

@@ -374,7 +374,8 @@ public sealed class V3SystemManagerSurveyOrdersController(
                 request.OperationId!.Value,
                 request.PayloadFingerprint,
                 request.Reason,
-                request.ReplaceApprovedInput), cancellationToken);
+                request.ReplaceApprovedInput,
+                request.DiscardPreviousMedia), cancellationToken);
         if (result.ErrorCode == "MANAGER_FORBIDDEN")
             return Results.Forbid();
         if (result.ErrorCode == "CAPTURE_MANIFEST_NOT_FOUND")

@@ -147,4 +147,11 @@ public sealed class MediaAsset : Entity
         };
     }
 
+    public void MarkDeleted(DateTimeOffset deletedAt)
+    {
+        DomainGuard.Utc(deletedAt);
+        DeletedAt = deletedAt;
+        StorageStatus = MediaStorageStatus.Deleted;
+        UpdatedAt = deletedAt;
+    }
 }

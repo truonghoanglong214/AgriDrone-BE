@@ -169,7 +169,8 @@ public record ReopenCaptureInputManifestRequest(
     Guid OperationId,
     string PayloadFingerprint,
     string Reason,
-    bool ReplaceApprovedInput = false);
+    bool ReplaceApprovedInput = false,
+    bool DiscardPreviousMedia = false);
 
 public record ReopenCaptureInputManifestResult(
     bool Success,

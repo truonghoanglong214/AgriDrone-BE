@@ -112,7 +112,8 @@ public sealed record ReopenV3CaptureManifestRequest(
     [param: Required] Guid? OperationId,
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: Required, StringLength(500, MinimumLength = 1)] string Reason,
-    bool ReplaceApprovedInput = false);
+    bool ReplaceApprovedInput = false,
+    bool DiscardPreviousMedia = false);
 
 public sealed record ApproveV3CaptureInputRequest(
     [param: Required] Guid? ManifestId,
