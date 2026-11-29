@@ -34,13 +34,32 @@ public sealed class V3SystemManagerSurveyOrdersController(
     [ProducesResponseType<AvailableDronesForOrderResponse>(StatusCodes.Status200OK)]
     public async Task<IResult> GetAvailableCaptureDrones(
         Guid orderId, [FromQuery] DateTimeOffset? startAt, [FromQuery] DateTimeOffset? endAt,
-        CancellationToken cancellationToken)
+        [FromQuery] DateOnly? scheduledDate, CancellationToken cancellationToken)
     {
         if (!executionContext.IsInitialized || executionContext.ActorId is not Guid actorId)
             return Results.Forbid();
 
-        if ((startAt is null) != (endAt is null) || endAt <= startAt)
+        if (scheduledDate is DateOnly date)
+        {
+            if (startAt.HasValue || endAt.HasValue)
+                return Results.BadRequest("Provide scheduledDate by itself or provide both startAt and endAt.");
+
+            if (!SurveyAppointmentWindow.TryResolveForDate(
+                    date, timeProvider.GetUtcNow(), out var resolvedStart, out var resolvedEnd, out var error))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    [nameof(scheduledDate)] = [error ?? "A valid scheduled date is required."]
+                });
+            }
+
+            startAt = resolvedStart;
+            endAt = resolvedEnd;
+        }
+        else if ((startAt is null) != (endAt is null) || endAt <= startAt)
+        {
             return Results.BadRequest("Provide both startAt and endAt in chronological order for the new capture window.");
+        }
 
         var selection = await captureCoordinator.GetDroneSelectionAsync(
             orderId, actorId, startAt, endAt, cancellationToken);
@@ -229,8 +248,7 @@ public sealed class V3SystemManagerSurveyOrdersController(
                 request.ExpectedOrderVersion!.Value,
                 actorId,
                 request.DroneId!.Value,
-                request.StartAt!.Value.ToUniversalTime(),
-                request.EndAt!.Value.ToUniversalTime(),
+                request.ScheduledDate!.Value,
                 executionContext.CorrelationId,
                 request.OperationId!.Value),
             cancellationToken);
@@ -249,7 +267,7 @@ public sealed class V3SystemManagerSurveyOrdersController(
         var result = await captureCoordinator.RescheduleDiseaseCaptureAsync(
             new RescheduleDiseaseCaptureRequest(
                 orderId, attemptId, request.ExpectedOrderVersion!.Value, actorId, request.DroneId!.Value,
-                request.StartAt!.Value.ToUniversalTime(), request.EndAt!.Value.ToUniversalTime(),
+                request.ScheduledDate!.Value,
                 executionContext.CorrelationId),
             cancellationToken);
         return CoordinatorResult(result.Success, result,

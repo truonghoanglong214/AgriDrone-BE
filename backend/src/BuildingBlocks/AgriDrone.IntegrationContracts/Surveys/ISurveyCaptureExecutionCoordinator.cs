@@ -56,8 +56,7 @@ public record ScheduleDiseaseCaptureRequest(
     uint ExpectedOrderVersion,
     Guid ActorId,
     Guid DroneId,
-    DateTimeOffset StartAt,
-    DateTimeOffset EndAt,
+    DateOnly ScheduledDate,
     Guid CorrelationId,
     Guid OperationId);
 
@@ -67,8 +66,7 @@ public record RescheduleDiseaseCaptureRequest(
     uint ExpectedOrderVersion,
     Guid ActorId,
     Guid DroneId,
-    DateTimeOffset StartAt,
-    DateTimeOffset EndAt,
+    DateOnly ScheduledDate,
     Guid CorrelationId);
 
 public record StartCaptureFlightRequest(

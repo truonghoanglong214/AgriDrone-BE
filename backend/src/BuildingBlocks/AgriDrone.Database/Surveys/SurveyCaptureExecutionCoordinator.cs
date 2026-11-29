@@ -470,7 +470,8 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 return PrepareFailure("MANAGER_FORBIDDEN", "The actor is not the active assigned Manager.");
 
             var fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-                $"V3_DISEASE_CAPTURE|{request.OrderId:D}|{request.ActorId:D}|{request.DroneId:D}|{request.StartAt:O}|{request.EndAt:O}|{request.ExpectedOrderVersion}")));
+                FormattableString.Invariant(
+                    $"V3_DISEASE_CAPTURE|{request.OrderId:D}|{request.ActorId:D}|{request.DroneId:D}|{request.ScheduledDate:yyyy-MM-dd}|{request.ExpectedOrderVersion}"))));
             var replay = await db.Set<DroneMission>().AsNoTracking()
                 .SingleOrDefaultAsync(value => value.SurveyOrderId == order.Id &&
                     value.PreparationOperationId == request.OperationId && value.CaptureAttemptId != null, token);
@@ -486,9 +487,11 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             }
 
             var now = clock.GetUtcNow();
-            if (request.DroneId == Guid.Empty || request.OperationId == Guid.Empty ||
-                request.StartAt <= now || request.EndAt <= request.StartAt)
-                return PrepareFailure("APPOINTMENT_WINDOW_INVALID", "A drone, operation identifier and future disease capture window are required.");
+            if (request.DroneId == Guid.Empty || request.OperationId == Guid.Empty)
+                return PrepareFailure("APPOINTMENT_WINDOW_INVALID", "A drone and operation identifier are required.");
+            if (!SurveyAppointmentWindow.TryResolveForDate(
+                    request.ScheduledDate, now, out var startAt, out var endAt, out var dateError))
+                return PrepareFailure("APPOINTMENT_WINDOW_INVALID", dateError ?? "A valid scheduled date is required.");
             if (order.Scope != ContractScope.V3 || order.Version != request.ExpectedOrderVersion ||
                 order.Status != SurveyOrderStatus.Processing || !order.RequiresBaselineMapping ||
                 order.VerifiedPoleCountSnapshotId is not Guid snapshotId ||
@@ -539,7 +542,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 await db.Set<SurveyComboImportBatch>().AnyAsync(value => value.SurveyOrderId == order.Id, token))
                 return PrepareFailure("DISEASE_RESULT_ALREADY_EXISTS", "This order already has disease results from its original capture.");
 
-            if (!await IsDiseaseDroneAvailableAsync(request.DroneId, request.StartAt, request.EndAt, null, token))
+            if (!await IsDiseaseDroneAvailableAsync(request.DroneId, startAt, endAt, null, token))
                 return PrepareFailure("DRONE_NOT_READY", "The selected drone is not operational or lacks disease capture capability.");
 
             mappingAttempt.BindMission(snapshot.MissionId);
@@ -552,7 +555,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             await db.SaveChangesAsync(token);
 
             var appointment = SurveyAppointment.Create(order.Id, SurveyAppointmentPurpose.DiseaseCapture,
-                1, null, request.ActorId, request.StartAt, request.EndAt, now);
+                1, null, request.ActorId, startAt, endAt, now);
             appointment.ConfirmDiseaseCaptureByManager(request.ActorId, now);
             var attemptId = Guid.CreateVersion7();
             using var flightParameters = JsonSerializer.SerializeToDocument(new
@@ -574,7 +577,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             var attempt = CaptureAttempt.CreateDiseaseCapture(attemptId, mappingAttempt, mission.Id, request.ActorId,
                 request.CorrelationId, request.OperationId, fingerprint, now);
             mission.BindCaptureAttempt(attempt.Id);
-            mission.Schedule(request.StartAt, request.EndAt, now);
+            mission.Schedule(startAt, endAt, now);
             order.RecordDiseaseCaptureSchedule(now);
             db.Set<SurveyAppointment>().Add(appointment);
             db.Set<CaptureAttempt>().Add(attempt);
@@ -617,17 +620,21 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 value.Status == SurveyAppointmentStatus.Confirmed, token);
             if (appointment is null)
                 return PrepareFailure("ORDER_NOT_READY", "The current confirmed disease appointment is missing.");
-            if (appointment.ProposedStartAt == request.StartAt && appointment.ProposedEndAt == request.EndAt &&
-                mission.DroneId == request.DroneId)
+            var (currentDate, _, _) = SurveyAppointmentWindow.ToLocalDates(
+                appointment.ProposedStartAt, appointment.ProposedEndAt);
+            if (currentDate == request.ScheduledDate && mission.DroneId == request.DroneId)
                 return new PrepareCaptureAttemptResult(true, attempt.Id, attempt.AttemptIndex, mission.Id,
                     attempt.Status.ToString(), attempt.Version);
 
             var now = clock.GetUtcNow();
             if (order.Version != request.ExpectedOrderVersion)
                 return PrepareFailure("ORDER_NOT_READY", "Reload the Order before rescheduling the disease capture.");
-            if (request.DroneId == Guid.Empty || request.StartAt <= now || request.EndAt <= request.StartAt)
-                return PrepareFailure("APPOINTMENT_WINDOW_INVALID", "A drone and future disease capture window are required.");
-            if (!await IsDiseaseDroneAvailableAsync(request.DroneId, request.StartAt, request.EndAt, mission.Id, token))
+            if (request.DroneId == Guid.Empty)
+                return PrepareFailure("APPOINTMENT_WINDOW_INVALID", "A drone is required.");
+            if (!SurveyAppointmentWindow.TryResolveForDate(
+                    request.ScheduledDate, now, out var startAt, out var endAt, out var dateError))
+                return PrepareFailure("APPOINTMENT_WINDOW_INVALID", dateError ?? "A valid scheduled date is required.");
+            if (!await IsDiseaseDroneAvailableAsync(request.DroneId, startAt, endAt, mission.Id, token))
                 return PrepareFailure("DRONE_NOT_READY", "The selected drone is not available for the disease capture window.");
 
             if (mission.PreflightOperationId is Guid preflightOperationId)
@@ -636,12 +643,12 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     value.MissionId == mission.Id && value.ClientOperationId == preflightOperationId, token);
                 preflight?.Supersede();
             }
-            mission.Reschedule(request.StartAt, request.EndAt, request.DroneId, now);
+            mission.Reschedule(startAt, endAt, request.DroneId, now);
             appointment.Cancel(now);
             await db.SaveChangesAsync(token);
 
             var revised = SurveyAppointment.Create(order.Id, SurveyAppointmentPurpose.DiseaseCapture,
-                appointment.RevisionNumber + 1, appointment.Id, request.ActorId, request.StartAt, request.EndAt, now);
+                appointment.RevisionNumber + 1, appointment.Id, request.ActorId, startAt, endAt, now);
             revised.ConfirmDiseaseCaptureByManager(request.ActorId, now);
             db.Set<SurveyAppointment>().Add(revised);
             order.RecordDiseaseCaptureSchedule(now);

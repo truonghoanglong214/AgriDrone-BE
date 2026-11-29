@@ -23,6 +23,12 @@ public static class SurveyAppointmentWindow
         endUtc = default;
         errorMessage = null;
 
+        if (date == DateOnly.MaxValue)
+        {
+            errorMessage = "The scheduled date is outside the supported range.";
+            return false;
+        }
+
         var localStart = DateTime.SpecifyKind(
             date.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
         var localEnd = DateTime.SpecifyKind(

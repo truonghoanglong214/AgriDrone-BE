@@ -55,14 +55,12 @@ public sealed record ScheduleV3DiseaseCaptureRequest(
     [param: Required] Guid? DroneId,
     [param: Required, Range(typeof(uint), "1", "4294967295")] uint? ExpectedOrderVersion,
     [param: Required] Guid? OperationId,
-    [param: Required] DateTimeOffset? StartAt,
-    [param: Required] DateTimeOffset? EndAt);
+    [param: Required] DateOnly? ScheduledDate);
 
 public sealed record RescheduleV3DiseaseCaptureRequest(
     [param: Required] Guid? DroneId,
     [param: Required, Range(typeof(uint), "1", "4294967295")] uint? ExpectedOrderVersion,
-    [param: Required] DateTimeOffset? StartAt,
-    [param: Required] DateTimeOffset? EndAt);
+    [param: Required] DateOnly? ScheduledDate);
 
 public sealed record StartV3CaptureFlightRequest(
     [param: Required] Guid? MissionId,
