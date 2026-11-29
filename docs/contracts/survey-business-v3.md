@@ -34,6 +34,14 @@ Not required before capture: finalized count, full balance, customer-published f
 
 Start does not trust an earlier readiness response. Lock/recheck/consume with Mission transition, audit and receipt; revoke/reschedule/assignment/drone race cannot leave start after invalidation.
 
+### 3.1 Hoãn lịch khi checklist trước bay không đạt
+
+Manager phụ trách gọi `POST /api/v3/system-manager/survey-orders/{orderId}/capture-attempts/{attemptId}/preflight-failed` sau khi lưu checklist với `suitableForFlight: false`. Body gồm `appointmentId`, `expectedOrderVersion`, `expectedAttemptVersion`, `expectedAppointmentVersion`, `expectedMissionVersion` (version sau khi lưu checklist), `operationId` và `reason` (1–500 ký tự).
+
+API kiểm tra đơn `READY_FOR_CAPTURE`, attempt `PLANNED`, Mission `SCHEDULED` và lịch `CAPTURE` đang xác nhận. Một giao dịch đóng attempt và Mission, đưa lịch sang `RESCHEDULE_REQUESTED`, đưa đơn về `AWAITING_APPOINTMENT` và giữ tiền cọc cùng checklist cũ. Phản hồi `200 OK` gồm `orderId`, `attemptId`, `appointmentId`, `missionId` và `isReplay`. Gửi lại với cùng `operationId` và dữ liệu sẽ trả kết quả hoãn đã ghi với `isReplay: true`. Dữ liệu hoặc phiên bản xung đột trả `409 Conflict`.
+
+Tải lại đơn và lịch để lấy version mới trước khi gọi API đề xuất. Ngày đề xuất phải sau ngày của lịch bị hoãn theo múi giờ `Asia/Ho_Chi_Minh`. Sau khi Owner xác nhận lịch và cọc còn đủ, Manager chuẩn bị attempt và Mission mới, rồi gửi checklist mới với khóa gửi checklist mới. Mẫu checklist đang hoạt động có thể dùng lại.
+
 ## 4. Processing request/result boundary
 
 .NET persists a job/source snapshot before requesting FastAPI processing. Request semantics: job/request ID, Order/Mission/capture attempt, scoped immutable input-object manifest/checksums, required pipeline MAP/COMBO, model/dataset/annotation/config versions and callback/poll correlation. API authentication and artifact/object access remain scoped.

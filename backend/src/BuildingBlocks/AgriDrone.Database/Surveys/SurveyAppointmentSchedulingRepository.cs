@@ -69,11 +69,23 @@ internal sealed class SurveyAppointmentSchedulingRepository(
                 """)
             .ToListAsync(cancellationToken);
 
+        // A Manager's recorded postponement constrains later proposals across appointment revisions.
+        var latestPreflightPostponedStartAt = purpose == SurveyAppointmentPurpose.Capture
+            ? await context.SurveyAppointments
+                .Where(appointment => appointment.SurveyOrderId == surveyOrderId &&
+                    appointment.Purpose == SurveyAppointmentPurpose.Capture &&
+                    context.AuditLogs.Any(audit => audit.EntityId == appointment.Id &&
+                        audit.EntityType == nameof(SurveyAppointment) &&
+                        audit.Action == SurveyCaptureExecutionCoordinator.PreflightPostponementAction))
+                .MaxAsync(appointment => (DateTimeOffset?)appointment.ProposedStartAt, cancellationToken)
+            : null;
+
         return Result.Success(new SurveyAppointmentManagerState(
             order,
             appointments.SingleOrDefault(),
             latestAppointments.SingleOrDefault(),
-            managerProfileId.Value));
+            managerProfileId.Value,
+            latestPreflightPostponedStartAt));
     }
 
     public async Task<Result<SurveyAppointmentOwnerState>>

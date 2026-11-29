@@ -31,6 +31,9 @@ internal sealed class SurveyCaptureExecutionCoordinator(
     ISurveyCaptureExecutionProbe? probe = null,
     IObjectStorage? objectStorage = null) : ISurveyCaptureExecutionCoordinator
 {
+    internal const string PreflightPostponementAction = "CAPTURE_POSTPONED_AFTER_PREFLIGHT_FAILURE";
+    private const string PreflightPostponementSource = "V3_PREFLIGHT_POSTPONEMENT";
+
     private readonly ISurveyCaptureExecutionProbe _probe = probe ?? new NoopSurveyCaptureExecutionProbe();
     private readonly IObjectStorage? _objectStorage = objectStorage;
     public Task<CaptureDroneSelection?> GetDroneSelectionAsync(
@@ -212,6 +215,13 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 return PrepareFailure("DRONE_CAPABILITY_MISMATCH", "The drone does not satisfy the pinned service capabilities.");
             }
 
+            var lastAttemptIndex = await db.Set<CaptureAttempt>()
+                .Where(value => value.OrderId == order.Id)
+                .MaxAsync(value => (int?)value.AttemptIndex, token);
+            var attemptIndex = checked((lastAttemptIndex ?? 0) + 1);
+            var missionCode = attemptIndex == 1
+                ? $"V3CAP-{order.Id:N}"
+                : FormattableString.Invariant($"V3CAP-{order.Id:N}-{attemptIndex}");
             var attemptId = Guid.CreateVersion7();
             using var flightParameters = JsonSerializer.SerializeToDocument(new
             {
@@ -230,7 +240,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 order.FarmBoundaryVersionId,
                 drone.Id,
                 request.ActorId,
-                $"V3CAP-{order.Id:N}",
+                missionCode,
                 MissionPurpose.Capture,
                 request.OperationId,
                 order.FarmBaseMapVersionId,
@@ -250,7 +260,8 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 request.CorrelationId,
                 request.OperationId,
                 request.PayloadFingerprint,
-                now);
+                now,
+                attemptIndex);
             mission.BindCaptureAttempt(attempt.Id);
             mission.Schedule(
                 appointment.ProposedStartAt,
@@ -272,6 +283,169 @@ internal sealed class SurveyCaptureExecutionCoordinator(
         },
         PrepareException,
         cancellationToken);
+
+    public Task<PostponeCaptureAfterPreflightFailureResult> PostponeAfterPreflightFailureAsync(
+        PostponeCaptureAfterPreflightFailureRequest request,
+        CancellationToken cancellationToken = default) => ExecuteAsync(
+        async token =>
+        {
+            var reason = request.Reason?.Trim();
+            if (request.OrderId == Guid.Empty || request.AttemptId == Guid.Empty ||
+                request.AppointmentId == Guid.Empty || request.OperationId == Guid.Empty ||
+                request.ExpectedOrderVersion == 0 || request.ExpectedAttemptVersion == 0 ||
+                request.ExpectedAppointmentVersion == 0 || request.ExpectedMissionVersion == 0 ||
+                string.IsNullOrEmpty(reason) || reason.Length > 500)
+            {
+                return PostponementFailure(request, "PREFLIGHT_POSTPONEMENT_INVALID",
+                    "Order, attempt, appointment and operation identifiers, current versions, and a reason of up to 500 characters are required.");
+            }
+
+            var scope = await db.Set<SurveyOrder>().AsNoTracking()
+                .Where(value => value.Id == request.OrderId && value.Scope == ContractScope.V3)
+                .Select(value => new { value.TenantId, value.FarmId })
+                .SingleOrDefaultAsync(token);
+            if (scope is null)
+            {
+                return PostponementFailure(request, "CAPTURE_GRAPH_NOT_FOUND", "The V3 Order was not found.");
+            }
+            if (!await IsAssignedManagerAsync(scope.TenantId, scope.FarmId, request.ActorId, token))
+            {
+                return PostponementFailure(request, "MANAGER_FORBIDDEN", "Only the active assigned Manager can postpone capture.");
+            }
+
+            await LockOrderAsync(request.OrderId, token);
+            var order = await db.Set<SurveyOrder>().SingleOrDefaultAsync(value =>
+                value.Id == request.OrderId && value.Scope == ContractScope.V3 &&
+                value.TenantId == scope.TenantId && value.FarmId == scope.FarmId, token);
+            var attempt = order is null ? null : await db.Set<CaptureAttempt>()
+                .Include(value => value.History)
+                .SingleOrDefaultAsync(value => value.Id == request.AttemptId &&
+                    value.OrderId == order.Id && value.TenantId == order.TenantId &&
+                    value.FarmId == order.FarmId && value.MappingSourceAttemptId == null, token);
+            if (order is null || attempt is null)
+            {
+                return PostponementFailure(request, "CAPTURE_GRAPH_NOT_FOUND", "The Capture attempt was not found for this V3 Order.");
+            }
+
+            var fingerprint = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                request.OrderId,
+                request.AttemptId,
+                request.AppointmentId,
+                request.ExpectedOrderVersion,
+                request.ExpectedAttemptVersion,
+                request.ExpectedAppointmentVersion,
+                request.ExpectedMissionVersion,
+                request.ActorId,
+                Reason = reason
+            })));
+            var replay = attempt.History.SingleOrDefault(value => value.OperationId == request.OperationId);
+            if (replay is not null &&
+                (replay.Action != CaptureAttemptAction.Cancel || replay.Source != PreflightPostponementSource ||
+                 !string.Equals(replay.PayloadFingerprint, fingerprint, StringComparison.Ordinal)))
+            {
+                return PostponementFailure(request, "OPERATION_CONFLICT", "The operation identifier was already used with another payload.");
+            }
+
+            var mission = await db.Set<DroneMission>().SingleOrDefaultAsync(value =>
+                value.CaptureAttemptId == attempt.Id && value.SurveyOrderId == order.Id &&
+                value.TenantId == order.TenantId && value.FarmId == order.FarmId &&
+                value.Purpose == MissionPurpose.Capture, token);
+            if (mission is null)
+            {
+                return PostponementFailure(request, "CAPTURE_GRAPH_NOT_FOUND", "The Mission bound to the Capture attempt was not found.");
+            }
+
+            var result = new PostponeCaptureAfterPreflightFailureResult(
+                true, order.Id, attempt.Id, request.AppointmentId, mission.Id, IsReplay: replay is not null);
+            if (replay is not null)
+            {
+                return result;
+            }
+
+            if (order.Status != SurveyOrderStatus.ReadyForCapture || order.Version != request.ExpectedOrderVersion ||
+                attempt.Status != CaptureAttemptStatus.Planned || attempt.Version != request.ExpectedAttemptVersion ||
+                mission.Status != MissionStatus.Scheduled || mission.Version != request.ExpectedMissionVersion)
+            {
+                return PostponementFailure(request, "CAPTURE_VERSION_CONFLICT",
+                    "The Order, Capture attempt or Mission is no longer at the expected pre-flight state.");
+            }
+
+            var appointment = await db.Set<SurveyAppointment>().SingleOrDefaultAsync(value =>
+                value.Id == request.AppointmentId && value.SurveyOrderId == order.Id &&
+                value.Purpose == SurveyAppointmentPurpose.Capture &&
+                value.Status == SurveyAppointmentStatus.Confirmed, token);
+            if (appointment is null || appointment.Version != request.ExpectedAppointmentVersion ||
+                mission.ScheduledAt != appointment.ProposedStartAt || mission.ScheduledEndAt != appointment.ProposedEndAt)
+            {
+                return PostponementFailure(request, "APPOINTMENT_VERSION_CONFLICT",
+                    "The expected confirmed Capture appointment no longer matches the scheduled Mission.");
+            }
+
+            // The Order lock serializes capture writers. The Mission lock also covers standalone checklist writes.
+            await LockRowAsync("SELECT id FROM mission.drone_missions WHERE id = @id FOR UPDATE", mission.Id, token);
+            if (mission.PreflightSuitableForFlight != false ||
+                mission.PreflightOperationId is not Guid preflightOperationId ||
+                !await db.Set<MissionPreflightChecklist>().AnyAsync(value =>
+                    value.MissionId == mission.Id && value.ClientOperationId == preflightOperationId &&
+                    value.Status == MissionPreflightChecklistStatus.Completed, token))
+            {
+                return PostponementFailure(request, "PREFLIGHT_FAILURE_REQUIRED",
+                    "The scheduled Mission must have a current completed checklist marked unsuitable for flight.");
+            }
+
+            var now = clock.GetUtcNow();
+            using var previousAppointment = JsonSerializer.SerializeToDocument(new
+            {
+                status = appointment.Status.ToString(),
+                appointment.ConfirmedByTenantOwnerId,
+                appointment.ConfirmedAt
+            });
+            attempt.BindMission(mission.Id);
+            attempt.Cancel(reason, $"MISSION_PREFLIGHT:{preflightOperationId}", request.ActorId,
+                PreflightPostponementSource, request.CorrelationId, request.OperationId, fingerprint, now,
+                request.ExpectedAttemptVersion);
+            mission.Cancel(now);
+            appointment.RequestReschedule(reason, now);
+            order.TransitionToAwaitingAppointmentV3(now);
+            AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
+                PreflightPostponementAction, now, attempt.Id, mission.Id);
+
+            using var postponedAppointment = JsonSerializer.SerializeToDocument(new
+            {
+                status = appointment.Status.ToString(),
+                reason,
+                attemptId = attempt.Id,
+                missionId = mission.Id,
+                preflightOperationId
+            });
+            db.Set<AuditLog>().Add(AuditLog.ForUserAction(
+                order.TenantId, order.FarmId, request.ActorId, request.CorrelationId,
+                nameof(SurveyAppointment), appointment.Id, PreflightPostponementAction,
+                previousAppointment, postponedAppointment, now));
+
+            var appointmentChanged = new SurveyAppointmentChangedV1(
+                order.Id, appointment.Id, order.TenantId, order.FarmId, "CAPTURE",
+                appointment.RevisionNumber, "RESCHEDULE_REQUESTED", appointment.ProposedStartAt,
+                appointment.ProposedEndAt, appointment.PreviousAppointmentId, now);
+            var envelope = IntegrationEventEnvelopeFactory.Create(
+                IntegrationEventDescriptors.SurveyAppointmentChangedV1, Guid.CreateVersion7(),
+                request.CorrelationId, order.TenantId, request.ActorId, now, appointmentChanged);
+            db.Set<OutboxMessage>().Add(outboxFactory.Create(
+                envelope, IntegrationEventTypes.SurveyAppointmentChangedV1, order.Id.ToString("D")));
+
+            await db.SaveChangesAsync(token);
+            return result;
+        },
+        _ => PostponementFailure(request, "PREFLIGHT_POSTPONEMENT_CONFLICT",
+            "Capture postponement could not be saved. Reload the Capture and retry."),
+        cancellationToken);
+
+    private static PostponeCaptureAfterPreflightFailureResult PostponementFailure(
+        PostponeCaptureAfterPreflightFailureRequest request,
+        string code,
+        string message) => new(false, request.OrderId, request.AttemptId, request.AppointmentId,
+            ErrorCode: code, ErrorMessage: message);
 
     public Task<PrepareCaptureAttemptResult> ScheduleDiseaseCaptureAsync(
         ScheduleDiseaseCaptureRequest request,

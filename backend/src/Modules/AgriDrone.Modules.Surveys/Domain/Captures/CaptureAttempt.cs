@@ -101,7 +101,8 @@ public sealed class CaptureAttempt : AggregateRoot
         Guid correlationId,
         Guid? operationId,
         string? payloadFingerprint,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        int attemptIndex = 1)
     {
         DomainGuard.NotEmpty(id, nameof(id));
         DomainGuard.NotEmpty(orderId, nameof(orderId));
@@ -109,6 +110,7 @@ public sealed class CaptureAttempt : AggregateRoot
         DomainGuard.NotEmpty(farmId, nameof(farmId));
         DomainGuard.NotEmpty(correlationId, nameof(correlationId));
         DomainGuard.Utc(createdAt, nameof(createdAt));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attemptIndex);
 
         if (actorId.HasValue && actorId.Value == Guid.Empty)
         {
@@ -140,7 +142,7 @@ public sealed class CaptureAttempt : AggregateRoot
             OrderId = orderId,
             TenantId = tenantId,
             FarmId = farmId,
-            AttemptIndex = 1,
+            AttemptIndex = attemptIndex,
             Status = CaptureAttemptStatus.Planned,
             Version = 1,
             MissionId = missionId,

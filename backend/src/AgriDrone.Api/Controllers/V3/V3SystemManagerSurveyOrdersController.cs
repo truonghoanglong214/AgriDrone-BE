@@ -145,6 +145,48 @@ public sealed class V3SystemManagerSurveyOrdersController(
             StatusCodes.Status201Created, result.ErrorCode, result.ErrorMessage);
     }
 
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/preflight-failed")]
+    [ProducesResponseType<PostponeCaptureAfterPreflightFailureResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> PostponeCaptureAfterPreflightFailure(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromBody] PostponeV3CaptureAfterPreflightFailureRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+
+        var result = await captureCoordinator.PostponeAfterPreflightFailureAsync(
+            new PostponeCaptureAfterPreflightFailureRequest(
+                orderId,
+                attemptId,
+                request.AppointmentId!.Value,
+                request.ExpectedOrderVersion!.Value,
+                request.ExpectedAttemptVersion!.Value,
+                request.ExpectedAppointmentVersion!.Value,
+                request.ExpectedMissionVersion!.Value,
+                actorId,
+                executionContext.CorrelationId,
+                request.OperationId!.Value,
+                request.Reason),
+            cancellationToken);
+
+        return result.ErrorCode switch
+        {
+            "MANAGER_FORBIDDEN" => Results.Forbid(),
+            "CAPTURE_GRAPH_NOT_FOUND" => Results.NotFound(),
+            "PREFLIGHT_POSTPONEMENT_INVALID" => Results.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: result.ErrorCode,
+                detail: result.ErrorMessage),
+            _ => CoordinatorResult(result.Success, result, StatusCodes.Status200OK,
+                result.ErrorCode, result.ErrorMessage)
+        };
+    }
+
     [HttpPost("{orderId:guid}/capture-appointments/no-show")]
     public async Task<IResult> RecordCaptureNoShow(
         [FromRoute] Guid orderId,

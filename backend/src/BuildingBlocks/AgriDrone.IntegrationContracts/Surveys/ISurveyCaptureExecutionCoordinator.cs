@@ -28,6 +28,29 @@ public record PrepareCaptureAttemptResult(
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
+public record PostponeCaptureAfterPreflightFailureRequest(
+    Guid OrderId,
+    Guid AttemptId,
+    Guid AppointmentId,
+    uint ExpectedOrderVersion,
+    uint ExpectedAttemptVersion,
+    uint ExpectedAppointmentVersion,
+    uint ExpectedMissionVersion,
+    Guid ActorId,
+    Guid CorrelationId,
+    Guid OperationId,
+    string Reason);
+
+public record PostponeCaptureAfterPreflightFailureResult(
+    bool Success,
+    Guid OrderId,
+    Guid AttemptId,
+    Guid AppointmentId,
+    Guid? MissionId = null,
+    bool IsReplay = false,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
 public record ScheduleDiseaseCaptureRequest(
     Guid OrderId,
     uint ExpectedOrderVersion,
@@ -283,6 +306,10 @@ public interface ISurveyCaptureExecutionCoordinator
 
     Task<PrepareCaptureAttemptResult> PrepareAttemptAsync(
         PrepareCaptureAttemptRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PostponeCaptureAfterPreflightFailureResult> PostponeAfterPreflightFailureAsync(
+        PostponeCaptureAfterPreflightFailureRequest request,
         CancellationToken cancellationToken = default);
 
     Task<PrepareCaptureAttemptResult> ScheduleDiseaseCaptureAsync(

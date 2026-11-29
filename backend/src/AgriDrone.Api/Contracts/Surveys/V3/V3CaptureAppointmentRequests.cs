@@ -42,6 +42,15 @@ public sealed record PrepareV3CaptureAttemptRequest(
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: StringLength(500)] string? Reason = null);
 
+public sealed record PostponeV3CaptureAfterPreflightFailureRequest(
+    [param: Required] Guid? AppointmentId,
+    [param: Required] uint? ExpectedOrderVersion,
+    [param: Required] uint? ExpectedAttemptVersion,
+    [param: Required] uint? ExpectedAppointmentVersion,
+    [param: Required] uint? ExpectedMissionVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required, StringLength(500, MinimumLength = 1)] string Reason);
+
 public sealed record ScheduleV3DiseaseCaptureRequest(
     [param: Required] Guid? DroneId,
     [param: Required, Range(typeof(uint), "1", "4294967295")] uint? ExpectedOrderVersion,

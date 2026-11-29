@@ -44,6 +44,7 @@ AgriDrone là hệ thống quản lý và điều phối dịch vụ khảo sát
   - Quản lý vòng đời `CaptureAttempt`: `Planned` → `InFlight` → `AwaitingUpload` → `Processing` → `Accepted` / `ReflightRequired`.
   - Checksum & Media thật: `FreezeInputManifestAsync` đọc trực tiếp `MissionMedia`, kiểm tra SHA-256 (64 hex), dung lượng > 0, xác thực với `IObjectStorage.GetInfoAsync`.
   - Bay lại chất lượng (Quality Re-flight): Tạo successor attempt cùng order, không thu thêm cọc.
+  - Khi checklist `CAPTURE` không đạt, Manager gọi `POST .../capture-attempts/{attemptId}/preflight-failed` để đóng attempt/Mission chưa bay, đưa lịch về `RESCHEDULE_REQUESTED` và đơn về `AWAITING_APPOINTMENT` trong cùng giao dịch. Giữ cọc và checklist cũ. Lịch đề xuất phải muộn hơn ngày bị hoãn. Sau khi Owner xác nhận, Prepare cấp attempt index và Mission code mới. Build đạt 0 warning, 0 error với SDK 10.0.404. Ca tích hợp chờ V3-10. [Hợp đồng API, mục 3.1](docs/contracts/survey-business-v3.md)
 - **Quy trình Thanh toán & Đảo cọc (`ProcessSurveyPaymentEventCommandHandler`)**:
   - Hỗ trợ First vs Follow-up × MAP vs COMBO.
   - Xử lý hoàn trả/chargeback (`SurveyFundingReversal`): ghi nhận fact đảo tiền bất biến, giảm cọc trên `SurveyDepositObligation`, thu hồi readiness về `AwaitingDeposit` nếu chưa bay.

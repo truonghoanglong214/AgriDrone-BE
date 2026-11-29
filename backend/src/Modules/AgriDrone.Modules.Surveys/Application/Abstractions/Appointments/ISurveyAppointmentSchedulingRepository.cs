@@ -29,7 +29,8 @@ public sealed record SurveyAppointmentManagerState(
     SurveyOrder Order,
     SurveyAppointment? CurrentAppointment,
     SurveyAppointment? LatestAppointment,
-    Guid SystemManagerProfileId);
+    Guid SystemManagerProfileId,
+    DateTimeOffset? LatestPreflightPostponedStartAt = null);
 
 public sealed record SurveyAppointmentOwnerState(
     SurveyOrder Order,
