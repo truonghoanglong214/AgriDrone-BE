@@ -154,7 +154,8 @@ public sealed class MissionOrthophotoController(
                 value.TifUrl,
                 value.Bounds,
                 value.Corners,
-                value.ErrorMessage)));
+                value.ErrorMessage,
+                value.Stage)));
     }
 
     /// <summary>
