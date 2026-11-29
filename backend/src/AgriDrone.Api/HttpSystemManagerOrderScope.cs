@@ -23,6 +23,8 @@ internal sealed class HttpSystemManagerOrderScope(IHttpContextAccessor accessor)
             "SystemManagerWork" => FromRoute(context, "surveyOrderId", SystemManagerOrderResourceKind.Order),
             "SystemManagerFarmBaseMaps" => FromRoute(context, "draftId", SystemManagerOrderResourceKind.MapDraft) ??
                 FromId(context.Request.Query["surveyOrderId"].ToString(), SystemManagerOrderResourceKind.Order),
+            "PlantHealthReview" =>
+                FromRoute(context, "observationId", SystemManagerOrderResourceKind.Observation),
             _ => null
         };
     }

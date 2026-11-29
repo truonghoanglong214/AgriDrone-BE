@@ -86,7 +86,9 @@ internal sealed class GetFarmBaseMapDetailQueryHandler(
         }
 
         var access = await readAccess.CheckAsync(version.TenantId, version.FarmId, cancellationToken);
-        if (!access.IsAllowed || (version.Status == FarmBaseMapStatus.Draft && !access.CanReadDraft))
+        if (!access.IsAllowed ||
+            (version.Status == FarmBaseMapStatus.Draft && !access.CanReadDraft) ||
+            (version.PublishedAt is null && access.OtherManagerOrderIds.Contains(version.SourceSurveyOrderId)))
         {
             return Result.Failure<FarmBaseMapDetailResponse>(
                 AppError.NotFound("FarmBaseMapVersion.NotFound", "Base map version not found for this farm."));

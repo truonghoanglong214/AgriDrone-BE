@@ -30,7 +30,8 @@ public sealed record BoundaryExceptionDto(
 
 public sealed record GetBoundaryExceptionsQuery(
     Guid FarmId,
-    BoundaryExceptionState? State = null)
+    BoundaryExceptionState? State = null,
+    Guid? SurveyOrderId = null)
     : IRequest<Result<IReadOnlyList<BoundaryExceptionDto>>>;
 
 internal sealed class GetBoundaryExceptionsHandler(
@@ -42,11 +43,12 @@ internal sealed class GetBoundaryExceptionsHandler(
         GetBoundaryExceptionsQuery query,
         CancellationToken cancellationToken)
     {
-        var access = await managerAccessService.ResolveFarmAccessAsync(
-            query.FarmId,
-            cancellationToken);
+        var access = query.SurveyOrderId is Guid orderId
+            ? await managerAccessService.ResolveOrderAccessAsync(query.FarmId, orderId, cancellationToken)
+            : await managerAccessService.ResolveAnyFarmOrderOrPrimaryAccessAsync(query.FarmId, cancellationToken);
 
-        if (!access.IsAllowed || access.TenantId is not Guid tenantId)
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId ||
+            access.ManagerProfileId is not Guid managerProfileId)
         {
             return Result.Failure<IReadOnlyList<BoundaryExceptionDto>>(FarmError.NotFound());
         }
@@ -54,6 +56,8 @@ internal sealed class GetBoundaryExceptionsHandler(
         var list = await exceptionRepository.ListByFarmAsync(
             tenantId,
             query.FarmId,
+            managerProfileId,
+            query.SurveyOrderId,
             query.State,
             cancellationToken);
 

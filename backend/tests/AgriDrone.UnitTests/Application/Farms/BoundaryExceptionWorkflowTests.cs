@@ -406,7 +406,7 @@ public sealed class BoundaryExceptionWorkflowTests
             return Task.FromResult(exists);
         }
 
-        public Task<IReadOnlyList<BoundaryException>> ListByFarmAsync(Guid tenantId, Guid farmId, BoundaryExceptionState? state = null, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<BoundaryException>> ListByFarmAsync(Guid tenantId, Guid farmId, Guid managerProfileId, Guid? surveyOrderId, BoundaryExceptionState? state = null, CancellationToken cancellationToken = default)
         {
             var query = Store.Values.Where(e => e.TenantId == tenantId && e.FarmId == farmId);
             if (state.HasValue)

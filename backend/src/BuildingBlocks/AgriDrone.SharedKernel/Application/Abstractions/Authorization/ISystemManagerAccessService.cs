@@ -13,6 +13,14 @@ public interface ISystemManagerAccessService
     Task<SystemManagerFarmAccess> ResolveOrderAccessAsync(
         Guid farmId, Guid orderId, CancellationToken cancellationToken = default) =>
         ResolveFarmAccessAsync(farmId, cancellationToken);
+
+    Task<SystemManagerFarmAccess> ResolveBoundaryAccessAsync(
+        Guid farmId, Guid? orderId, Guid? missionId, CancellationToken cancellationToken = default) =>
+        ResolveFarmAccessAsync(farmId, cancellationToken);
+
+    Task<SystemManagerFarmAccess> ResolveAnyFarmOrderOrPrimaryAccessAsync(
+        Guid farmId, CancellationToken cancellationToken = default) =>
+        ResolveFarmAccessAsync(farmId, cancellationToken);
 }
 
 public sealed record SystemManagerFarmAccess(

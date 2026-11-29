@@ -30,12 +30,14 @@ public sealed class SystemManagerMissionListController(
         [FromQuery] MissionType? missionType = null,
         [FromQuery] MissionStatus? status = null,
         [FromQuery] string? search = null,
+        [FromQuery] Guid? surveyOrderId = null,
         CancellationToken cancellationToken = default)
     {
-        var access = await managerAccessService.ResolveFarmAccessAsync(
-            farmId, cancellationToken);
+        var access = surveyOrderId is Guid orderId
+            ? await managerAccessService.ResolveOrderAccessAsync(farmId, orderId, cancellationToken)
+            : await managerAccessService.ResolveAnyFarmOrderOrPrimaryAccessAsync(farmId, cancellationToken);
         if (!access.IsAllowed || access.TenantId is not Guid tenantId ||
-            access.FarmId != farmId)
+            access.FarmId != farmId || access.ManagerProfileId is not Guid managerProfileId)
             return Results.Forbid();
 
         var result = await sender.Send(
@@ -48,7 +50,9 @@ public sealed class SystemManagerMissionListController(
                 missionType,
                 status,
                 search,
-                tenantId),
+                tenantId,
+                surveyOrderId,
+                managerProfileId),
             cancellationToken);
 
         return result.ToHttpResult(HttpContext, Results.Ok);

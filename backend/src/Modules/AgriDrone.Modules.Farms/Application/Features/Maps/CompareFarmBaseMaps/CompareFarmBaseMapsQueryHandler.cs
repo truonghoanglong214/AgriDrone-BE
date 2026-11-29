@@ -66,8 +66,11 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
                 AppError.NotFound("Farm.NotFound", "Farm was not found."));
         }
 
-        var allVersions = await dbContext.FarmBaseMapVersions.AsNoTracking()
-            .Where(v => v.FarmId == request.FarmId && v.Status != FarmBaseMapStatus.Draft)
+        var visibleVersions = FarmBaseMapReadAccess.FilterUnpublishedMaps(
+            dbContext.FarmBaseMapVersions.AsNoTracking().Where(v => v.FarmId == request.FarmId),
+            access.OtherManagerOrderIds);
+        var allVersions = await visibleVersions
+            .Where(v => v.Status != FarmBaseMapStatus.Draft)
             .OrderBy(v => v.VersionNumber)
             .ToListAsync(cancellationToken);
 
@@ -101,10 +104,10 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             toVersion = allVersions.FirstOrDefault(v => v.Id == request.ToVersionId.Value);
             if (access.CanReadDraft)
             {
-                fromVersion ??= await dbContext.FarmBaseMapVersions.AsNoTracking()
-                    .FirstOrDefaultAsync(v => v.Id == request.FromVersionId.Value && v.FarmId == request.FarmId, cancellationToken);
-                toVersion ??= await dbContext.FarmBaseMapVersions.AsNoTracking()
-                    .FirstOrDefaultAsync(v => v.Id == request.ToVersionId.Value && v.FarmId == request.FarmId, cancellationToken);
+                fromVersion ??= await visibleVersions
+                    .FirstOrDefaultAsync(v => v.Id == request.FromVersionId.Value, cancellationToken);
+                toVersion ??= await visibleVersions
+                    .FirstOrDefaultAsync(v => v.Id == request.ToVersionId.Value, cancellationToken);
             }
             else if (fromVersion is null || toVersion is null)
             {

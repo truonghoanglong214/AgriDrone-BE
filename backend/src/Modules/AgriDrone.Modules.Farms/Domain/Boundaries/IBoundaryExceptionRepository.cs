@@ -22,6 +22,8 @@ internal interface IBoundaryExceptionRepository
     Task<IReadOnlyList<BoundaryException>> ListByFarmAsync(
         Guid tenantId,
         Guid farmId,
+        Guid managerProfileId,
+        Guid? surveyOrderId,
         BoundaryExceptionState? state = null,
         CancellationToken cancellationToken = default);
 

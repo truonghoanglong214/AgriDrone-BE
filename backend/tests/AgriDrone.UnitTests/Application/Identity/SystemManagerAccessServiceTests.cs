@@ -2,6 +2,7 @@ using AgriDrone.IntegrationContracts.Farms;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.Modules.Identity.Domain.Users;
 using AgriDrone.Modules.Identity.Infrastructure.Authorization;
+using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using Xunit;
 
@@ -35,6 +36,34 @@ public sealed class SystemManagerAccessServiceTests
         Assert.Null(decision.TenantId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExplicitOrderAssignmentControlsOrderAccess(bool actorIsPrimaryManager)
+    {
+        var fixture = CreateFixture(actorIsPrimaryManager);
+
+        var delegated = await fixture.Service.ResolveOrderAccessAsync(fixture.FarmId, fixture.DelegatedOrderId);
+        var legacy = await fixture.Service.ResolveOrderAccessAsync(fixture.FarmId, fixture.UnassignedOrderId);
+        var primary = await fixture.Service.ResolvePrimaryFarmAccessAsync(fixture.FarmId);
+        var sharedRead = await fixture.Service.ResolveAnyFarmOrderOrPrimaryAccessAsync(fixture.FarmId);
+
+        Assert.Equal(!actorIsPrimaryManager, delegated.IsAllowed);
+        Assert.Equal(actorIsPrimaryManager, legacy.IsAllowed);
+        Assert.Equal(actorIsPrimaryManager, primary.IsAllowed);
+        Assert.True(sharedRead.IsAllowed);
+    }
+
+    [Fact]
+    public async Task PrimaryManagerCannotUseAnOrderOutsideTheFarmAsContext()
+    {
+        var fixture = CreateFixture();
+
+        var decision = await fixture.Service.ResolveOrderAccessAsync(fixture.FarmId, Guid.NewGuid());
+
+        Assert.False(decision.IsAllowed);
+    }
+
     private static Fixture CreateFixture(bool actorIsAssignedManager = true)
     {
         var tenantId = Guid.NewGuid();
@@ -58,6 +87,12 @@ public sealed class SystemManagerAccessServiceTests
             "Primary assignment",
             Now);
 
+        var delegatedOrderId = Guid.NewGuid();
+        var unassignedOrderId = Guid.NewGuid();
+        var orderAssignments = new FakeOrderAssignments(
+            delegatedOrderId,
+            unassignedOrderId,
+            actorIsAssignedManager ? Guid.NewGuid() : actorProfile.Id);
         var executionContext = new FakeExecutionContext(actor.Id);
         var service = new SystemManagerAccessService(
             executionContext,
@@ -66,9 +101,10 @@ public sealed class SystemManagerAccessServiceTests
             new FakeProfileRepository(actorProfile),
             new FakeAssignmentRepository(assignment),
             new FakeUserRepository(actor),
-            new FixedTimeProvider(Now));
+            new FixedTimeProvider(Now),
+            orderAssignments: orderAssignments);
 
-        return new Fixture(service, executionContext, tenantId, farmId);
+        return new Fixture(service, executionContext, tenantId, farmId, delegatedOrderId, unassignedOrderId);
     }
 
     private static SystemManagerProfile CreateOperationalProfile(Guid userId)
@@ -82,7 +118,34 @@ public sealed class SystemManagerAccessServiceTests
         SystemManagerAccessService Service,
         FakeExecutionContext ExecutionContext,
         Guid TenantId,
-        Guid FarmId);
+        Guid FarmId,
+        Guid DelegatedOrderId,
+        Guid UnassignedOrderId);
+
+    private sealed class FakeOrderAssignments(Guid delegatedOrderId, Guid unassignedOrderId, Guid delegatedProfileId)
+        : ISystemManagerOrderAssignmentQuery
+    {
+        public Task<SystemManagerOrderAssignment?> FindOrderAssignmentAsync(
+            Guid tenantId, Guid farmId, SystemManagerOrderResource resource, CancellationToken cancellationToken)
+        {
+            SystemManagerOrderAssignment? result = resource.Id == delegatedOrderId
+                ? new SystemManagerOrderAssignment(delegatedProfileId)
+                : resource.Id == unassignedOrderId ? new SystemManagerOrderAssignment(null) : null;
+            return Task.FromResult(result);
+        }
+
+        public Task<bool> HasAssignedOrderOnFarmAsync(
+            Guid tenantId, Guid farmId, Guid managerProfileId, CancellationToken cancellationToken) =>
+            Task.FromResult(managerProfileId == delegatedProfileId);
+
+        public Task<bool> HasAssignedMissionDroneAsync(
+            Guid tenantId, Guid farmId, Guid managerProfileId, Guid droneId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<SystemManagerFarmOrderVisibility> GetFarmOrderVisibilityAsync(
+            Guid tenantId, Guid farmId, Guid managerProfileId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 
     private sealed class FakeExecutionContext(Guid actorId) : IExecutionContext
     {

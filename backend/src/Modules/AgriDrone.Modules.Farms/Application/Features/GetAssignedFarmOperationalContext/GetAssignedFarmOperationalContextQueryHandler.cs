@@ -23,9 +23,11 @@ internal sealed class GetAssignedFarmOperationalContextQueryHandler(
                 AuthenticationError.CurrentUserRequired());
         }
 
-        var access = await managerAccessService.ResolveFarmAccessAsync(
-            query.FarmId,
-            cancellationToken);
+        var access = query.SurveyOrderId is Guid orderId
+            ? await managerAccessService.ResolveOrderAccessAsync(query.FarmId, orderId, cancellationToken)
+            : query.AllowAssignedOrderRead
+                ? await managerAccessService.ResolveAnyFarmOrderOrPrimaryAccessAsync(query.FarmId, cancellationToken)
+                : await managerAccessService.ResolveFarmAccessAsync(query.FarmId, cancellationToken);
 
         if (!access.IsAllowed || access.TenantId is not Guid tenantId)
         {
