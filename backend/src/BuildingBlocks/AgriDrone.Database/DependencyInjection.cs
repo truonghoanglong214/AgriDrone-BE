@@ -1,9 +1,11 @@
 using AgriDrone.Database.Mapping;
+using AgriDrone.Database.Notifications;
 using AgriDrone.Database.Surveys;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
+using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
 using AgriDrone.Modules.Surveys.Application.Abstractions.BoundaryCapture;
@@ -83,6 +85,8 @@ public static class DependencyInjection
         services.TryAddScoped<IV3BaselineDeliveryProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3QualityRefundFundingReader, V3QualityRefundFundingReader>();
+        services.AddScoped<IQualityRefundNotificationWriter, QualityRefundNotificationWriter>();
+        services.AddScoped<IWebNotificationStore, WebNotificationStore>();
         services.TryAddScoped<IV3ResultReleaseProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3FinancialLedgerFactsReader,

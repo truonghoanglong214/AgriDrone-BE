@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
@@ -23,6 +24,7 @@ internal sealed class QualityRefundWorkflow(
     TimeProvider timeProvider,
     IQualityRefundNoticeQuery noticeQuery,
     AgriDrone.SharedKernel.Application.Abstractions.IRefundEvidenceStorage evidenceStorage,
+    IQualityRefundNotificationWriter notificationWriter,
     IV3ResultReleaseProofReader? releaseProofReader = null,
     IV3QualityRefundFundingReader? v3FundingReader = null) : IQualityRefundWorkflow
 {
@@ -132,6 +134,8 @@ internal sealed class QualityRefundWorkflow(
                 executionContext.CorrelationId, nameof(QualityRefundCase),
                 refundCase.Id, "REPORT", null, auditData, refundCase.CreatedAt);
             await db.SaveChangesAsync(cancellationToken);
+            await WriteNotificationAsync(transaction.GetDbTransaction(), refundCase,
+                QualityRefundNotificationEvent.Submitted, refundCase.CreatedAt, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(Map(refundCase));
         }
@@ -213,7 +217,9 @@ internal sealed class QualityRefundWorkflow(
             return Result.Failure<IReadOnlyList<ManagerQualityRefundCaseView>>(NotFound());
         }
 
-        var access = await managerAccess.ResolveFarmAccessAsync(order.FarmId, cancellationToken);
+        var access = order.Scope == ContractScope.V3
+            ? await managerAccess.ResolveOrderAccessAsync(order.FarmId, order.Id, cancellationToken)
+            : await managerAccess.ResolveFarmAccessAsync(order.FarmId, cancellationToken);
         if (!access.IsAllowed || access.TenantId != order.TenantId)
         {
             return Result.Failure<IReadOnlyList<ManagerQualityRefundCaseView>>(Forbidden());
@@ -252,8 +258,9 @@ internal sealed class QualityRefundWorkflow(
                 return Result.Failure<ManagerQualityRefundCaseView>(NotFound());
             }
 
-            var access = await managerAccess.ResolveFarmAccessAsync(
-                refundCase.FarmId, cancellationToken);
+            var access = refundCase.V3PublicationId.HasValue
+                ? await managerAccess.ResolveOrderAccessAsync(refundCase.FarmId, refundCase.SurveyOrderId, cancellationToken)
+                : await managerAccess.ResolveFarmAccessAsync(refundCase.FarmId, cancellationToken);
             if (!access.IsAllowed || access.TenantId != refundCase.TenantId)
             {
                 return Result.Failure<ManagerQualityRefundCaseView>(Forbidden());
@@ -289,6 +296,8 @@ internal sealed class QualityRefundWorkflow(
                 managerId, executionContext.CorrelationId, nameof(QualityRefundCase),
                 refundCase.Id, "VERIFY", null, auditData, now);
             await db.SaveChangesAsync(cancellationToken);
+            await WriteNotificationAsync(transaction.GetDbTransaction(), refundCase,
+                QualityRefundNotificationEvent.Verified, now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(MapManager(refundCase));
         }
@@ -468,6 +477,8 @@ internal sealed class QualityRefundWorkflow(
                 executionContext.CorrelationId, nameof(QualityRefundCase),
                 refundCase.Id, approve ? "APPROVE" : "REJECT", null, auditData, now);
             await db.SaveChangesAsync(cancellationToken);
+            await WriteNotificationAsync(transaction.GetDbTransaction(), refundCase,
+                QualityRefundNotificationEvent.Decided, now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(Map(refundCase));
         }
@@ -547,6 +558,8 @@ internal sealed class QualityRefundWorkflow(
                 executionContext.CorrelationId, nameof(QualityRefundCase),
                 refundCase.Id, "RECORD_BANK_REFUND", null, auditData, now);
             await db.SaveChangesAsync(cancellationToken);
+            await WriteNotificationAsync(transaction.GetDbTransaction(), refundCase,
+                QualityRefundNotificationEvent.Transferred, now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(Map(refundCase));
         }
@@ -591,6 +604,13 @@ internal sealed class QualityRefundWorkflow(
             return Result.Failure<Uri>(NotFound());
         return Result.Success(await evidenceStorage.GetDownloadUriAsync(item.TransferEvidenceReference, cancellationToken));
     }
+
+    private Task WriteNotificationAsync(
+        DbTransaction transaction, QualityRefundCase refundCase, QualityRefundNotificationEvent notificationEvent,
+        DateTimeOffset occurredAt, CancellationToken cancellationToken) =>
+        refundCase.V3PublicationId.HasValue
+            ? notificationWriter.WriteAsync(transaction, refundCase, notificationEvent, occurredAt, cancellationToken)
+            : Task.CompletedTask;
 
     private Task<SurveyOrder?> LockOrderAsync(Guid orderId, Guid? tenantId, CancellationToken cancellationToken) =>
         db.SurveyOrders.FromSqlInterpolated($"""

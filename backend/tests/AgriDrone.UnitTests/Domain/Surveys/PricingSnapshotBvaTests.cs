@@ -131,7 +131,7 @@ public sealed class PricingSnapshotBvaTests
             localToday, nowUtc, out var startUtc, out var endUtc, out var todayError);
         Assert.True(todayResult);
         Assert.Null(todayError);
-        Assert.Equal(nowUtc.AddMinutes(5), startUtc);
+        Assert.Equal(nowUtc.AddMinutes(1), startUtc);
         Assert.True(endUtc > startUtc);
     }
 

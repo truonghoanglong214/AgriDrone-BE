@@ -4,6 +4,14 @@ namespace AgriDrone.Modules.Notifications.Domain.Notifications;
 
 public sealed class Notification : Entity
 {
+    public const string SurveyV3Released = "SURVEY_V3_RELEASED";
+    public const string SurveyOrderEntityType = "SurveyOrder";
+    public const string QualityRefundEntityType = "QualityRefundCase";
+    public const string QualityRefundSubmitted = "QUALITY_REFUND_SUBMITTED";
+    public const string QualityRefundVerified = "QUALITY_REFUND_VERIFIED";
+    public const string QualityRefundDecided = "QUALITY_REFUND_DECIDED";
+    public const string QualityRefundTransferred = "QUALITY_REFUND_TRANSFERRED";
+
     private Notification()
     {
     }
@@ -46,11 +54,43 @@ public sealed class Notification : Entity
             UserId = ownerId,
             TenantId = tenantId,
             FarmId = farmId,
-            NotificationType = "SURVEY_V3_RELEASED",
+            NotificationType = SurveyV3Released,
             Title = "Kết quả khảo sát đã được mở",
             Message = "Bạn có thể xem kết quả khảo sát và thời hạn khiếu nại trong chi tiết đơn.",
-            EntityType = "SurveyOrder",
+            EntityType = SurveyOrderEntityType,
             EntityId = orderId,
+            CreatedAt = createdAt
+        };
+    }
+
+    public static Notification ForQualityRefund(
+        Guid userId, Guid tenantId, Guid farmId, Guid caseId,
+        string notificationType, string title, string message, DateTimeOffset createdAt)
+    {
+        DomainGuard.NotEmpty(userId);
+        DomainGuard.NotEmpty(tenantId);
+        DomainGuard.NotEmpty(farmId);
+        DomainGuard.NotEmpty(caseId);
+        DomainGuard.Utc(createdAt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        if (notificationType is not (QualityRefundSubmitted or QualityRefundVerified or
+            QualityRefundDecided or QualityRefundTransferred))
+        {
+            throw new ArgumentOutOfRangeException(nameof(notificationType));
+        }
+
+        return new Notification
+        {
+            Id = Guid.CreateVersion7(),
+            UserId = userId,
+            TenantId = tenantId,
+            FarmId = farmId,
+            NotificationType = notificationType,
+            Title = title,
+            Message = message,
+            EntityType = QualityRefundEntityType,
+            EntityId = caseId,
             CreatedAt = createdAt
         };
     }

@@ -22,6 +22,10 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
                 tableBuilder.HasCheckConstraint(
                     "ck_notification_farm_tenant_context",
                     "farm_id IS NULL OR tenant_id IS NOT NULL");
+                tableBuilder.HasCheckConstraint(
+                    "ck_notification_quality_refund_context",
+                    "entity_type IS DISTINCT FROM 'QualityRefundCase' OR " +
+                    "(tenant_id IS NOT NULL AND farm_id IS NOT NULL AND entity_id IS NOT NULL)");
             });
 
         builder.HasKey(notification => notification.Id).HasName("pk_notifications");
@@ -95,6 +99,15 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
             .HasDatabaseName("ix_notifications_user_unread")
             .HasFilter("is_read = FALSE")
             .IsDescending(false, true);
+
+        builder.HasIndex(notification => new { notification.UserId, notification.CreatedAt, notification.Id })
+            .HasDatabaseName("ix_notifications_user_created_id")
+            .IsDescending(false, true, true);
+
+        builder.HasIndex(notification => new { notification.NotificationType, notification.EntityId, notification.UserId })
+            .HasDatabaseName("uq_notifications_quality_refund_event_recipient")
+            .IsUnique()
+            .HasFilter("entity_type = 'QualityRefundCase'");
 
         builder.HasIndex(notification => new { notification.TenantId, notification.CreatedAt })
             .HasDatabaseName("ix_notifications_tenant_created")

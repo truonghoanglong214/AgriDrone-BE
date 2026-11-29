@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Database;
 using AgriDrone.Modules.Surveys;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
 using AgriDrone.Modules.Surveys.Domain;
@@ -75,6 +76,7 @@ public sealed class V3QualityRefundAndSettlementIntegrationTests : V303H2Integra
         services.AddScoped<IAuditWriter, NoopAuditWriter>();
         services.AddScoped<IQualityRefundNoticeQuery>(_ => new FixedNoticeQuery(noticeCreatedAt));
         services.AddScoped<IRefundEvidenceStorage, AlwaysExistsEvidenceStorage>();
+        services.AddAgriDroneDatabase(config);
         services.AddSurveysModule(config);
         return services.BuildServiceProvider();
     }

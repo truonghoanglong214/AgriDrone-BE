@@ -41,7 +41,7 @@ public static class SurveyAppointmentWindow
         {
             // Today: start a few minutes ahead so later "start must be in the future" checks
             // (e.g. Manager-scheduled Plant Health flights) still pass after request processing.
-            var adjustedStart = nowUtc.AddMinutes(5);
+            var adjustedStart = nowUtc.AddMinutes(1);
             if (adjustedStart >= proposedEnd)
             {
                 errorMessage = "The scheduled date window has expired.";
@@ -93,7 +93,7 @@ public static class SurveyAppointmentWindow
 
         if (proposedStart <= nowUtc)
         {
-            var adjustedStart = nowUtc.AddMinutes(5);
+            var adjustedStart = nowUtc.AddMinutes(1);
             if (adjustedStart >= proposedEnd)
             {
                 errorMessage = "The scheduled date range window has expired.";

@@ -1,6 +1,7 @@
 using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.Modules.Notifications.Application.EmailTemplates;
+using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Notifications.Infrastructure.Messaging;
 using AgriDrone.Modules.Notifications.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Messaging;
@@ -24,6 +25,7 @@ public static class DependencyInjection
         services.AddDbContext<NotificationsDbContext>(options =>
             options.UseNpgsql(connectionString));
 
+        services.AddScoped<WebNotificationInbox>();
         services.AddScoped<IEmailTemplate, TenantInvitationEmailTemplate>();
         services.AddScoped<IEmailTemplate, TenantWelcomeEmailTemplate>();
         services.AddScoped<IEmailTemplate, SurveyRequestAcknowledgementEmailTemplate>();
