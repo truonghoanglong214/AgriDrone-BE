@@ -154,6 +154,7 @@ public sealed class SurveyOrder : AggregateRoot
     public Guid TenantId { get; private set; }
     public Guid FarmId { get; private set; }
     public Guid SurveyRequestId { get; private set; }
+    public Guid? AssignedSystemManagerProfileId { get; private set; }
     public Guid SurveyServiceId { get; private set; }
     public Guid? SurveyServicePriceId { get; private set; }
     public ConfirmedSurveyPoleCount? ConfirmedSurveyPoleCount { get; private set; }
@@ -683,6 +684,12 @@ public sealed class SurveyOrder : AggregateRoot
         ScopeConfirmedAt = confirmedAt;
     }
 
+    public void AssignManager(Guid systemManagerProfileId)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(systemManagerProfileId, Guid.Empty);
+        AssignedSystemManagerProfileId = systemManagerProfileId;
+    }
+
     public void EnsureVersion(uint expectedVersion)
     {
         if (Version != expectedVersion)
@@ -1018,6 +1025,38 @@ public sealed class SurveyOrder : AggregateRoot
         }
 
         BaselineMapVersionId = baselineMapVersionId;
+        UpdatedAt = occurredAt;
+        Version++;
+    }
+
+    public void PinFollowUpFarmBoundary(
+        Guid farmBoundaryVersionId,
+        Guid confirmedBy,
+        DateTimeOffset occurredAt)
+    {
+        EnsureV3Scope();
+        if (RequiresBaselineMapping)
+        {
+            throw new SurveyDomainException(
+                SurveyOrderDomainErrorCodes.InvalidTransition,
+                "Only follow-up orders can pin an existing approved farm boundary.");
+        }
+
+        DomainGuard.NotEmpty(farmBoundaryVersionId, nameof(farmBoundaryVersionId));
+        DomainGuard.NotEmpty(confirmedBy, nameof(confirmedBy));
+        DomainGuard.Utc(occurredAt, nameof(occurredAt));
+        SurveyTransitionGuard.EnsureTimestamp(occurredAt, UpdatedAt);
+
+        if (FarmBoundaryVersionId.HasValue && FarmBoundaryVersionId.Value != farmBoundaryVersionId)
+        {
+            throw new SurveyDomainException(
+                SurveyOrderDomainErrorCodes.InvalidTransition,
+                "Follow-up order already has a different pinned farm boundary.");
+        }
+
+        FarmBoundaryVersionId = farmBoundaryVersionId;
+        ScopeConfirmedBy ??= confirmedBy;
+        ScopeConfirmedAt ??= occurredAt;
         UpdatedAt = occurredAt;
         Version++;
     }

@@ -6,6 +6,7 @@ using AgriDrone.Modules.Missions.Application.Features.Media.GetMissionMediaDetai
 using AgriDrone.Modules.Missions.Application.Features.Media.GetMissionMediaDownloadUrl;
 using AgriDrone.Modules.Missions.Application.Features.Media.CreateUploadSession;
 using AgriDrone.Modules.Missions.Application.Features.Media.CompleteUploadSession;
+using AgriDrone.Modules.Missions.Application.Features.Media.DeleteMissionMedia;
 using AgriDrone.Modules.Missions.Application.Features.Media.StartMultipartUpload;
 using AgriDrone.Modules.Missions.Application.Features.Media.GetMultipartPartUrl;
 using AgriDrone.SharedInfrastructure.Http;
@@ -304,6 +305,58 @@ public sealed class MissionMediaController(
         var result = await sender.Send(new GetMissionMediaDownloadUrlQuery(
             farmId, missionId, mediaId), cancellationToken);
         return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Xóa một ảnh/media đã upload của chuyến bay khi chưa chốt duyệt.</summary>
+    /// <remarks>
+    /// Chỉ thực hiện được khi Mission ở trạng thái Uploading, UploadFailed, hoặc FlightCompleted.
+    /// Dọn file trên MinIO, đánh dấu soft-delete trong DB và gỡ liên kết khỏi Mission.
+    /// </remarks>
+    [HttpDelete("{mediaId:guid}")]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType(typeof(DeleteMissionMediaResponse), StatusCodes.Status200OK)]
+    public async Task<IResult> DeleteMedia(
+        [FromRoute] Guid farmId,
+        [FromRoute] Guid missionId,
+        [FromRoute] Guid mediaId,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+            return Results.Forbid();
+
+        var result = await sender.Send(new DeleteMissionMediaCommand(
+            tenantId, farmId, missionId, [mediaId]), cancellationToken);
+
+        return result.ToHttpResult(HttpContext, value => Results.Ok(
+            new DeleteMissionMediaResponse(
+                value.MissionId,
+                value.DeletedCount,
+                value.MissionVersion)));
+    }
+
+    /// <summary>Xóa danh sách nhiều ảnh/media đã upload của chuyến bay khi chưa chốt duyệt.</summary>
+    [HttpDelete]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType(typeof(DeleteMissionMediaResponse), StatusCodes.Status200OK)]
+    public async Task<IResult> DeleteMediaBatch(
+        [FromRoute] Guid farmId,
+        [FromRoute] Guid missionId,
+        [FromBody] DeleteMissionMediaBatchRequest request,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+            return Results.Forbid();
+
+        var result = await sender.Send(new DeleteMissionMediaCommand(
+            tenantId, farmId, missionId, request.MediaAssetIds), cancellationToken);
+
+        return result.ToHttpResult(HttpContext, value => Results.Ok(
+            new DeleteMissionMediaResponse(
+                value.MissionId,
+                value.DeletedCount,
+                value.MissionVersion)));
     }
 
     private async Task<IResult?> AuthorizeFarmAsync(Guid farmId)

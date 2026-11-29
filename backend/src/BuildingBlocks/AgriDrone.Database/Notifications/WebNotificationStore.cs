@@ -115,17 +115,17 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
                         item.FarmId == notification.FarmId && item.ReportedBy == scope.UserId))));
         }
 
-        var assignments = WebNotificationRecipients.CurrentManagerAssignments(db)
-            .Where(assignment => assignment.SystemManagerProfile.UserId == scope.UserId);
+        var managers = WebNotificationRecipients.CurrentOrderManagers(db)
+            .Where(manager => manager.UserId == scope.UserId);
         var adminIds = WebNotificationRecipients.ActiveUsersWithRole(db, SystemRoleCodes.SystemAdmin);
         return notifications.Where(notification => notification.EntityType == Notification.QualityRefundEntityType &&
             cases.Any(item => item.Id == notification.EntityId && item.TenantId == notification.TenantId &&
-                item.FarmId == notification.FarmId) &&
-            ((scope.IsSystemManager && notification.NotificationType == Notification.QualityRefundSubmitted &&
-                assignments.Any(assignment => assignment.TenantId == notification.TenantId &&
-                    assignment.FarmId == notification.FarmId)) ||
-             (scope.IsSystemAdmin && notification.NotificationType == Notification.QualityRefundVerified &&
-                adminIds.Contains(scope.UserId))));
+                item.FarmId == notification.FarmId &&
+                ((scope.IsSystemManager && notification.NotificationType == Notification.QualityRefundSubmitted &&
+                    managers.Any(manager => manager.OrderId == item.SurveyOrderId && manager.TenantId == item.TenantId &&
+                        manager.FarmId == item.FarmId)) ||
+                 (scope.IsSystemAdmin && notification.NotificationType == Notification.QualityRefundVerified &&
+                    adminIds.Contains(scope.UserId)))));
     }
 
     private IQueryable<QualityRefundCase> V3Cases() =>

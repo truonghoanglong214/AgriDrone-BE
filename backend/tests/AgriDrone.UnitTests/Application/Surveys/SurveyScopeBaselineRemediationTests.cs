@@ -249,6 +249,40 @@ public sealed class SurveyScopeBaselineRemediationTests
     // -----------------------------------------------------------------------------------
     // Test 4: V3 baseline chưa bàn giao/đã withdrawn -> Intake và approval đều từ chối
     // -----------------------------------------------------------------------------------
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExistingFarmV3ApprovalAssignsSelectedManagerOnlyWhenFarmHasPrimaryManager(bool hasPrimaryManager)
+    {
+        var mapId = Guid.NewGuid();
+        var baseline = new SurveyApprovalFarmBaselineReference(
+            TenantId, FarmId, CurrentPublishedBaseMapVersionId: mapId,
+            ConfirmedActivePoleCount: 10);
+        var harness = new RemediationApprovalTestHarness(baseline, ContractScope.V3, hasPrimaryManager: hasPrimaryManager);
+        var request = harness.CreateExistingFarmRequest(ContractScope.V3, TenantId, FarmId, OwnerUserId);
+        harness.RequestRepository.Request = request;
+        var selectedManagerId = Guid.NewGuid();
+
+        var command = RemediationApprovalTestHarness.CreateValidCommand(request.Id, request.Version) with
+        {
+            SelectedSystemManagerProfileId = selectedManagerId
+        };
+        var result = await harness.Handler.Handle(command, CancellationToken.None);
+
+        if (!hasPrimaryManager)
+        {
+            Assert.True(result.IsFailure);
+            Assert.Equal(SurveyApprovalError.PrimaryManagerRequiredCode, result.Error.Code);
+            Assert.Null(harness.OrderRepository.SavedOrder);
+            return;
+        }
+
+        Assert.True(result.IsSuccess, result.Error?.Description);
+        Assert.Equal(selectedManagerId, result.Value.SystemManagerProfileId);
+        Assert.Null(result.Value.PrimaryManagerAssignmentId);
+        Assert.Equal(selectedManagerId, harness.OrderRepository.SavedOrder?.AssignedSystemManagerProfileId);
+    }
+
     [Fact]
     public async Task V3BaselineNotDeliveredOrWithdrawnIntakeAndApprovalBothReject()
     {
@@ -666,7 +700,8 @@ public sealed class SurveyScopeBaselineRemediationTests
             ContractScope scope = ContractScope.Legacy,
             ISurveyDepositPolicyRepository? depositPolicies = null,
             ISurveyComboDiscountPolicyRepository? discountPolicies = null,
-            bool components = true)
+            bool components = true,
+            bool hasPrimaryManager = true)
         {
 
             var snapshot = new ResolvedSurveyCommercialSnapshot(
@@ -697,7 +732,7 @@ public sealed class SurveyScopeBaselineRemediationTests
                 EvaluatedAt: T0);
             SnapshotResolver.Snapshot = snapshot;
 
-            var referenceQueries = new FakeSurveyApprovalReferenceQueries(baseline, scope, components);
+            var referenceQueries = new FakeSurveyApprovalReferenceQueries(baseline, scope, components, hasPrimaryManager);
             var prerequisiteResolver = new SurveyApprovalPrerequisiteResolver(referenceQueries, depositPolicies, discountPolicies);
 
             var orchestrators = new ISurveyRequestKindApprovalOrchestrator[]
@@ -780,7 +815,8 @@ public sealed class SurveyScopeBaselineRemediationTests
 
     private sealed class FakeSurveyApprovalReferenceQueries(
         SurveyApprovalFarmBaselineReference baseline,
-        ContractScope scope = ContractScope.Legacy, bool components = true) : ISurveyApprovalReferenceQueries
+        ContractScope scope = ContractScope.Legacy, bool components = true, bool hasPrimaryManager = true)
+        : ISurveyApprovalReferenceQueries
     {
         private readonly SurveyApprovalFarmBaselineReference _baseline = baseline;
 
@@ -809,8 +845,9 @@ public sealed class SurveyScopeBaselineRemediationTests
                 systemManagerProfileId, Guid.NewGuid(), IsUserActive: true, IsProfileActive: true, IsAvailable: true, Version: 1));
 
         public Task<SurveyApprovalPrimaryAssignmentReference?> GetActivePrimaryAssignmentForApprovalAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<SurveyApprovalPrimaryAssignmentReference?>(new SurveyApprovalPrimaryAssignmentReference(
-                Guid.NewGuid(), tenantId, farmId, PrimaryManagerProfileId, Version: 1));
+            Task.FromResult<SurveyApprovalPrimaryAssignmentReference?>(hasPrimaryManager
+                ? new SurveyApprovalPrimaryAssignmentReference(Guid.NewGuid(), tenantId, farmId, PrimaryManagerProfileId, Version: 1)
+                : null);
 
         public Task<SurveyApprovalFarmBaselineReference> GetFarmBaselineForApprovalAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_baseline);

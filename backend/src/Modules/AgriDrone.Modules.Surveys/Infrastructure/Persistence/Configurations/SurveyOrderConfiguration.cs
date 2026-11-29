@@ -235,6 +235,10 @@ public sealed class SurveyOrderConfiguration : IEntityTypeConfiguration<SurveyOr
             .HasSentinel((SurveyOrderStatus)(-1))
             .HasDefaultValueSql("'PENDING_BOUNDARY_VERIFICATION'::system.survey_order_status")
             .IsRequired();
+        builder.Property(order => order.AssignedSystemManagerProfileId)
+            .HasColumnName("assigned_system_manager_profile_id");
+        builder.HasIndex(order => order.AssignedSystemManagerProfileId)
+            .HasDatabaseName("ix_survey_orders_assigned_manager");
         builder.Property(order => order.Version).IsRowVersion();
         builder.Property(order => order.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").HasDefaultValueSql("NOW()").IsRequired();
         builder.Property(order => order.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone").HasDefaultValueSql("NOW()").IsRequired();

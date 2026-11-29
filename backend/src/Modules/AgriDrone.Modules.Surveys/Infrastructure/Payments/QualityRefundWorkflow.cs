@@ -217,7 +217,9 @@ internal sealed class QualityRefundWorkflow(
             return Result.Failure<IReadOnlyList<ManagerQualityRefundCaseView>>(NotFound());
         }
 
-        var access = await managerAccess.ResolveFarmAccessAsync(order.FarmId, cancellationToken);
+        var access = order.Scope == ContractScope.V3
+            ? await managerAccess.ResolveOrderAccessAsync(order.FarmId, order.Id, cancellationToken)
+            : await managerAccess.ResolveFarmAccessAsync(order.FarmId, cancellationToken);
         if (!access.IsAllowed || access.TenantId != order.TenantId)
         {
             return Result.Failure<IReadOnlyList<ManagerQualityRefundCaseView>>(Forbidden());
@@ -256,8 +258,9 @@ internal sealed class QualityRefundWorkflow(
                 return Result.Failure<ManagerQualityRefundCaseView>(NotFound());
             }
 
-            var access = await managerAccess.ResolveFarmAccessAsync(
-                refundCase.FarmId, cancellationToken);
+            var access = refundCase.V3PublicationId.HasValue
+                ? await managerAccess.ResolveOrderAccessAsync(refundCase.FarmId, refundCase.SurveyOrderId, cancellationToken)
+                : await managerAccess.ResolveFarmAccessAsync(refundCase.FarmId, cancellationToken);
             if (!access.IsAllowed || access.TenantId != refundCase.TenantId)
             {
                 return Result.Failure<ManagerQualityRefundCaseView>(Forbidden());

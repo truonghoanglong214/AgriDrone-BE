@@ -283,12 +283,17 @@ internal sealed class SurveyOrderBoundaryRepository(
             JOIN farm.farms AS farm
               ON farm.id = survey_order.farm_id
              AND farm.tenant_id = survey_order.tenant_id
-            JOIN identity.farm_manager_assignments AS assignment
-              ON assignment.farm_id = survey_order.farm_id
-             AND assignment.tenant_id = survey_order.tenant_id
-             AND assignment.ended_at IS NULL
+            LEFT JOIN LATERAL (
+                SELECT current_assignment.system_manager_profile_id
+                FROM identity.farm_manager_assignments AS current_assignment
+                WHERE survey_order.assigned_system_manager_profile_id IS NULL
+                  AND current_assignment.tenant_id = survey_order.tenant_id
+                  AND current_assignment.farm_id = survey_order.farm_id
+                  AND current_assignment.ended_at IS NULL
+                FOR SHARE OF current_assignment
+            ) AS assignment ON TRUE
             JOIN identity.system_manager_profiles AS profile
-              ON profile.id = assignment.system_manager_profile_id
+              ON profile.id = COALESCE(survey_order.assigned_system_manager_profile_id, assignment.system_manager_profile_id)
             JOIN identity.users AS app_user
               ON app_user.id = profile.user_id
             WHERE survey_order.id = @order_id
@@ -297,7 +302,7 @@ internal sealed class SurveyOrderBoundaryRepository(
               AND app_user.id = @actor_id
               AND app_user.status = 'ACTIVE'::system.user_status
               AND profile.status = 'ACTIVE'::system.system_manager_profile_status
-            FOR SHARE OF farm, assignment, profile, app_user
+            FOR SHARE OF farm, profile, app_user
             """,
             Id("order_id", surveyOrderId),
             Id("actor_id", actorUserId));

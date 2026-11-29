@@ -47,9 +47,6 @@ internal sealed class SystemManagerSurveyOrderQueries(
         var currentAppointments = SelectCurrentAppointments(context.Set<SurveyOrder>().AsNoTracking());
         var orders =
             from order in context.Set<SurveyOrder>().AsNoTracking()
-            join assignment in assignments
-                on new { order.TenantId, order.FarmId }
-                equals new { assignment.TenantId, assignment.FarmId }
             join farm in context.Set<Farm>().AsNoTracking()
                 on new { order.TenantId, order.FarmId }
                 equals new { farm.TenantId, FarmId = farm.Id }
@@ -58,7 +55,10 @@ internal sealed class SystemManagerSurveyOrderQueries(
             join appointment in currentAppointments
                 on order.Id equals appointment.SurveyOrderId into appointments
             from currentAppointment in appointments.DefaultIfEmpty()
-            where farm.DeletedAt == null
+            where farm.DeletedAt == null &&
+                (order.AssignedSystemManagerProfileId == managerProfile.Id ||
+                 order.AssignedSystemManagerProfileId == null &&
+                 assignments.Any(assignment => assignment.TenantId == order.TenantId && assignment.FarmId == order.FarmId))
             select new { Order = order, Farm = farm, Service = service, CurrentAppointment = currentAppointment };
 
         if (filter.Status.HasValue)

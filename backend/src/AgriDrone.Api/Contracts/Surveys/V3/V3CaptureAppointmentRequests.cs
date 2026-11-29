@@ -112,7 +112,8 @@ public sealed record ReopenV3CaptureManifestRequest(
     [param: Required] Guid? OperationId,
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: Required, StringLength(500, MinimumLength = 1)] string Reason,
-    bool ReplaceApprovedInput = false);
+    bool ReplaceApprovedInput = false,
+    bool DiscardPreviousMedia = false);
 
 public sealed record ApproveV3CaptureInputRequest(
     [param: Required] Guid? ManifestId,
@@ -123,6 +124,14 @@ public sealed record ApproveV3CaptureInputRequest(
     [param: Required] Guid? OperationId,
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: StringLength(500)] string? Notes = null);
+
+public sealed record RejectV3CaptureQualityRequest(
+    [param: Required] uint? ExpectedOrderVersion,
+    [param: Required] uint? ExpectedAttemptVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
+    [param: Required, StringLength(500, MinimumLength = 1)] string Reason,
+    [param: Required, StringLength(500, MinimumLength = 1)] string TechnicalQualityEvidence);
 
 public sealed record CreateV3QualityReflightRequest(
     [param: Required] Guid? DroneId,

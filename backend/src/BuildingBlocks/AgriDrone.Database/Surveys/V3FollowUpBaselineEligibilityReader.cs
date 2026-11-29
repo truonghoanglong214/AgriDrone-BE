@@ -100,7 +100,7 @@ internal sealed class V3FollowUpBaselineEligibilityReader(
                   order.Scope == ContractScope.V3 && (map.Status == FarmBaseMapStatus.Published ||
                     map.Status == FarmBaseMapStatus.InternalApproved || map.Id == proof.BaseMapVersionId)
             orderby map.VersionNumber descending
-            select new { map.Id, map.Status, SourceOrderId = order.Id, OrderStatus = order.Status, order.VerifiedBillablePoleCount })
+            select new { map.Id, map.Status, SourceOrderId = order.Id, OrderStatus = order.Status, order.VerifiedBillablePoleCount, map.FarmBoundaryVersionId })
             .FirstOrDefaultAsync(cancellationToken);
         if (current is null || current.Status != FarmBaseMapStatus.Published ||
             current.OrderStatus != SurveyOrderStatus.Completed)
@@ -111,7 +111,29 @@ internal sealed class V3FollowUpBaselineEligibilityReader(
         if (currentProof?.ReleaseId != proof.ReleaseId || !currentProof.AllowsFollowUp(tenantId, farmId))
             return V3FollowUpBaselineEligibilityResult.Ineligible("The baseline release is no longer available.");
 
+        Guid? approvedBoundaryId = null;
+        if (approvalContext is not null)
+        {
+            approvedBoundaryId = await approvalContext.Database.SqlQuery<Guid?>($"""
+                SELECT id AS "Value"
+                FROM farm.farm_boundaries
+                WHERE tenant_id = {tenantId}
+                  AND farm_id = {farmId}
+                  AND status = 'APPROVED'::system.farm_boundary_status
+                LIMIT 1
+                FOR SHARE
+                """).FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var boundaryVersionId = approvedBoundaryId ?? current.FarmBoundaryVersionId;
+        if (approvalContext is not null && (!boundaryVersionId.HasValue || boundaryVersionId.Value == Guid.Empty))
+        {
+            return V3FollowUpBaselineEligibilityResult.Ineligible(
+                "The released baseline does not have an approved farm boundary.");
+        }
+
         return V3FollowUpBaselineEligibilityResult.Eligible(
-            current.Id, current.SourceOrderId, current.VerifiedBillablePoleCount ?? count.Value, proof.BaseMapVersionId);
+            current.Id, current.SourceOrderId, current.VerifiedBillablePoleCount ?? count.Value,
+            proof.BaseMapVersionId, boundaryVersionId);
     }
 }

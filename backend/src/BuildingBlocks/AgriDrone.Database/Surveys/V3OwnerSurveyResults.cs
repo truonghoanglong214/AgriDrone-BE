@@ -2,7 +2,6 @@ using System.Text.Json;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Farms.Domain.Farms;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
-using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +12,8 @@ internal sealed class V3OwnerSurveyResults(
     AgriDroneSchemaDbContext db, IV3ResultReleaseProofReader releases, IObjectStorage storage)
     : IV3OwnerSurveyResults
 {
-    private sealed record ReleasedImage(Guid MediaId, bool IsAlbumImage);
+    private sealed record ReleasedImage(Guid MediaId, bool IsAlbumImage, string StorageKey);
+    private sealed record ReviewedCombo(Guid MissionId, V3ReviewedComboFindings Findings);
 
     public async Task<IReadOnlyList<V3OwnerSurveySummary>?> GetHistoryAsync(
         Guid tenantId, Guid farmId, CancellationToken cancellationToken)
@@ -38,10 +38,7 @@ internal sealed class V3OwnerSurveyResults(
         if (proof is null)
             return null;
 
-        var approval = await db.Set<SurveyInternalApprovedResultRevision>().AsNoTracking()
-            .SingleOrDefaultAsync(a => a.Id == proof.ApprovedResultRevisionId &&
-                a.SurveyOrderId == orderId && a.TenantId == tenantId && a.FarmId == proof.FarmId &&
-                a.EvidenceFingerprint == proof.ApprovedResultFingerprint, cancellationToken);
+        var approval = await ReadApprovalAsync(proof, cancellationToken);
         if (approval is null)
             return null;
 
@@ -50,40 +47,20 @@ internal sealed class V3OwnerSurveyResults(
             SELECT ST_AsGeoJSON(geometry) AS "Value" FROM farm.farm_boundaries
             WHERE id = {approval.FarmBoundaryVersionId} AND tenant_id = {tenantId} AND farm_id = {proof.FarmId}
             """).SingleOrDefaultAsync(cancellationToken);
-        var images = await db.Database.SqlQuery<ReleasedImage>($"""
-            SELECT a.id AS "MediaId", EXISTS (
-                SELECT 1 FROM mission.mission_media mm
-                WHERE mm.media_id = a.id AND mm.media_role IN ('RAW_IMAGE', 'PROCESSED_IMAGE', 'THUMBNAIL')
-            ) AS "IsAlbumImage"
-            FROM survey.v3_survey_releases r
-            JOIN media.media_assets a ON a.id = ANY(r.media_ids)
-                AND a.tenant_id = r.tenant_id AND a.farm_id = r.farm_id
-            WHERE r.id = {proof.PublicationId} AND r.survey_order_id = {orderId}
-              AND r.tenant_id = {tenantId} AND r.farm_id = {proof.FarmId}
-              AND a.deleted_at IS NULL AND a.storage_status = 'ACTIVE'
-              AND a.mime_type IN ('image/jpeg', 'image/png', 'image/tiff')
-              AND NOT EXISTS (SELECT 1 FROM survey.quality_refund_cases c
-                  WHERE c.v3_publication_id = r.id AND c.status = 'Refunded')
-            ORDER BY a.id
-            """).ToListAsync(cancellationToken);
+        var combo = proof.ScreensDisease ? await ReadReviewedComboAsync(proof, approval, cancellationToken) : null;
+        if (proof.ScreensDisease && combo is null)
+            return null;
+
+        var poleIds = poles.Select(pole => pole.PlantProfileId).ToHashSet();
+        var images = await ReadImagesAsync(proof, null, combo?.MissionId,
+            combo is null ? [] : DerivedImageIds(combo.Findings, poleIds), cancellationToken);
 
         IReadOnlyList<V3OwnerSurveyFinding> findings = [];
         IReadOnlyList<V3OwnerSurveyZone> zones = [];
-        if (proof.ScreensDisease)
+        if (combo is not null)
         {
-            var batch = await db.Set<SurveyComboImportBatch>().AsNoTracking()
-                .SingleOrDefaultAsync(b => b.Id == approval.ComboBatchId &&
-                    b.SurveyOrderId == orderId && b.TenantId == tenantId && b.FarmId == proof.FarmId,
-                    cancellationToken);
-            if (batch is null || approval.ComboReviewRevisionId != proof.ComboReviewRevisionId)
-                return null;
-
-            var reviewed = await V3ReviewedComboFindings.ReadAsync(db, approval, batch, cancellationToken);
-            if (reviewed is null)
-                return null;
-
+            var reviewed = combo.Findings;
             var releasedImageIds = images.Select(image => image.MediaId).ToHashSet();
-            var poleIds = poles.Select(pole => pole.PlantProfileId).ToHashSet();
             findings = reviewed.AcceptedFindings(poleIds)
                 .Select(x => new V3OwnerSurveyFinding(x.Finding.FindingId, x.PlantProfileId, x.Finding.Position,
                     x.Finding.ObservedAt, x.Finding.SuspectedClassCode, x.Finding.Confidence, x.Finding.Uncertainty,
@@ -157,27 +134,91 @@ internal sealed class V3OwnerSurveyResults(
         if (proof is null)
             return null;
 
-        var key = await db.Database.SqlQuery<string>($"""
-            SELECT a.url AS "Value"
+        var images = await ReadImagesAsync(proof, mediaId, null, [], cancellationToken);
+        var image = images.SingleOrDefault();
+        if (image is null && proof.ScreensDisease &&
+            await ReadApprovalAsync(proof, cancellationToken) is { } approval &&
+            await ReadReviewedComboAsync(proof, approval, cancellationToken) is { } combo)
+        {
+            var poles = await ReadPolesAsync(proof, approval.PoleCountSnapshotId, cancellationToken);
+            var poleIds = poles.Select(pole => pole.PlantProfileId).ToHashSet();
+            if (DerivedImageIds(combo.Findings, poleIds).Contains(mediaId))
+            {
+                images = await ReadImagesAsync(proof, mediaId, combo.MissionId, [mediaId], cancellationToken);
+                image = images.SingleOrDefault();
+            }
+        }
+
+        return image is null ? null :
+            await storage.CreateDownloadUriAsync(image.StorageKey, TimeSpan.FromMinutes(2), cancellationToken);
+    }
+
+    private Task<SurveyInternalApprovedResultRevision?> ReadApprovalAsync(
+        V3ResultReleaseProof proof, CancellationToken cancellationToken) =>
+        db.Set<SurveyInternalApprovedResultRevision>().AsNoTracking()
+            .SingleOrDefaultAsync(a => a.Id == proof.ApprovedResultRevisionId &&
+                a.SurveyOrderId == proof.OrderId && a.TenantId == proof.TenantId && a.FarmId == proof.FarmId &&
+                a.EvidenceFingerprint == proof.ApprovedResultFingerprint, cancellationToken);
+
+    private async Task<ReviewedCombo?> ReadReviewedComboAsync(
+        V3ResultReleaseProof proof, SurveyInternalApprovedResultRevision approval, CancellationToken cancellationToken)
+    {
+        if (approval.ComboBatchId is not Guid batchId || approval.ComboReviewRevisionId != proof.ComboReviewRevisionId)
+            return null;
+
+        var batch = await db.Set<SurveyComboImportBatch>().AsNoTracking()
+            .SingleOrDefaultAsync(b => b.Id == batchId && b.SurveyOrderId == proof.OrderId &&
+                b.TenantId == proof.TenantId && b.FarmId == proof.FarmId, cancellationToken);
+        if (batch is null)
+            return null;
+
+        var reviewed = await V3ReviewedComboFindings.ReadAsync(db, approval, batch, cancellationToken);
+        return reviewed is null ? null : new ReviewedCombo(batch.MissionId, reviewed);
+    }
+
+    private static Guid[] DerivedImageIds(V3ReviewedComboFindings reviewed, IReadOnlySet<Guid> poleIds) =>
+        reviewed.AcceptedFindings(poleIds)
+            .SelectMany(item => item.Finding.EvidenceMedia)
+            .Where(V3ReviewedComboFindings.IsDerivedImage)
+            .Select(media => media.MediaAssetId).Distinct().ToArray();
+
+    private Task<List<ReleasedImage>> ReadImagesAsync(
+        V3ResultReleaseProof proof, Guid? mediaId, Guid? evidenceMissionId, Guid[] evidenceIds,
+        CancellationToken cancellationToken) =>
+        db.Database.SqlQuery<ReleasedImage>($"""
+            SELECT a.id AS "MediaId", a.url AS "StorageKey",
+                (a.id = ANY(r.media_ids) AND EXISTS (
+                    SELECT 1 FROM mission.mission_media mm
+                    WHERE mm.media_id = a.id AND mm.media_role IN ('RAW_IMAGE', 'PROCESSED_IMAGE', 'THUMBNAIL')
+                )) AS "IsAlbumImage"
             FROM survey.v3_survey_releases r
-            JOIN media.media_assets a ON a.id = {mediaId} AND a.id = ANY(r.media_ids)
+            JOIN media.media_assets a ON a.id = ANY(r.media_ids || {evidenceIds}::uuid[])
                 AND a.tenant_id = r.tenant_id AND a.farm_id = r.farm_id
-            WHERE r.id = {proof.PublicationId} AND r.survey_order_id = {orderId}
-              AND r.tenant_id = {tenantId} AND r.farm_id = {proof.FarmId}
+            WHERE r.id = {proof.PublicationId} AND r.survey_order_id = {proof.OrderId}
+              AND r.tenant_id = {proof.TenantId} AND r.farm_id = {proof.FarmId}
+              AND r.approval_id = {proof.ApprovedResultRevisionId}
+              AND ({mediaId}::uuid IS NULL OR a.id = {mediaId}::uuid)
               AND a.deleted_at IS NULL AND a.storage_status = 'ACTIVE'
               AND a.mime_type IN ('image/jpeg', 'image/png', 'image/tiff')
               AND NOT EXISTS (SELECT 1 FROM survey.quality_refund_cases c
                   WHERE c.v3_publication_id = r.id AND c.status = 'Refunded')
-            """).SingleOrDefaultAsync(cancellationToken);
-
-        return key is null ? null : await storage.CreateDownloadUriAsync(key, TimeSpan.FromMinutes(2), cancellationToken);
-    }
+              AND (a.id = ANY(r.media_ids) OR (
+                  a.created_at <= r.published_at AND EXISTS (
+                      SELECT 1 FROM mission.mission_media mm
+                      JOIN mission.drone_missions m ON m.id = mm.mission_id
+                      WHERE mm.mission_id = {evidenceMissionId}::uuid AND mm.media_id = a.id
+                        AND mm.media_role = 'OTHER' AND mm.created_at <= r.published_at
+                        AND m.survey_order_id = r.survey_order_id
+                        AND m.tenant_id = r.tenant_id AND m.farm_id = r.farm_id
+                  )))
+            ORDER BY a.id
+            """).ToListAsync(cancellationToken);
 
     private async Task<V3ResultReleaseProof?> ReadVisibleProofAsync(
         Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         var proof = await releases.GetByOrderIdAsync(tenantId, orderId, cancellationToken);
-        return proof is not null && proof.AllowsOwnerActiveAccess(tenantId, proof.FarmId) &&
+        return proof is not null && proof.OrderId == orderId && proof.AllowsOwnerActiveAccess(tenantId, proof.FarmId) &&
             await FarmAvailableAsync(tenantId, proof.FarmId, cancellationToken)
             ? proof
             : null;

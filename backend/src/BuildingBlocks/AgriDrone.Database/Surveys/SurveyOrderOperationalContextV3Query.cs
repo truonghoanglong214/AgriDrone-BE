@@ -68,7 +68,7 @@ internal sealed class SurveyOrderOperationalContextV3Query(
             .Where(value => value.Purpose == paymentPurpose)
             .OrderByDescending(value => value.UpdatedAt)
             .FirstOrDefault();
-        var access = await managerAccess.ResolveFarmAccessAsync(order.FarmId, cancellationToken);
+        var access = await managerAccess.ResolveOrderAccessAsync(order.FarmId, order.Id, cancellationToken);
         var managerReady = access.IsAllowed && access.TenantId == order.TenantId;
         var boundaryApproved = order.FarmBoundaryVersionId is Guid boundaryId &&
             await db.Set<FarmBoundary>().AsNoTracking().AnyAsync(value =>

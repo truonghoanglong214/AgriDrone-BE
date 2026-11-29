@@ -25,9 +25,8 @@ internal sealed class GetSurveyOrderBoundaryScopeQueryHandler(
                 SurveyOrderError.NotFound(query.SurveyOrderId));
         }
 
-        var access = await managerAccessService.ResolveFarmAccessAsync(
-            snapshot.FarmId,
-            cancellationToken);
+        var access = await managerAccessService.ResolveOrderAccessAsync(
+            snapshot.FarmId, query.SurveyOrderId, cancellationToken);
         if (!access.IsAllowed ||
             access.TenantId != snapshot.TenantId ||
             access.FarmId != snapshot.FarmId)

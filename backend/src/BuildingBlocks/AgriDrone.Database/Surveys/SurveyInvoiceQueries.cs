@@ -41,7 +41,7 @@ internal sealed class SurveyInvoiceQueries(
                 return Result.Failure<ManagerSurveyOrderInvoiceResponse>(AppError.NotFound("Order.NotFound", "Survey order was not found."));
 
             // ADR 0020 Rank 1: Verify active assigned Manager BEFORE reading invoice details
-            if (!await resultReview.IsAssignedManagerAsync(scope.TenantId, scope.FarmId, actorId, cancellationToken))
+            if (!await resultReview.IsAssignedManagerAsync(scope.TenantId, scope.FarmId, orderId, actorId, cancellationToken))
                 return Result.Failure<ManagerSurveyOrderInvoiceResponse>(AppError.Forbidden("Invoice.ManagerForbidden", "The actor is not an active assigned Manager for this farm."));
 
             var order = await db.Set<SurveyOrder>().AsNoTracking()

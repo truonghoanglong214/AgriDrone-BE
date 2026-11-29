@@ -11374,6 +11374,10 @@ namespace AgriDrone.Database.Migrations
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrder", b =>
                 {
+                    b.Property<Guid?>("AssignedSystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_system_manager_profile_id");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
@@ -11687,6 +11691,9 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasAlternateKey("Id", "TenantId", "FarmId")
                         .HasName("uq_survey_orders_id_tenant_farm");
+
+                    b.HasIndex("AssignedSystemManagerProfileId")
+                        .HasDatabaseName("ix_survey_orders_assigned_manager");
 
                     b.HasIndex("BusinessPolicyVersionId");
 

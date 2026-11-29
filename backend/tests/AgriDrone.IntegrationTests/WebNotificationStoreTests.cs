@@ -1,6 +1,8 @@
 using AgriDrone.Database.Notifications;
+using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Notifications.Domain.Notifications;
+using AgriDrone.Modules.Surveys.Domain;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -63,5 +65,35 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
         Assert.Equal(originalReadAt, records[first.Id].ReadAt);
         Assert.True(records[second.Id].IsRead);
         Assert.False(records[other.Id].IsRead);
+    }
+
+    [Fact]
+    public async Task ExplicitOrderManagerTakesPrecedenceOverThePrimaryFarmManager()
+    {
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName);
+        await using var db = CreateContext(DatabaseName);
+        var time = DateTimeOffset.UtcNow;
+        var assignedManager = SystemManagerProfile.Create(seeded.AdminUserId, time);
+        assignedManager.Activate(time, assignedManager.Version);
+        db.Set<SystemManagerProfile>().Add(assignedManager);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO identity.user_roles (user_id, role_id)
+            SELECT staff.id, role.id
+            FROM identity.users staff CROSS JOIN identity.roles role
+            WHERE staff.id IN ({seeded.ManagerUserId}, {seeded.AdminUserId}) AND role.code = 'SYSTEM_MANAGER'
+            ON CONFLICT DO NOTHING
+            """);
+
+        var recipients = WebNotificationRecipients.CurrentOrderManagers(db)
+            .Where(manager => manager.OrderId == seeded.OrderId)
+            .Select(manager => manager.UserId);
+        Assert.Equal(seeded.ManagerUserId, await recipients.SingleAsync());
+
+        var order = await db.Set<SurveyOrder>().SingleAsync(item => item.Id == seeded.OrderId);
+        order.AssignManager(assignedManager.Id);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(seeded.AdminUserId, await recipients.SingleAsync());
     }
 }

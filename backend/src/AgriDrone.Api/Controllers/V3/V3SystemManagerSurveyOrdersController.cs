@@ -374,7 +374,8 @@ public sealed class V3SystemManagerSurveyOrdersController(
                 request.OperationId!.Value,
                 request.PayloadFingerprint,
                 request.Reason,
-                request.ReplaceApprovedInput), cancellationToken);
+                request.ReplaceApprovedInput,
+                request.DiscardPreviousMedia), cancellationToken);
         if (result.ErrorCode == "MANAGER_FORBIDDEN")
             return Results.Forbid();
         if (result.ErrorCode == "CAPTURE_MANIFEST_NOT_FOUND")
@@ -451,6 +452,39 @@ public sealed class V3SystemManagerSurveyOrdersController(
         return result.ToHttpResult(
             HttpContext,
             response => Results.Ok(V3SurveyResultAndInvoiceMapper.ToResponse(response)));
+    }
+
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/reject-quality")]
+    [ProducesResponseType<RejectCaptureQualityResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> RejectCaptureQuality(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromBody] RejectV3CaptureQualityRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+
+        var result = await captureCoordinator.RejectCaptureQualityAsync(
+            new RejectCaptureQualityRequest(
+                orderId,
+                request.ExpectedOrderVersion!.Value,
+                attemptId,
+                request.ExpectedAttemptVersion!.Value,
+                actorId,
+                executionContext.CorrelationId,
+                request.OperationId!.Value,
+                request.PayloadFingerprint,
+                request.Reason,
+                request.TechnicalQualityEvidence),
+            cancellationToken);
+
+        return CoordinatorResult(result.Success, result,
+            StatusCodes.Status200OK, result.ErrorCode, result.ErrorMessage);
     }
 
     [HttpPost("{orderId:guid}/capture-attempts/{parentAttemptId:guid}/quality-reflights")]
