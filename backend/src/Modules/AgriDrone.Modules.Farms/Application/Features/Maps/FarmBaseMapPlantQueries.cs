@@ -46,7 +46,32 @@ internal static class FarmBaseMapPlantQueries
             farmId)
             .ToListAsync(cancellationToken);
 
-        return rows.ToDictionary(r => r.VersionId, r => r.Count);
+        var counts = rows.ToDictionary(r => r.VersionId, r => r.Count);
+
+        // Với các bản đồ V3, số lượng trụ bất biến được lưu trong survey_order_pole_count_snapshots
+        // (không bị ảnh hưởng khi các phiên bản sau relocate hoặc replace/retire trụ cũ).
+        var v3Counts = await dbContext.Database.SqlQueryRaw<VersionCountRow>(
+            @"SELECT s.farm_base_map_version_id AS ""VersionId"",
+                     COUNT(i.id)::int AS ""Count""
+              FROM survey.survey_order_pole_count_snapshots s
+              JOIN farm.farm_base_map_versions m
+                ON m.id = s.farm_base_map_version_id
+               AND m.source_survey_order_id = s.survey_order_id
+              JOIN survey.survey_order_pole_count_snapshot_items i
+                ON i.snapshot_id = s.id
+               AND i.is_accepted
+               AND i.is_strictly_in_boundary
+              WHERE s.farm_id = {0}
+              GROUP BY s.farm_base_map_version_id",
+            farmId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in v3Counts)
+        {
+            counts[row.VersionId] = row.Count;
+        }
+
+        return counts;
     }
 
     /// <summary>

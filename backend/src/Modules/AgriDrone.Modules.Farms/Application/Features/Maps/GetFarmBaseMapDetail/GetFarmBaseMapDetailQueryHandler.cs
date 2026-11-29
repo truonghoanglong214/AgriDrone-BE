@@ -24,6 +24,17 @@ internal sealed class GetFarmBaseMapDetailQueryHandler(
         string LifecycleStatus,
         Guid? PlantProfileId);
 
+    private sealed record SnapshotPlantQueryRow(
+        Guid Id,
+        string PlantCode,
+        int? RowIndex,
+        int? ColumnIndex,
+        double Latitude,
+        double Longitude,
+        string LifecycleStatus,
+        Guid? PlantProfileId,
+        Guid? MappingCandidateId);
+
     private sealed record VersionCandidateLinkRow(
         Guid SourceCandidateId,
         Guid? PlantProfileId,
@@ -117,6 +128,44 @@ internal sealed class GetFarmBaseMapDetailQueryHandler(
 
         if (version.Status is FarmBaseMapStatus.InternalApproved or FarmBaseMapStatus.Published or FarmBaseMapStatus.Superseded)
         {
+            var v3SnapshotRows = await dbContext.Database.SqlQueryRaw<SnapshotPlantQueryRow>(
+                @"SELECT COALESCE(p.id, i.target_plant_id, i.plant_profile_id, mc.candidate_id) AS ""Id"",
+                         COALESCE(p.plant_code, mc.tree_id, 'P-' || LEFT(i.farm_id::text, 4) || '-' || LPAD(COALESCE(i.effective_row_index, 0)::text, 3, '0') || '-' || LPAD(COALESCE(i.effective_column_index, 0)::text, 3, '0')) AS ""PlantCode"",
+                         i.effective_row_index AS ""RowIndex"",
+                         i.effective_column_index AS ""ColumnIndex"",
+                         ST_Y(i.effective_position::geometry) AS ""Latitude"",
+                         ST_X(i.effective_position::geometry) AS ""Longitude"",
+                         'ACTIVE' AS ""LifecycleStatus"",
+                         i.plant_profile_id AS ""PlantProfileId"",
+                         mc.candidate_id AS ""MappingCandidateId""
+                  FROM survey.survey_order_pole_count_snapshots s
+                  JOIN survey.survey_order_pole_count_snapshot_items i ON i.snapshot_id = s.id
+                  LEFT JOIN farm.mapping_candidates mc ON mc.id = i.mapping_candidate_id
+                  LEFT JOIN plant.plants p ON p.farm_id = i.farm_id AND p.plant_profile_id = i.plant_profile_id
+                  WHERE s.farm_id = {0}
+                    AND s.farm_base_map_version_id = {1}
+                    AND s.survey_order_id = {2}
+                    AND i.is_accepted
+                    AND i.is_strictly_in_boundary
+                  ORDER BY i.effective_row_index, i.effective_column_index, i.id",
+                request.FarmId, version.Id, version.SourceSurveyOrderId)
+                .ToListAsync(cancellationToken);
+
+            if (v3SnapshotRows.Count > 0)
+            {
+                plantItems = v3SnapshotRows.Select(p => new BaseMapPlantItemDto(
+                    PlantId: p.Id,
+                    PlantCode: p.PlantCode,
+                    Row: p.RowIndex ?? 0,
+                    Col: p.ColumnIndex ?? 0,
+                    Lat: p.Latitude,
+                    Lon: p.Longitude,
+                    LifecycleStatus: p.LifecycleStatus,
+                    PlantProfileId: p.PlantProfileId,
+                    MappingCandidateId: p.MappingCandidateId)).ToList();
+            }
+            else
+            {
             var plantRows = await dbContext.Database.SqlQueryRaw<PlantQueryRow>(
                 @"SELECT p.id AS ""Id"", p.plant_code AS ""PlantCode"",
                          p.row_index AS ""RowIndex"", p.column_index AS ""ColumnIndex"",
@@ -223,6 +272,7 @@ internal sealed class GetFarmBaseMapDetailQueryHandler(
                         PlantProfileId: p.PlantProfileId,
                         MappingCandidateId: candidateId);
                 }).ToList();
+            }
             }
         }
         else // Draft version: Lấy trực tiếp từ mapping candidate batch

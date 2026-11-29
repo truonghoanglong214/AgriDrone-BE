@@ -737,6 +737,9 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                         $"Candidate {c.Id} must have valid Row and Column indices >= 1 for Relocate."));
                             }
 
+                            var oldRowIndex = targetPlantForRelocate.RowIndex;
+                            var oldColumnIndex = targetPlantForRelocate.ColumnIndex;
+
                             targetPlantForRelocate.ApplyPublishedFarmMapPosition(
                                 draft.Id,
                                 effectivePos,
@@ -757,9 +760,9 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                 managerDecisionId: actorId,
                                 oldLocation: oldLocation,
                                 newLocation: effectivePos,
-                                oldRowIndex: targetPlantForRelocate.RowIndex,
+                                oldRowIndex: oldRowIndex,
                                 newRowIndex: effectiveRelocateRow.Value,
-                                oldColumnIndex: targetPlantForRelocate.ColumnIndex,
+                                oldColumnIndex: oldColumnIndex,
                                 newColumnIndex: effectiveRelocateCol.Value,
                                 lifecycleStatus: targetPlantForRelocate.LifecycleStatus,
                                 actorId: actorId,
