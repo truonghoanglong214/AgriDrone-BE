@@ -134,7 +134,7 @@ internal static class SurveyRequestResponseMapper
             response.ApprovalReviewId,
             response.SurveyOrderId,
             response.OrderNumber,
-            MapOrderStatus(response.OrderStatus),
+            SurveyOrderResponseMapper.MapStatus(response.OrderStatus),
             response.TenantId,
             response.FarmId,
             response.SystemManagerProfileId,
@@ -219,36 +219,5 @@ internal static class SurveyRequestResponseMapper
                 nameof(decision),
                 decision,
                 "Unsupported survey review decision.")
-        };
-
-    private static string MapOrderStatus(SurveyOrderStatus status) =>
-        status switch
-        {
-            SurveyOrderStatus.PendingBoundaryVerification =>
-                "PENDING_BOUNDARY_VERIFICATION",
-            SurveyOrderStatus.AwaitingBaselineAppointment =>
-                "AWAITING_BASELINE_APPOINTMENT",
-            SurveyOrderStatus.AwaitingBaselineDeposit =>
-                "AWAITING_BASELINE_DEPOSIT",
-            SurveyOrderStatus.AwaitingBoundaryCapture =>
-                "AWAITING_BOUNDARY_CAPTURE",
-            SurveyOrderStatus.BaselineReady => "BASELINE_READY",
-            SurveyOrderStatus.BaselineInProgress => "BASELINE_IN_PROGRESS",
-            SurveyOrderStatus.AwaitingBaselineReview =>
-                "AWAITING_BASELINE_REVIEW",
-            SurveyOrderStatus.AwaitingPricing => "AWAITING_PRICING",
-            SurveyOrderStatus.AwaitingPaidAppointment =>
-                "AWAITING_PAID_APPOINTMENT",
-            SurveyOrderStatus.AwaitingPayment => "AWAITING_PAYMENT",
-            SurveyOrderStatus.ReadyForPaidService =>
-                "READY_FOR_PAID_SERVICE",
-            SurveyOrderStatus.InProgress => "IN_PROGRESS",
-            SurveyOrderStatus.PendingReview => "PENDING_REVIEW",
-            SurveyOrderStatus.Completed => "COMPLETED",
-            SurveyOrderStatus.Cancelled => "CANCELLED",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(status),
-                status,
-                "Unsupported survey order status.")
         };
 }

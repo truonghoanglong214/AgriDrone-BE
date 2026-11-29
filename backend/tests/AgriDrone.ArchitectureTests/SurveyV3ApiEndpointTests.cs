@@ -379,8 +379,12 @@ public sealed class SurveyV3ApiEndpointTests
         Assert.IsType<Ok<TransitionBusinessPolicyActivationResponse>>(actResult);
     }
 
-    [Fact]
-    public async Task V3SystemAdminSurveyRequestsControllerApprovesAtomicallyAndReturns200()
+    [Theory]
+    [InlineData(SurveyOrderStatus.AwaitingAppointment, "AWAITING_APPOINTMENT")]
+    [InlineData(SurveyOrderStatus.AwaitingBaselineAppointment, "AWAITING_BASELINE_APPOINTMENT")]
+    public async Task V3SystemAdminSurveyRequestsControllerReturns200WithOrderStatus(
+        SurveyOrderStatus orderStatus,
+        string expectedOrderStatus)
     {
         var sender = new FakeSender();
         var requestId = Guid.NewGuid();
@@ -392,7 +396,7 @@ public sealed class SurveyV3ApiEndpointTests
             ApprovalReviewId: Guid.NewGuid(),
             SurveyOrderId: Guid.NewGuid(),
             OrderNumber: "SO-2026-0001",
-            OrderStatus: SurveyOrderStatus.AwaitingBaselineAppointment,
+            OrderStatus: orderStatus,
             TenantId: Guid.NewGuid(),
             FarmId: Guid.NewGuid(),
             SystemManagerProfileId: Guid.NewGuid(),
@@ -433,7 +437,7 @@ public sealed class SurveyV3ApiEndpointTests
 
         var okResult = Assert.IsType<Ok<ApproveSurveyRequestApiResponse>>(httpResult);
         Assert.Equal(expectedResponse.OrderNumber, okResult.Value?.OrderNumber);
-        Assert.Equal("AWAITING_BASELINE_APPOINTMENT", okResult.Value?.OrderStatus);
+        Assert.Equal(expectedOrderStatus, okResult.Value?.OrderStatus);
     }
 
     private static Microsoft.AspNetCore.Mvc.ControllerContext CreateControllerContext()
