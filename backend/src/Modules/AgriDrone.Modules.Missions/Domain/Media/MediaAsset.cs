@@ -150,6 +150,7 @@ public sealed class MediaAsset : Entity
     public void MarkDeleted(DateTimeOffset deletedAt)
     {
         DomainGuard.Utc(deletedAt);
+        DeletionRequestedAt ??= deletedAt;
         DeletedAt = deletedAt;
         StorageStatus = MediaStorageStatus.Deleted;
         UpdatedAt = deletedAt;

@@ -1028,6 +1028,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             job?.CancelQueuedCaptureMapping(now);
             manifest.MarkSuperseded(now);
 
+            List<string>? storageUrisToDelete = null;
             if (request.DiscardPreviousMedia)
             {
                 var existingMediaLinks = await db.Set<MissionMedia>()
@@ -1035,23 +1036,15 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     .Where(mm => mm.MissionId == mission.Id)
                     .ToListAsync(token);
 
+                storageUrisToDelete = existingMediaLinks
+                    .Where(l => !string.IsNullOrWhiteSpace(l.Media?.Url))
+                    .Select(l => l.Media!.Url)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
                 foreach (var link in existingMediaLinks)
                 {
-                    if (link.Media is not null)
-                    {
-                        link.Media.MarkDeleted(now);
-                        if (_objectStorage is not null && !string.IsNullOrWhiteSpace(link.Media.Url))
-                        {
-                            try
-                            {
-                                await _objectStorage.DeleteAsync(link.Media.Url, token);
-                            }
-                            catch
-                            {
-                                // Storage cleanup failure must not block manifest reopening.
-                            }
-                        }
-                    }
+                    link.Media?.MarkDeleted(now);
                 }
                 if (existingMediaLinks.Count > 0)
                 {
@@ -1073,6 +1066,21 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
                 "CAPTURE_INPUT_MANIFEST_REOPENED", now, attempt.Id, mission.Id);
             await db.SaveChangesAsync(token);
+
+            if (_objectStorage is not null && storageUrisToDelete is { Count: > 0 })
+            {
+                foreach (var uri in storageUrisToDelete)
+                {
+                    try
+                    {
+                        await _objectStorage.DeleteAsync(uri, token);
+                    }
+                    catch
+                    {
+                        // Storage cleanup failure must not block manifest reopening.
+                    }
+                }
+            }
 
             return new ReopenCaptureInputManifestResult(
                 true, attempt.Id, mission.Id, manifest.Id, attempt.Status.ToString(), attempt.Version, order.Version);

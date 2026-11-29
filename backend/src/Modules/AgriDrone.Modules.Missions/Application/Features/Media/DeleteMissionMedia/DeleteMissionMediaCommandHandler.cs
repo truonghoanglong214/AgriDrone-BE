@@ -86,26 +86,12 @@ internal sealed class DeleteMissionMediaCommandHandler(
 
         var now = timeProvider.GetUtcNow();
 
-        // 1. Dọn dẹp storage MinIO
-        foreach (var link in mediaLinks)
-        {
-            if (!string.IsNullOrWhiteSpace(link.Media?.Url))
-            {
-                try
-                {
-                    await objectStorage.DeleteAsync(link.Media.Url, cancellationToken);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(
-                        ex,
-                        "Failed to delete storage object {Uri} for media {MediaId} in mission {MissionId}.",
-                        link.Media.Url,
-                        link.MediaId,
-                        request.MissionId);
-                }
-            }
-        }
+        // 1. Thu thập storage URLs cần dọn dẹp sau khi commit DB thành công
+        var storageUrisToDelete = mediaLinks
+            .Where(link => !string.IsNullOrWhiteSpace(link.Media?.Url))
+            .Select(link => link.Media!.Url)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         // 2. Đánh dấu MediaAsset là đã xóa (soft-delete) để không phá vỡ khóa ngoại và audit
         var deletedMediaIds = new List<Guid>();
@@ -143,6 +129,23 @@ internal sealed class DeleteMissionMediaCommandHandler(
                 AppError.Conflict(
                     "MediaDelete.ConcurrentUpdate",
                     "A concurrent update occurred while deleting mission media."));
+        }
+
+        // 5. Dọn dẹp storage MinIO sau khi DB commit thành công
+        foreach (var uri in storageUrisToDelete)
+        {
+            try
+            {
+                await objectStorage.DeleteAsync(uri, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Failed to delete storage object {Uri} for mission {MissionId} after DB commit.",
+                    uri,
+                    request.MissionId);
+            }
         }
 
         return Result.Success(new DeleteMissionMediaResult(
