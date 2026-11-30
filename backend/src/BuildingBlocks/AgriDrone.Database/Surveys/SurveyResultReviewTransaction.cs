@@ -1915,8 +1915,10 @@ internal sealed class SurveyResultReviewTransaction(
         Polygon polygon,
         CancellationToken cancellationToken)
     {
+        // Use a ~1-meter boundary tolerance buffer (0.00001 degrees in WGS84) so that corner rounding,
+        // spline smoothing, and floating-point geometry conversion along boundary edges do not falsely fail validation.
         return await db.Database.SqlQuery<bool>($"""
-            SELECT COALESCE(ST_Covers(geometry, {polygon}), FALSE) AS "Value"
+            SELECT COALESCE(ST_Covers(ST_Buffer(geometry, 0.00001), {polygon}), FALSE) AS "Value"
             FROM farm.farm_boundaries
             WHERE id = {boundaryVersionId} AND tenant_id = {tenantId} AND farm_id = {farmId}
             """).SingleOrDefaultAsync(cancellationToken);
