@@ -726,9 +726,10 @@ public sealed class MetashapeService(
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogError("Disease detection failed with HTTP {Status}: {Body}", (int)response.StatusCode, responseBody);
+                var errorMessage = ExtractFastApiErrorMessage(responseBody, (int)response.StatusCode);
                 return new DetectMissionDiseasesResult(
                     false, missionId, string.Empty, 0, 0, new Dictionary<string, int>(), null,
-                    Array.Empty<DiseaseDetectionItem>(), null, $"HTTP {response.StatusCode}: {responseBody}", Array.Empty<ImageInferenceOutcome>());
+                    Array.Empty<DiseaseDetectionItem>(), null, errorMessage, Array.Empty<ImageInferenceOutcome>());
             }
 
             using var doc = JsonDocument.Parse(responseBody);
@@ -842,5 +843,44 @@ public sealed class MetashapeService(
     private static string? OptionalString(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
             ? value.GetString() : null;
+
+    private static string ExtractFastApiErrorMessage(string responseBody, int statusCode)
+    {
+        if (string.IsNullOrWhiteSpace(responseBody))
+        {
+            return $"HTTP {statusCode}";
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(responseBody);
+            if (doc.RootElement.TryGetProperty("detail", out var detail))
+            {
+                if (detail.ValueKind == JsonValueKind.String)
+                {
+                    return detail.GetString() ?? $"HTTP {statusCode}";
+                }
+                if (detail.ValueKind == JsonValueKind.Object)
+                {
+                    var code = detail.TryGetProperty("code", out var c) ? c.GetString() : null;
+                    var message = detail.TryGetProperty("message", out var m) ? m.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(code) && !string.IsNullOrWhiteSpace(message))
+                    {
+                        return $"{code}: {message}";
+                    }
+                    if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        return message;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // not valid JSON, fallback to raw responseBody
+        }
+
+        return $"HTTP {statusCode}: {responseBody}";
+    }
 }
 

@@ -1331,7 +1331,7 @@ def detect_mission_diseases(request: DiseaseDetectMissionRequest):
                     minio_storage.download_file(img.storage_key, local_path)
                 except Exception as ex:
                     logger.warning(f"Failed to download image {img.storage_key} from MinIO: {ex}")
-                    image_outcomes.append(ImageInferenceOutcome(storage_key=img.storage_key, status="FAILED", error_message=str(ex)))
+                    image_outcomes.append(ImageInferenceOutcome(storage_key=img.storage_key, status="FAILED", error_message=f"MinIO download failed: {ex}"))
                     continue
 
             gps_coords = extract_exif_gps(local_path)
@@ -1351,11 +1351,45 @@ def detect_mission_diseases(request: DiseaseDetectMissionRequest):
                 local_image_items.append((local_path, fn, gps_coords, None))
 
     if not local_image_items:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Không tìm thấy ảnh để nhận diện bệnh cho mission {request.mission_id}. "
-                   f"Vui lòng cung cấp danh sách ảnh thô đã gắn GPS (images)."
-        )
+        if not request.images or len(request.images) == 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"NO_IMAGES_PROVIDED: Không tìm thấy ảnh để nhận diện bệnh cho mission {request.mission_id}. "
+                       f"Vui lòng cung cấp danh sách ảnh thô đã gắn GPS (images)."
+            )
+
+        minio_errors = [o for o in image_outcomes if "MinIO" in (o.error_message or "") or "download" in (o.error_message or "").lower()]
+        gps_errors = [o for o in image_outcomes if o.error_message == "Missing or invalid EXIF GPS"]
+
+        if len(gps_errors) == len(request.images):
+            raise HTTPException(
+                status_code=400,
+                detail=f"MISSING_EXIF_GPS: Toàn bộ {len(gps_errors)} ảnh thô đều thiếu tọa độ GPS trong metadata EXIF cho mission {request.mission_id}. "
+                       f"Vui lòng kiểm tra và geotag ảnh trước khi nạp."
+            )
+        elif len(minio_errors) == len(request.images):
+            sample_err = minio_errors[0].error_message if minio_errors else ""
+            raise HTTPException(
+                status_code=400,
+                detail=f"MINIO_DOWNLOAD_FAILED: Không thể tải {len(minio_errors)} ảnh từ MinIO storage cho mission {request.mission_id}: {sample_err}."
+            )
+        elif gps_errors and not minio_errors:
+            raise HTTPException(
+                status_code=400,
+                detail=f"MISSING_EXIF_GPS: Có {len(gps_errors)}/{len(request.images)} ảnh thiếu tọa độ GPS trong metadata EXIF cho mission {request.mission_id}."
+            )
+        elif minio_errors and not gps_errors:
+            sample_err = minio_errors[0].error_message if minio_errors else ""
+            raise HTTPException(
+                status_code=400,
+                detail=f"MINIO_DOWNLOAD_FAILED: Có {len(minio_errors)}/{len(request.images)} ảnh lỗi tải từ MinIO cho mission {request.mission_id}: {sample_err}."
+            )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail=f"UNUSABLE_IMAGES: Không có ảnh dùng được để nhận diện bệnh cho mission {request.mission_id} "
+                       f"({len(gps_errors)} ảnh thiếu GPS, {len(minio_errors)} ảnh lỗi MinIO)."
+            )
 
     missing_gps = [filename for _, filename, gps, _ in local_image_items if gps is None]
     if missing_gps:

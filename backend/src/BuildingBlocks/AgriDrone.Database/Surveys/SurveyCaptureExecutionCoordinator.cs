@@ -53,7 +53,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
 
             var isStagedCapture = await db.Set<CaptureAttempt>().AnyAsync(
                 value => value.OrderId == orderId && value.MappingSourceAttemptId != null, token);
-            var canScheduleDisease = order.Status == SurveyOrderStatus.Processing && order.RequiresBaselineMapping &&
+            var canScheduleDisease = order.Status == SurveyOrderStatus.Processing &&
                 order.VerifiedPoleCountSnapshotId.HasValue && !order.CurrentApprovedResultRevisionId.HasValue;
             if (order.Status == SurveyOrderStatus.ReadyForCapture && startAt is null && endAt is null)
             {
@@ -493,15 +493,15 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     request.ScheduledDate, now, out var startAt, out var endAt, out var dateError))
                 return PrepareFailure("APPOINTMENT_WINDOW_INVALID", dateError ?? "A valid scheduled date is required.");
             if (order.Scope != ContractScope.V3 || order.Version != request.ExpectedOrderVersion ||
-                order.Status != SurveyOrderStatus.Processing || !order.RequiresBaselineMapping ||
+                order.Status != SurveyOrderStatus.Processing ||
                 order.VerifiedPoleCountSnapshotId is not Guid snapshotId ||
                 order.CurrentApprovedResultRevisionId.HasValue || order.CurrentInvoiceRevisionId.HasValue)
-                return PrepareFailure("ORDER_NOT_READY", "First COMBO must have a verified mapping result and an open result at the expected Order version.");
+                return PrepareFailure("ORDER_NOT_READY", "COMBO must have a verified mapping result and an open result at the expected Order version.");
 
             var commercial = await db.Set<SurveyOrderCommercialSnapshot>().AsNoTracking()
                 .SingleOrDefaultAsync(value => value.SurveyOrderId == order.Id, token);
             if (commercial?.ServiceCode != "COMBO" || !commercial.ScreensDisease || !commercial.MapsPoles)
-                return PrepareFailure("DISEASE_CAPTURE_NOT_SUPPORTED", "Only First COMBO supports a separate disease capture.");
+                return PrepareFailure("DISEASE_CAPTURE_NOT_SUPPORTED", "Only COMBO supports a separate disease capture.");
             if (order.DepositObligationId is not Guid obligationId ||
                 (await db.Set<SurveyDepositObligation>().SingleOrDefaultAsync(value => value.Id == obligationId &&
                     value.SurveyOrderId == order.Id, token))?.IsSatisfied != true)
@@ -516,14 +516,17 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     value.Id == snapshot.FarmBaseMapVersionId && value.SourceSurveyOrderId == order.Id &&
                     value.TenantId == order.TenantId && value.FarmId == order.FarmId &&
                     value.SourceMissionId == snapshot.MissionId && value.FarmBoundaryVersionId == snapshot.FarmBoundaryVersionId &&
-                    value.IsBaseline && value.Status == FarmBaseMapStatus.InternalApproved, token) ||
+                    (order.RequiresBaselineMapping
+                        ? value.IsBaseline
+                        : !value.IsBaseline && value.BaselineMapVersionId == order.BaselineMapVersionId) &&
+                    value.Status == FarmBaseMapStatus.InternalApproved, token) ||
                 !await db.Set<MappingCandidateBatch>().AnyAsync(value =>
                     value.Id == snapshot.MappingCandidateBatchId && value.SurveyOrderId == order.Id &&
                     value.TenantId == order.TenantId && value.FarmId == order.FarmId &&
                     value.MissionId == snapshot.MissionId && value.CaptureAttemptId == snapshot.CaptureAttemptId &&
                     value.FarmBaseMapVersionId == snapshot.FarmBaseMapVersionId &&
                     value.Status == MappingCandidateBatchStatus.Applied, token))
-                return PrepareFailure("DISEASE_CAPTURE_MAP_REQUIRED", "The verified count, applied candidates and internally approved map must belong to the first capture.");
+                return PrepareFailure("DISEASE_CAPTURE_MAP_REQUIRED", "The verified count, applied candidates and internally approved map must belong to the active mapping capture.");
 
             var mappingAttempt = await db.Set<CaptureAttempt>().Include(value => value.History)
                 .SingleOrDefaultAsync(value => value.Id == snapshot.CaptureAttemptId && value.OrderId == order.Id &&
@@ -535,7 +538,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (mappingAttempt is null || mappingAttempt.Status != CaptureAttemptStatus.Processing ||
                 mappingAttempt.MappingSourceAttemptId.HasValue || string.IsNullOrWhiteSpace(mappingAttempt.ProcessingJobReference) ||
                 mappingMission is null)
-                return PrepareFailure("DISEASE_CAPTURE_SOURCE_INVALID", "The map must belong to the active first capture mission.");
+                return PrepareFailure("DISEASE_CAPTURE_SOURCE_INVALID", "The map must belong to the active mapping capture mission.");
 
             if (await db.Set<AiProcessingJob>().AnyAsync(value => value.MissionId == snapshot.MissionId &&
                     value.JobType == AiJobType.DiseaseDetection && value.Status == AiJobStatus.Completed, token) ||
