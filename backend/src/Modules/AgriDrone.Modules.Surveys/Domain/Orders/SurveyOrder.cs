@@ -585,13 +585,13 @@ public sealed class SurveyOrder : AggregateRoot
     public void RecordDiseaseCaptureSchedule(DateTimeOffset occurredAt)
     {
         EnsureV3Scope();
-        if (Status is not (SurveyOrderStatus.Processing or SurveyOrderStatus.ReadyForCapture) || !RequiresBaselineMapping ||
+        if (Status is not (SurveyOrderStatus.Processing or SurveyOrderStatus.ReadyForCapture) ||
             !FarmBaseMapVersionId.HasValue || !VerifiedPoleCountSnapshotId.HasValue ||
             CurrentApprovedResultRevisionId.HasValue || CurrentInvoiceRevisionId.HasValue)
         {
             throw new SurveyDomainException(
                 "SurveyOrder.DiseaseCaptureNotReady",
-                "Disease capture requires a verified initial map and an open result.");
+                "Disease capture requires a verified map and an open result.");
         }
 
         DomainGuard.Utc(occurredAt, nameof(occurredAt));
