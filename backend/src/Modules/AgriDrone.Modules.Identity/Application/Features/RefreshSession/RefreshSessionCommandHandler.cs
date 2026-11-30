@@ -175,11 +175,13 @@ internal sealed class RefreshSessionCommandHandler(
                 user,
                 locked.Membership!,
                 locked.Tenant!,
-                locked.SystemRoles)
+                locked.SystemRoles,
+                session.Id)
             : AuthenticationSessionFactory.CreateSystemSession(
                 jwtTokenGenerator,
                 user,
-                locked.SystemRoles);
+                locked.SystemRoles,
+                session.Id);
 
         return Result.Success(new AuthenticationCommandResult(
             new LoginUserResponse(

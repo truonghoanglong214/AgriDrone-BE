@@ -11,5 +11,6 @@ namespace AgriDrone.Modules.Identity.Application.Contracts.Authentication
         Guid? TenantId,
         Guid? TenantMembershipId,
         TenantMemberRole? TenantRole,
-        IReadOnlyCollection<string> SystemRoles);
+        IReadOnlyCollection<string> SystemRoles,
+        Guid? RefreshSessionId = null);
 }

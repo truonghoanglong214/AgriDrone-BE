@@ -89,9 +89,10 @@ internal sealed class SelectTenantCommandHandler(
             }
 
             IssuedRefreshCookie? cookie = null;
+            Guid? sessionId = null;
             if (request.IssueRefreshSession)
             {
-                cookie = AuthenticationSessionFactory.IssueInitialRefreshSession(
+                (cookie, sessionId) = AuthenticationSessionFactory.IssueInitialRefreshSession(
                     refreshSessionRepository,
                     refreshTokenService,
                     refreshOptions.Value,
@@ -107,7 +108,8 @@ internal sealed class SelectTenantCommandHandler(
                 locked.User,
                 locked.Membership,
                 locked.Tenant,
-                locked.SystemRoles);
+                locked.SystemRoles,
+                sessionId);
 
             return Result.Success(new AuthenticationCommandResult(
                 new LoginUserResponse(

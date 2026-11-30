@@ -89,6 +89,14 @@ internal sealed class WebNotificationStore(AgriDroneSchemaDbContext db) : IWebNo
     public Task<int> CountUnreadAsync(WebNotificationScope scope, CancellationToken cancellationToken) =>
         VisibleTo(scope).CountAsync(notification => !notification.IsRead, cancellationToken);
 
+    public async Task<HashSet<Guid>> FindRecipientsAsync(Guid[] ids, CancellationToken cancellationToken) =>
+        (await db.Set<Notification>().AsNoTracking().Where(notification => ids.Contains(notification.Id))
+            .Select(notification => notification.UserId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
+
+    public Task<bool> HasVisibleChangesAsync(
+        WebNotificationScope scope, Guid[] ids, CancellationToken cancellationToken) =>
+        VisibleTo(scope).AnyAsync(notification => ids.Contains(notification.Id), cancellationToken);
+
     public async Task<bool> MarkReadAsync(
         WebNotificationScope scope, Guid id, DateTimeOffset readAt, CancellationToken cancellationToken)
     {
