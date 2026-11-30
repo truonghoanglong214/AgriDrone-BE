@@ -39,9 +39,16 @@ public sealed record V3OwnerSurveyZone(
     IReadOnlyList<Guid> FindingIds, Guid? GuidanceId, int? GuidanceVersion);
 
 public sealed record V3OwnerSurveyComparison(
-    V3OwnerSurveySummary From, V3OwnerSurveySummary To,
-    IReadOnlyList<V3OwnerSurveyPole> AddedPoles, IReadOnlyList<V3OwnerSurveyPole> MissingPoles,
-    IReadOnlyList<V3OwnerSurveyPoleChange> ChangedPoles, IReadOnlyList<V3OwnerSurveyHealthChange> HealthChanges);
+    V3OwnerSurveySummary From,
+    V3OwnerSurveySummary To,
+    IReadOnlyList<V3OwnerSurveyPole> AddedPoles,
+    IReadOnlyList<V3OwnerSurveyPole> MissingPoles,
+    IReadOnlyList<V3OwnerSurveyPoleChange> ChangedPoles,
+    IReadOnlyList<V3OwnerSurveyHealthChange> HealthChanges,
+    bool IsCompatible = true,
+    string? CompatibilityReason = null,
+    bool IsDiseaseComparisonSupported = false,
+    string? DiseaseIncompatibilityReason = null);
 
 public sealed record V3OwnerSurveyPoleChange(V3OwnerSurveyPole From, V3OwnerSurveyPole To);
 

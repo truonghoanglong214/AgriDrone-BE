@@ -1,6 +1,7 @@
 using AgriDrone.Api.Contracts.Farms;
 using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.Modules.Farms.Application.Features.Maps.ApproveFarmBaseMapInternally;
+using AgriDrone.Modules.Farms.Application.Features.Maps.AutoMatchMappingCandidates;
 using AgriDrone.Modules.Farms.Application.Features.Maps.GetFarmBaseMapDraft;
 using AgriDrone.Modules.Farms.Application.Features.Maps.ReviewMappingCandidate;
 using AgriDrone.Modules.Farms.Application.Features.Maps.ReviewMappingCandidatesBatch;
@@ -175,6 +176,28 @@ public sealed class SystemManagerFarmBaseMapsController(ISender sender) : Contro
     {
         var result = await sender.Send(
             new ValidateFarmBaseMapDraftQuery(farmId, draftId),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>
+    /// Tự động ghép các điểm khảo sát trong bản đồ nháp với cây cũ hợp lệ dựa trên GNSS và lưới (không cần nhập GUID thủ công).
+    /// </summary>
+    [HttpPost("{draftId:guid}/candidates/auto-match")]
+    [ProducesResponseType<AutoMatchSummaryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> AutoMatchCandidates(
+        [FromRoute] Guid farmId,
+        [FromRoute] Guid draftId,
+        [FromQuery] double? distanceThresholdM,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new AutoMatchMappingCandidatesCommand(farmId, draftId, distanceThresholdM),
             cancellationToken);
 
         return result.ToHttpResult(HttpContext, Results.Ok);
