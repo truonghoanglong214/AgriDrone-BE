@@ -94,6 +94,10 @@ public sealed class MappingCandidateConfiguration : IEntityTypeConfiguration<Map
             .HasColumnName("match_confidence")
             .HasColumnType("numeric(5,4)");
 
+        builder.Property(c => c.MatchDistanceOverrideConfirmed)
+            .HasColumnName("match_distance_override_confirmed")
+            .HasDefaultValue(false);
+
         builder.Property(c => c.TreeId)
             .HasColumnName("tree_id")
             .HasMaxLength(100);

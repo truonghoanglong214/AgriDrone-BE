@@ -28,6 +28,7 @@ public sealed class MappingCandidate : AggregateRoot
     public int? CorrectedRowIndex { get; private set; }
     public int? CorrectedColumnIndex { get; private set; }
     public Guid? CorrectedMatchedPlantId { get; private set; }
+    public bool MatchDistanceOverrideConfirmed { get; private set; }
     public Guid? ReviewedBy { get; private set; }
     public DateTimeOffset? ReviewedAt { get; private set; }
     public string? ReviewReason { get; private set; }
@@ -99,7 +100,8 @@ public sealed class MappingCandidate : AggregateRoot
         Guid? correctedMatchedPlantId,
         Guid reviewerId,
         string? reason,
-        DateTimeOffset reviewedAt)
+        DateTimeOffset reviewedAt,
+        bool confirmMatchDistanceOverride = false)
     {
         DomainGuard.NotEmpty(reviewerId);
         DomainGuard.Utc(reviewedAt);
@@ -120,6 +122,13 @@ public sealed class MappingCandidate : AggregateRoot
             throw new InvalidOperationException($"{decision} decision requires an existing plant ID to match or replace.");
         }
 
+        if (confirmMatchDistanceOverride &&
+            (decision != MappingCandidateReviewDecision.MatchExisting ||
+             !correctedMatchedPlantId.HasValue || string.IsNullOrWhiteSpace(reason)))
+        {
+            throw new ArgumentException("Confirming a match outside the distance threshold requires an explicit plant and a reason.", nameof(confirmMatchDistanceOverride));
+        }
+
         if (correctedRowIndex.HasValue) ArgumentOutOfRangeException.ThrowIfLessThan(correctedRowIndex.Value, 1);
         if (correctedColumnIndex.HasValue) ArgumentOutOfRangeException.ThrowIfLessThan(correctedColumnIndex.Value, 1);
 
@@ -128,6 +137,7 @@ public sealed class MappingCandidate : AggregateRoot
         CorrectedRowIndex = correctedRowIndex;
         CorrectedColumnIndex = correctedColumnIndex;
         CorrectedMatchedPlantId = correctedMatchedPlantId ?? ProposedMatchedPlantId;
+        MatchDistanceOverrideConfirmed = confirmMatchDistanceOverride;
         ReviewedBy = reviewerId;
         ReviewedAt = reviewedAt;
         ReviewReason = reason?.Trim();

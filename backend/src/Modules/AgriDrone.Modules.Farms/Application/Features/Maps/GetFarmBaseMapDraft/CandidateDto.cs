@@ -19,4 +19,6 @@ public sealed record CandidateDto(
     Guid? CorrectedMatchedPlantId,
     string? ReviewReason,
     DateTimeOffset? ReviewedAt,
-    string? TreeId = null);
+    string? TreeId = null,
+    string? SuggestedPlantCode = null,
+    double? SuggestedDistanceM = null);

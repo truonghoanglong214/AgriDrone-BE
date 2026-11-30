@@ -1,4 +1,6 @@
+using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.Modules.Farms.Application.Errors;
+using AgriDrone.Modules.Farms.Application.Features.Maps.ExistingPlantMatching;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
 using AgriDrone.Modules.Farms.Infrastructure.Persistence;
@@ -137,6 +139,34 @@ internal sealed class ReviewMappingCandidateCommandHandler(
             matchedPlantId = await FindTargetPlantIdAsync(command.FarmId, command.DraftId, candidate, cancellationToken);
         }
 
+        var confirmMatchDistanceOverride = false;
+        if (baseMap?.Status == FarmBaseMapStatus.Draft &&
+            batch.MappingKind == MappingKind.FollowUpSnapshot &&
+            command.Decision == MappingCandidateReviewDecision.MatchExisting &&
+            matchedPlantId is Guid targetId)
+        {
+            var plants = await ExistingPlantMatcher.LoadMatchablePlantsAsync(
+                dbContext, tenantId, command.FarmId, cancellationToken);
+            var target = plants.Find(plant => plant.Id == targetId);
+            if (target is null)
+            {
+                return Result.Failure<CandidateReviewResponse>(
+                    AppError.Validation("MappingCandidate.InvalidTarget", "Cây được chọn phải là cây đang hoạt động trong nông trại."));
+            }
+
+            var position = command.CorrectedPosition ?? candidate.OriginalPosition;
+            var distance = ExistingPlantMatcher.DistanceM(position, target);
+            confirmMatchDistanceOverride = distance > batch.MatchingDistanceThresholdM;
+            if (confirmMatchDistanceOverride &&
+                (command.CorrectedMatchedPlantId != targetId || command.Reason?.Trim().Length is not (>= 1 and <= 1000)))
+            {
+                return Result.Failure<CandidateReviewResponse>(
+                    AppError.Validation(
+                        "MappingCandidate.MatchDistanceConfirmationRequired",
+                        $"Điểm cách cây {target.PlantCode} {distance:F2} m, vượt ngưỡng {batch.MatchingDistanceThresholdM:F2} m. Nếu đã đối chiếu ảnh và xác nhận đúng cây, chọn cây đó và ghi lý do (tối đa 1.000 ký tự) khi lưu từng điểm."));
+            }
+        }
+
         candidate.ApplyReview(
             decision: command.Decision,
             correctedPosition: command.CorrectedPosition,
@@ -145,7 +175,8 @@ internal sealed class ReviewMappingCandidateCommandHandler(
             correctedMatchedPlantId: matchedPlantId,
             reviewerId: actorId,
             reason: command.Reason,
-            reviewedAt: now);
+            reviewedAt: now,
+            confirmMatchDistanceOverride: confirmMatchDistanceOverride);
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
