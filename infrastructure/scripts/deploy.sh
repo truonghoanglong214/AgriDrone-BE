@@ -129,6 +129,11 @@ fi
 
 # Record current active release
 echo "${TARGET_TAG}" > "${CURRENT_RELEASE_FILE}"
+
+# Prune old unused Docker images to prevent disk exhaustion on small instances
+echo "===> Cleaning up unused Docker images older than 24h..."
+docker image prune -af --filter "until=24h" || true
+
 echo "========================================================================"
 echo "DEPLOYMENT SUCCESSFUL: Release ${TARGET_TAG} is now active!"
 echo "========================================================================"

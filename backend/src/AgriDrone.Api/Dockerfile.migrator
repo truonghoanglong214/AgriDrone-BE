@@ -35,11 +35,9 @@ RUN dotnet ef migrations bundle \
     --context AgriDroneSchemaDbContext \
     --output /app/efbundle \
     --configuration Release \
-    --self-contained \
-    -r linux-x64 \
     --no-build
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
 USER $APP_UID
