@@ -785,6 +785,12 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("numeric(5,4)")
                         .HasColumnName("match_confidence");
 
+                    b.Property<bool>("MatchDistanceOverrideConfirmed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("match_distance_override_confirmed");
+
                     b.Property<decimal>("MeasuredBoundaryDistanceM")
                         .HasColumnType("numeric(8,3)")
                         .HasColumnName("measured_boundary_distance_m");

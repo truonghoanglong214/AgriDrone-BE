@@ -354,6 +354,13 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
 
                 var orderedCandidates = batch.Candidates.OrderBy(c => c.Id).ToList();
 
+                var existingPlantCodes = await dbContext.Plants
+                    .Where(plant => plant.FarmId == farmId)
+                    .Select(plant => plant.PlantCode)
+                    .ToListAsync(transactionToken);
+                var usedPlantCodes = new HashSet<string>(existingPlantCodes, StringComparer.OrdinalIgnoreCase);
+                usedPlantCodes.UnionWith(activeProfilesById.Values.Select(profile => profile.PhysicalPoleIdentifier));
+
                 var targetedPlantIds = new HashSet<Guid>();
                 foreach (var candidate in orderedCandidates)
                 {
@@ -402,12 +409,15 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                         targetProfile.CurrentLocation.X,
                         effectivePosition.Y,
                         effectivePosition.X);
-                    if (targetDistanceM > batch.MatchingDistanceThresholdM)
+                    var confirmedManualMatch = batch.MappingKind == MappingKind.FollowUpSnapshot &&
+                        candidate.ReviewDecision == MappingCandidateReviewDecision.MatchExisting &&
+                        candidate.MatchDistanceOverrideConfirmed;
+                    if (targetDistanceM > batch.MatchingDistanceThresholdM && !confirmedManualMatch)
                     {
                         return Result.Failure<FarmBaseMapInternallyApprovedResult>(
                             AppError.Validation(
                                 "MappingCandidate.DistanceThresholdExceeded",
-                                $"Candidate {candidate.Id} is {targetDistanceM:F2}m from its target, above {batch.MatchingDistanceThresholdM:F2}m."));
+                                $"Candidate {candidate.Id} ({candidate.TreeId}) is {targetDistanceM:F2}m from its target, above {batch.MatchingDistanceThresholdM:F2}m."));
                     }
 
                     if (candidate.ReviewDecision is MappingCandidateReviewDecision.Relocate or MappingCandidateReviewDecision.Replace)
@@ -488,6 +498,24 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                     Guid? resultantProfileId = null;
                     bool isAccepted;
                     string? exclusionReason = null;
+
+                    if (c.ReviewDecision is MappingCandidateReviewDecision.CreateNew or MappingCandidateReviewDecision.Replace)
+                    {
+                        var plantCode = c.TreeId!.Trim();
+                        if (plantCode.Length > 50)
+                        {
+                            return Result.Failure<FarmBaseMapInternallyApprovedResult>(
+                                AppError.Validation("MappingCandidate.InvalidPlantCode", $"Mã trụ '{plantCode}' phải có tối đa 50 ký tự."));
+                        }
+
+                        if (!usedPlantCodes.Add(plantCode))
+                        {
+                            return Result.Failure<FarmBaseMapInternallyApprovedResult>(
+                                AppError.Conflict(
+                                    "MappingCandidate.PlantCodeConflict",
+                                    $"Mã trụ '{plantCode}' đã được dùng trong nông trại hoặc bản nháp. Hãy ghép với cây hiện có hoặc xác minh mã của cây mới."));
+                        }
+                    }
 
                     switch (c.ReviewDecision)
                     {
@@ -649,14 +677,6 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                 matchProfile.CurrentLocation.X,
                                 effectivePos.Y,
                                 effectivePos.X);
-
-                            if (matchDistanceM > batch.MatchingDistanceThresholdM)
-                            {
-                                return Result.Failure<FarmBaseMapInternallyApprovedResult>(
-                                    AppError.Validation(
-                                        "MappingCandidate.DistanceThresholdExceeded",
-                                        $"Candidate {c.Id} distance to matched profile is {matchDistanceM:F2}m, exceeding threshold {batch.MatchingDistanceThresholdM:F2}m."));
-                            }
 
                             var matchObservation = PlantProfileObservation.Create(
                                 Guid.NewGuid(),

@@ -182,7 +182,7 @@ public sealed class SystemManagerFarmBaseMapsController(ISender sender) : Contro
     }
 
     /// <summary>
-    /// Tự động ghép các điểm khảo sát trong bản đồ nháp với cây cũ hợp lệ dựa trên GNSS và lưới (không cần nhập GUID thủ công).
+    /// Tự động ghép các điểm khảo sát chưa duyệt với cây cũ gần nhất trong ngưỡng GPS.
     /// </summary>
     [HttpPost("{draftId:guid}/candidates/auto-match")]
     [ProducesResponseType<AutoMatchSummaryResponse>(StatusCodes.Status200OK)]
