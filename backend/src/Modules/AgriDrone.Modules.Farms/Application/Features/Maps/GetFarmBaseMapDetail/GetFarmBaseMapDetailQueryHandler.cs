@@ -106,7 +106,7 @@ internal sealed class GetFarmBaseMapDetailQueryHandler(
         if (version.FarmBoundaryVersionId.HasValue)
         {
             boundaryGeoJson = await dbContext.Database.SqlQueryRaw<string>(
-                @"SELECT ST_AsGeoJSON(geometry) AS ""Value""
+                @"SELECT ST_AsGeoJSON(geometry, 17) AS ""Value""
                   FROM farm.farm_boundaries
                   WHERE id = {0}",
                 version.FarmBoundaryVersionId.Value)
@@ -116,7 +116,7 @@ internal sealed class GetFarmBaseMapDetailQueryHandler(
         if (boundaryGeoJson is null)
         {
             boundaryGeoJson = await dbContext.Database.SqlQueryRaw<string>(
-                @"SELECT ST_AsGeoJSON(geometry) AS ""Value""
+                @"SELECT ST_AsGeoJSON(geometry, 17) AS ""Value""
                   FROM farm.farm_boundaries
                   WHERE farm_id = {0} AND status = 'APPROVED'
                   ORDER BY reviewed_at DESC NULLS LAST, created_at DESC

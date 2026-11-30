@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.Modules.Missions.Application.Features.Processing;
 using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using NetTopologySuite.Geometries;
@@ -325,5 +326,77 @@ public sealed class ComboDiseasePoleLinkingTests
         Assert.True(zonePolygon.IsValid);
         Assert.True(boundary.Covers(zonePolygon));
         Assert.True(ring.Count > 5); // rounded convex hull, not a 5-vertex axis-aligned box
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(1)]
+    public void BuildProposedDiseaseZonesKeepsEachPopulatedPieceOfAClippedCluster(int rightFindingCount)
+    {
+        var factory = new GeometryFactory(new PrecisionModel(), 4326);
+        var boundary = factory.CreatePolygon(
+        [
+            At(0, 0), At(8, 0), At(8, 9), At(5, 9), At(5, 3),
+            At(3, 3), At(3, 9), At(0, 9), At(0, 0)
+        ]);
+        var leftFindings = new[] { FindingAt(2, 5), FindingAt(2.3, 6), FindingAt(2.5, 5.3) };
+        var rightFindings = new[] { FindingAt(5.5, 5.3), FindingAt(5.7, 6), FindingAt(6, 5) }
+            .Take(rightFindingCount).ToArray();
+        var policy = new ComboInferencePolicy(Guid.NewGuid(), "combo-v2", 0.25, 4.5, 1.5, MinClusterTrees: 3);
+
+        var zones = MissionDiseaseJobProcessor.BuildProposedDiseaseZones(
+            Guid.NewGuid(), Guid.NewGuid(), 1, policy, [.. leftFindings, .. rightFindings], boundary);
+
+        Assert.Collection(zones,
+            zone => CheckPiece(zone, leftFindings),
+            zone => CheckPiece(zone, rightFindings));
+
+        void CheckPiece(ProposedComboDiseaseZoneV1 zone, MissionDiseaseJobProcessor.ZoneFindingCandidate[] expectedFindings)
+        {
+            var polygon = factory.CreatePolygon(Assert.Single(zone.Geometry.Coordinates)
+                .Select(point => new Coordinate(point[0], point[1])).ToArray());
+            Assert.True(boundary.Covers(polygon));
+            Assert.True(boundary.Boundary.Intersects(polygon));
+            Assert.Equal(expectedFindings.Select(finding => finding.FindingId).Order(),
+                zone.Memberships.Select(member => member.FindingId).Order());
+            Assert.Equal(expectedFindings.Select(finding => finding.EvidenceMediaId!.Value).Order(),
+                zone.EvidenceMedia.Select(media => media.MediaAssetId).Order());
+            Assert.All(expectedFindings, finding =>
+                Assert.True(polygon.Covers(factory.CreatePoint(new Coordinate(finding.Lon, finding.Lat)))));
+        }
+
+        static Coordinate At(double x, double y) => new(106.66 + x * 0.000008, 10.75 + y * 0.000008);
+
+        static MissionDiseaseJobProcessor.ZoneFindingCandidate FindingAt(double x, double y)
+        {
+            var point = At(x, y);
+            return new(Guid.NewGuid(), "SOFT_ROT", point.Y, point.X, 0.90m,
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        }
+    }
+
+    [Fact]
+    public void BuildProposedDiseaseZonesKeepsClippedPolygonAlongADiagonalBoundary()
+    {
+        var factory = new GeometryFactory(new PrecisionModel(), 4326);
+        var boundary = factory.CreatePolygon(
+        [
+            new Coordinate(106.65995, 10.74995), new Coordinate(106.66019, 10.74997),
+            new Coordinate(106.66016, 10.7502), new Coordinate(106.66, 10.75015),
+            new Coordinate(106.65995, 10.74995)
+        ]);
+        var finding = new MissionDiseaseJobProcessor.ZoneFindingCandidate(
+            Guid.NewGuid(), "SOFT_ROT", 10.75, 106.65997, 0.90m, Guid.NewGuid(), Guid.NewGuid(), null);
+        var policy = new ComboInferencePolicy(Guid.NewGuid(), "combo-v2", 0.25, 4.5, 1.5, MinClusterTrees: 1);
+
+        var zones = MissionDiseaseJobProcessor.BuildProposedDiseaseZones(
+            Guid.NewGuid(), Guid.NewGuid(), 1, policy, [finding], boundary);
+
+        var zone = Assert.Single(zones);
+        var polygon = factory.CreatePolygon(Assert.Single(zone.Geometry.Coordinates)
+            .Select(point => new Coordinate(point[0], point[1])).ToArray());
+        Assert.True(boundary.Covers(polygon));
+        Assert.True(polygon.Covers(factory.CreatePoint(new Coordinate(finding.Lon, finding.Lat))));
+        Assert.Equal(finding.FindingId, Assert.Single(zone.Memberships).FindingId);
     }
 }

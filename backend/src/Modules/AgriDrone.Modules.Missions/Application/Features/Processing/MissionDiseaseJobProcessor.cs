@@ -649,23 +649,23 @@ internal sealed class MissionDiseaseJobProcessor(
                 trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources, derivedMediaIds,
                 matchingToleranceM, v3Context, cancellationToken);
 
-            var boundaryWkt = await dbContext.Database.SqlQuery<string?>($"""
-                SELECT ST_AsText(geometry) AS "Value"
+            var boundaryWkb = await dbContext.Database.SqlQuery<byte[]?>($"""
+                SELECT ST_AsEWKB(geometry) AS "Value"
                 FROM farm.farm_boundaries
                 WHERE id = {v3Context.CaptureMap.BoundaryId}
                   AND farm_id = {trackingJob.FarmId}
                   AND tenant_id = {trackingJob.TenantId}
                 """).SingleOrDefaultAsync(cancellationToken);
 
-            Geometry? farmBoundary = null;
-            if (!string.IsNullOrWhiteSpace(boundaryWkt))
-            {
-                farmBoundary = new WKTReader(new NetTopologySuite.NtsGeometryServices(new PrecisionModel(), 4326))
-                    .Read(boundaryWkt);
-            }
+            var farmBoundary = boundaryWkb is { Length: > 0 }
+                ? new WKBReader().Read(boundaryWkb)
+                : null;
 
-            var proposedZones = BuildProposedDiseaseZones(
-                v3Context.OrderId, v3Context.AttemptId, version, v3Context.Policy, matched.ZoneFindings, farmBoundary);
+            List<ProposedComboDiseaseZoneV1> proposedZones =
+                farmBoundary is { IsEmpty: false, IsValid: true }
+                    ? BuildProposedDiseaseZones(
+                        v3Context.OrderId, v3Context.AttemptId, version, v3Context.Policy, matched.ZoneFindings, farmBoundary)
+                    : [];
 
             var comboSnapshot = new ComboAnalysisProcessingSnapshot(
                 SourceRevision: version,
@@ -1269,14 +1269,14 @@ internal sealed class MissionDiseaseJobProcessor(
                 }
             }
 
-            foreach (var cluster in clusters)
+            foreach (var (polygon, members) in clusters.SelectMany(cluster =>
+                BuildClusterPolygons(cluster, policy.BufferMeters, farmBoundary, wgs84Factory)))
             {
                 zoneIndex++;
-                var polygon = BuildClusterPolygon(cluster, policy.BufferMeters, farmBoundary, wgs84Factory);
                 var memberships = new List<ProposedDiseaseZoneMembershipV1>();
                 var zoneMedia = new List<EvidenceMediaReferenceV4>();
 
-                foreach (var item in cluster)
+                foreach (var item in members)
                 {
                     memberships.Add(new ProposedDiseaseZoneMembershipV1(
                         FindingId: item.FindingId,
@@ -1308,7 +1308,7 @@ internal sealed class MissionDiseaseJobProcessor(
         return zones;
     }
 
-    private static GeoJsonPolygonV3 BuildClusterPolygon(
+    private static IEnumerable<(GeoJsonPolygonV3 Geometry, List<ZoneFindingCandidate> Members)> BuildClusterPolygons(
         List<ZoneFindingCandidate> cluster,
         double bufferMeters,
         Geometry? farmBoundary,
@@ -1343,37 +1343,82 @@ internal sealed class MissionDiseaseJobProcessor(
             rawPolygon = repaired;
         }
 
-        var finalPolygon = rawPolygon;
-        if (farmBoundary is not null && !farmBoundary.IsEmpty)
+        if (rawPolygon.IsEmpty || !rawPolygon.IsValid)
         {
-            var clusterPoints = cluster
-                .Select(i => wgs84Factory.CreatePoint(new Coordinate(i.Lon, i.Lat)))
-                .ToArray();
+            yield break;
+        }
 
-            var intersected = rawPolygon.Intersection(farmBoundary);
-            var candidate = SelectCoveringPolygon(intersected, clusterPoints);
-            if (candidate is not null &&
-                candidate.IsValid &&
-                !candidate.IsEmpty &&
-                candidate.ExteriorRing.Coordinates.Length is >= 4 and <= 10_000 &&
-                candidate.InteriorRings.All(r => r.Coordinates.Length is >= 4 and <= 10_000) &&
-                1 + candidate.InteriorRings.Length <= 128 &&
-                clusterPoints.All(candidate.Covers))
+        var clusterPoints = cluster.Select(finding => (
+            Finding: finding,
+            Point: wgs84Factory.CreatePoint(new Coordinate(finding.Lon, finding.Lat))))
+            .ToArray();
+
+        var assignedFindingIds = new HashSet<Guid>();
+        var polygons = ClipClusterPolygon(rawPolygon, farmBoundary)
+            .OrderBy(polygon => polygon.EnvelopeInternal.MinX)
+            .ThenBy(polygon => polygon.EnvelopeInternal.MinY);
+
+        foreach (var polygon in polygons)
+        {
+            if (polygon.ExteriorRing.NumPoints is < 4 or > 10_000 ||
+                polygon.InteriorRings.Length >= 128 ||
+                polygon.InteriorRings.Any(ring => ring.NumPoints is < 4 or > 10_000))
             {
-                finalPolygon = candidate;
+                continue;
+            }
+
+            // A finding at a shared boundary point belongs to the first eligible polygon only.
+            var members = clusterPoints
+                .Where(item => !assignedFindingIds.Contains(item.Finding.FindingId) && polygon.Covers(item.Point))
+                .Select(item => item.Finding)
+                .ToList();
+            if (members.Count == 0)
+            {
+                continue;
+            }
+
+            var rings = new List<IReadOnlyList<IReadOnlyList<double>>>
+            {
+                ToGeoJsonRing(polygon.ExteriorRing.Coordinates)
+            };
+            foreach (var hole in polygon.InteriorRings)
+            {
+                rings.Add(ToGeoJsonRing(hole.Coordinates));
+            }
+
+            assignedFindingIds.UnionWith(members.Select(member => member.FindingId));
+            yield return (new GeoJsonPolygonV3("Polygon", rings), members);
+        }
+    }
+
+    private static IEnumerable<Polygon> ClipClusterPolygon(Polygon rawPolygon, Geometry? farmBoundary)
+    {
+        if (farmBoundary is null || farmBoundary.Covers(rawPolygon))
+        {
+            yield return rawPolygon;
+            yield break;
+        }
+
+        const double overlayPrecisionDegrees = 1e-12;
+        Geometry? interiorBoundary = null;
+        foreach (var polygon in EnumerateZonePolygons(rawPolygon.Intersection(farmBoundary)))
+        {
+            if (farmBoundary.Covers(polygon))
+            {
+                yield return polygon;
+                continue;
+            }
+
+            // A floating-point intersection can put a vertex just outside a diagonal farm edge.
+            interiorBoundary ??= farmBoundary.Buffer(-overlayPrecisionDegrees);
+            foreach (var corrected in EnumerateZonePolygons(polygon.Intersection(interiorBoundary)))
+            {
+                if (farmBoundary.Covers(corrected))
+                {
+                    yield return corrected;
+                }
             }
         }
-
-        var rings = new List<IReadOnlyList<IReadOnlyList<double>>>
-        {
-            ToGeoJsonRing(finalPolygon.ExteriorRing.Coordinates)
-        };
-        foreach (var hole in finalPolygon.InteriorRings)
-        {
-            rings.Add(ToGeoJsonRing(hole.Coordinates));
-        }
-
-        return new GeoJsonPolygonV3("Polygon", rings);
     }
 
     private static LinearRing ProjectRingToWgs84(
@@ -1400,33 +1445,22 @@ internal sealed class MissionDiseaseJobProcessor(
         return factory.CreateLinearRing(coords);
     }
 
-    private static Polygon? SelectCoveringPolygon(Geometry intersected, Point[] clusterPoints)
+    private static IEnumerable<Polygon> EnumerateZonePolygons(Geometry geometry)
     {
-        if (intersected is Polygon single)
+        if (geometry is Polygon { IsEmpty: false, IsValid: true } polygon)
         {
-            return single;
+            yield return polygon;
         }
-
-        Polygon? best = null;
-        for (int i = 0; i < intersected.NumGeometries; i++)
+        else if (geometry is GeometryCollection collection)
         {
-            if (intersected.GetGeometryN(i) is not Polygon candidate || candidate.IsEmpty)
+            for (int i = 0; i < collection.NumGeometries; i++)
             {
-                continue;
-            }
-
-            if (clusterPoints.All(candidate.Covers))
-            {
-                return candidate;
-            }
-
-            if (best is null || candidate.Area > best.Area)
-            {
-                best = candidate;
+                foreach (var part in EnumerateZonePolygons(collection.GetGeometryN(i)))
+                {
+                    yield return part;
+                }
             }
         }
-
-        return best;
     }
 
     private static List<IReadOnlyList<double>> ToGeoJsonRing(Coordinate[] ringCoords)
