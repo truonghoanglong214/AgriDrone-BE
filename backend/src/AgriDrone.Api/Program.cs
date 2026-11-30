@@ -2,6 +2,7 @@ using AgriDrone.Api;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.Api.Legacy;
 using AgriDrone.Api.ModelBinding;
+using AgriDrone.Api.Realtime;
 using AgriDrone.Api.Reporting;
 using AgriDrone.Api.Surveys;
 using AgriDrone.Api.Swagger;
@@ -15,6 +16,7 @@ using AgriDrone.Modules.Farms;
 using AgriDrone.Modules.Identity;
 using AgriDrone.Modules.Missions;
 using AgriDrone.Modules.Notifications;
+using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Plants;
 using AgriDrone.Modules.Surveys;
 using AgriDrone.SharedInfrastructure.Authentication;
@@ -215,6 +217,9 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ISystemManagerOrderScope, HttpSystemManagerOrderScope>();
+builder.Services.AddSingleton<SseConnectionRegistry>();
+builder.Services.AddSingleton<IRealtimeSignalSink>(provider => provider.GetRequiredService<SseConnectionRegistry>());
+builder.Services.AddSingleton<IWebNotificationStream, SseStreamWriter>();
 
 // Modules
 builder.Services
@@ -222,6 +227,7 @@ builder.Services
     .AddMediaIntegration(builder.Configuration)
     .AddTelemetryNormalization(builder.Configuration)
     .AddAgriDroneDatabase(builder.Configuration)
+    .AddWebNotificationRealtime()
     .AddFarmsModule(builder.Configuration)
     .AddIdentityModule(builder.Configuration)
     .AddMissionsModule(builder.Configuration)

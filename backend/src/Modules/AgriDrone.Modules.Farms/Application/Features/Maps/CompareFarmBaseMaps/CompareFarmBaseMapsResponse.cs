@@ -32,5 +32,7 @@ public sealed record CompareFarmBaseMapsResponse(
     Guid ToVersionId,
     DateTimeOffset ToVersionDate,
     CompareSummaryDto Summary,
-    IReadOnlyList<ComparePoleChangeItemDto> Changes);
+    IReadOnlyList<ComparePoleChangeItemDto> Changes,
+    bool IsCompatible = true,
+    string? CompatibilityReason = null);
 

@@ -97,15 +97,17 @@ internal sealed class V3FollowUpBaselineEligibilityReader(
             join order in context.Set<SurveyOrder>().AsNoTracking() on map.SourceSurveyOrderId equals order.Id
             where map.TenantId == tenantId && map.FarmId == farmId &&
                   (map.Id == proof.BaseMapVersionId || map.BaselineMapVersionId == proof.BaseMapVersionId) &&
-                  order.Scope == ContractScope.V3 && (map.Status == FarmBaseMapStatus.Published ||
-                    map.Status == FarmBaseMapStatus.InternalApproved || map.Id == proof.BaseMapVersionId)
+                  order.Scope == ContractScope.V3 &&
+                  (map.Status == FarmBaseMapStatus.Published ||
+                   map.Status == FarmBaseMapStatus.InternalApproved ||
+                   map.Status == FarmBaseMapStatus.Superseded)
             orderby map.VersionNumber descending
             select new { map.Id, map.Status, SourceOrderId = order.Id, OrderStatus = order.Status, order.VerifiedBillablePoleCount, map.FarmBoundaryVersionId })
             .FirstOrDefaultAsync(cancellationToken);
-        if (current is null || current.Status != FarmBaseMapStatus.Published ||
-            current.OrderStatus != SurveyOrderStatus.Completed)
-            return V3FollowUpBaselineEligibilityResult.Ineligible(
-                "The latest accepted snapshot has not been released.");
+
+        var activeId = current?.Id ?? candidate.Id;
+        var activeOrderId = current?.SourceOrderId ?? candidate.SourceOrderId;
+        var activeCount = current?.VerifiedBillablePoleCount ?? count.Value;
 
         var currentProof = await deliveryProofReader.ReadCurrentAsync(context, tenantId, farmId, cancellationToken);
         if (currentProof?.ReleaseId != proof.ReleaseId || !currentProof.AllowsFollowUp(tenantId, farmId))
@@ -125,7 +127,7 @@ internal sealed class V3FollowUpBaselineEligibilityReader(
                 """).FirstOrDefaultAsync(cancellationToken);
         }
 
-        var boundaryVersionId = approvedBoundaryId ?? current.FarmBoundaryVersionId;
+        var boundaryVersionId = approvedBoundaryId ?? current?.FarmBoundaryVersionId;
         if (approvalContext is not null && (!boundaryVersionId.HasValue || boundaryVersionId.Value == Guid.Empty))
         {
             return V3FollowUpBaselineEligibilityResult.Ineligible(
@@ -133,7 +135,7 @@ internal sealed class V3FollowUpBaselineEligibilityReader(
         }
 
         return V3FollowUpBaselineEligibilityResult.Eligible(
-            current.Id, current.SourceOrderId, current.VerifiedBillablePoleCount ?? count.Value,
+            activeId, activeOrderId, activeCount,
             proof.BaseMapVersionId, boundaryVersionId);
     }
 }

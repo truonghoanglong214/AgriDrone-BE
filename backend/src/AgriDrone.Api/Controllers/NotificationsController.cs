@@ -1,4 +1,8 @@
+using System.Globalization;
+using System.IdentityModel.Tokens.Jwt;
+using AgriDrone.Api.Realtime;
 using AgriDrone.Modules.Notifications.Application.Web;
+using AgriDrone.SharedInfrastructure.Authentication;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
@@ -39,6 +43,35 @@ public sealed class NotificationsController(
         return InCurrentScopeAsync(async scope => Results.Ok(new UnreadNotificationCount(
             await inbox.CountUnreadAsync(scope, cancellationToken))));
     }
+
+    /// <summary>Mở stream SSE để nhận tín hiệu làm mới chuông thông báo.</summary>
+    /// <remarks>Dùng access token cấp từ refresh session. Client tải lại inbox sau khi kết nối lại.</remarks>
+    [HttpGet("stream")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public Task<IResult> Stream([FromServices] IWebNotificationStream stream) => InCurrentScopeAsync(scope =>
+    {
+        if (!Guid.TryParse(User.FindFirst(AgriDroneClaimTypes.RefreshSessionId)?.Value, out var sessionId) ||
+            sessionId == Guid.Empty ||
+            !long.TryParse(User.FindFirst(JwtRegisteredClaimNames.Exp)?.Value, NumberStyles.None,
+                CultureInfo.InvariantCulture, out var expiresAt) ||
+            expiresAt > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+            return Task.FromResult(Results.Unauthorized());
+
+        Guid? membershipId = null;
+        if (scope.TenantId.HasValue)
+        {
+            if (!Guid.TryParse(User.FindFirst(AgriDroneClaimTypes.TenantMembershipId)?.Value, out var id) || id == Guid.Empty)
+                return Task.FromResult(Results.Forbid());
+
+            membershipId = id;
+        }
+
+        return stream.OpenAsync(HttpContext, new RealtimeSessionScope(sessionId, membershipId, scope),
+            DateTimeOffset.FromUnixTimeSeconds(expiresAt));
+    });
 
     [HttpPatch("{notificationId:guid}/read")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

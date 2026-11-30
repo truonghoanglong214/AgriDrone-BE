@@ -98,9 +98,29 @@ internal sealed class V3OwnerSurveyResults(
     {
         var from = await GetAsync(tenantId, fromOrderId, cancellationToken);
         var to = await GetAsync(tenantId, toOrderId, cancellationToken);
-        if (from is null || to is null || from.Summary.FarmId != farmId || to.Summary.FarmId != farmId ||
-            from.Summary.BaselineMapVersionId != to.Summary.BaselineMapVersionId)
+        if (from is null || to is null || from.Summary.FarmId != farmId || to.Summary.FarmId != farmId)
             return null;
+
+        // Ensure chronological order
+        if (from.Summary.PublishedAt > to.Summary.PublishedAt)
+            (from, to) = (to, from);
+
+        var fromBaseline = from.Summary.BaselineMapVersionId != Guid.Empty
+            ? from.Summary.BaselineMapVersionId
+            : from.Summary.MapVersionId;
+        var toBaseline = to.Summary.BaselineMapVersionId != Guid.Empty
+            ? to.Summary.BaselineMapVersionId
+            : to.Summary.MapVersionId;
+
+        if (fromBaseline != toBaseline)
+        {
+            return new V3OwnerSurveyComparison(
+                from.Summary, to.Summary, [], [], [], [],
+                IsCompatible: false,
+                CompatibilityReason: "BASEMAP_BASELINE_MISMATCH: Surveys are anchored to different baseline map versions.",
+                IsDiseaseComparisonSupported: false,
+                DiseaseIncompatibilityReason: "BASEMAP_BASELINE_MISMATCH");
+        }
 
         var previous = from.Poles.ToDictionary(p => p.PlantProfileId);
         var current = to.Poles.ToDictionary(p => p.PlantProfileId);
@@ -108,10 +128,17 @@ internal sealed class V3OwnerSurveyResults(
         var missing = from.Poles.Where(p => !current.ContainsKey(p.PlantProfileId)).ToArray();
         var changed = to.Poles.Where(p => previous.TryGetValue(p.PlantProfileId, out var old) && old != p)
             .Select(p => new V3OwnerSurveyPoleChange(previous[p.PlantProfileId], p)).ToArray();
+
+        var isDiseaseSupported =
+            from.Summary.ServiceCode == SurveyInternalApprovedResultRevision.ServiceCombo &&
+            to.Summary.ServiceCode == SurveyInternalApprovedResultRevision.ServiceCombo;
+        var diseaseIncompatibilityReason = isDiseaseSupported
+            ? null
+            : "DISEASE_COMPARISON_REQUIRES_BOTH_COMBO: Disease comparison is only supported between COMBO surveys (MAP carries no disease observations).";
+
         var health = new List<V3OwnerSurveyHealthChange>();
         // MAP carries no health observation, so a MAP comparison cannot clear a COMBO finding.
-        if (from.Summary.ServiceCode == SurveyInternalApprovedResultRevision.ServiceCombo &&
-            to.Summary.ServiceCode == SurveyInternalApprovedResultRevision.ServiceCombo)
+        if (isDiseaseSupported)
         {
             var fromClasses = SuspectedClasses(from.Findings);
             var toClasses = SuspectedClasses(to.Findings);
@@ -124,7 +151,12 @@ internal sealed class V3OwnerSurveyResults(
             }
         }
 
-        return new V3OwnerSurveyComparison(from.Summary, to.Summary, added, missing, changed, health);
+        return new V3OwnerSurveyComparison(
+            from.Summary, to.Summary, added, missing, changed, health,
+            IsCompatible: true,
+            CompatibilityReason: "COMPATIBLE",
+            IsDiseaseComparisonSupported: isDiseaseSupported,
+            DiseaseIncompatibilityReason: diseaseIncompatibilityReason);
     }
 
     public async Task<Uri?> GetImageAsync(

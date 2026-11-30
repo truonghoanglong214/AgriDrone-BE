@@ -636,6 +636,13 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             ReplacedCount: replacedCount,
             UnchangedCount: unchangedCount);
 
+        var fromBaseline = fromVersion.BaselineMapVersionId ?? fromVersion.Id;
+        var toBaseline = toVersion.BaselineMapVersionId ?? toVersion.Id;
+        var isCompatible = fromBaseline == toBaseline;
+        var compatibilityReason = isCompatible
+            ? "COMPATIBLE"
+            : "BASELINE_MISMATCH: The compared base map versions belong to different baseline genealogies.";
+
         var response = new CompareFarmBaseMapsResponse(
             FarmId: request.FarmId,
             FromVersionNumber: fromVersion.VersionNumber,
@@ -645,7 +652,9 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             ToVersionId: toVersion.Id,
             ToVersionDate: toVersion.PublishedAt ?? toVersion.CreatedAt,
             Summary: summary,
-            Changes: changes);
+            Changes: changes,
+            IsCompatible: isCompatible,
+            CompatibilityReason: compatibilityReason);
 
         return Result.Success(response);
     }
