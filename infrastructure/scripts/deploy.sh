@@ -67,8 +67,27 @@ echo "===> [2/6] Pulling images for release ${TARGET_TAG}..."
 export API_IMAGE="ghcr.io/${REPO_NAME}/agridrone-api:${TARGET_TAG}"
 export MIGRATOR_IMAGE="ghcr.io/${REPO_NAME}/agridrone-migrator:${TARGET_TAG}"
 
-docker pull "${API_IMAGE}" || echo "Warning: API image pull failed or using local build."
-docker pull "${MIGRATOR_IMAGE}" || echo "Warning: Migrator image pull failed or using local build."
+pull_image() {
+    local image="$1"
+    local started=$SECONDS
+    local rc
+
+    printf '[%s] Pulling %s (limit: 6m)\n' "$(date -Is)" "$image"
+
+    if timeout --verbose --kill-after=10s 6m docker pull "$image"; then
+        printf '[%s] Pull completed in %ss: %s\n' \
+            "$(date -Is)" "$((SECONDS - started))" "$image"
+    else
+        rc=$?
+        printf '[%s] Pull failed after %ss (exit=%s): %s\n' \
+            "$(date -Is)" "$((SECONDS - started))" "$rc" "$image" >&2
+        df -h / || true
+        return "$rc"
+    fi
+}
+
+pull_image "$API_IMAGE"
+pull_image "$MIGRATOR_IMAGE"
 
 # 4. Start Core Data Services
 echo "===> [3/6] Starting core data services (Postgres, RabbitMQ, Redis, MinIO)..."
