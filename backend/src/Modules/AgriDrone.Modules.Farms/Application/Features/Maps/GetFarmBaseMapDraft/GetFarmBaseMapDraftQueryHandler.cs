@@ -1,5 +1,6 @@
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.Modules.Farms.Application.Errors;
+using AgriDrone.Modules.Farms.Application.Features.Maps.ExistingPlantMatching;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
 using AgriDrone.Modules.Farms.Infrastructure.Persistence;
@@ -19,14 +20,6 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
     ISystemManagerOrderAssignmentQuery orderAssignments)
     : IRequestHandler<GetFarmBaseMapDraftQuery, Result<FarmBaseMapDraftResponse>>
 {
-    private sealed record ExistingPlantRow(
-        Guid Id,
-        string PlantCode,
-        int? RowIndex,
-        int? ColumnIndex,
-        double Latitude,
-        double Longitude);
-
     public async Task<Result<FarmBaseMapDraftResponse>> Handle(
         GetFarmBaseMapDraftQuery query,
         CancellationToken cancellationToken)
@@ -102,83 +95,43 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
         List<ExistingPlantRow> existingPlants = [];
         if (draft.VersionNumber > 1 || (batch?.MappingKind == MappingKind.FollowUpSnapshot))
         {
-            existingPlants = await dbContext.Database.SqlQueryRaw<ExistingPlantRow>(
-                @"SELECT p.id AS ""Id"",
-                         p.plant_code AS ""PlantCode"",
-                         p.row_index AS ""RowIndex"",
-                         p.column_index AS ""ColumnIndex"",
-                         ST_Y(p.location::geometry) AS ""Latitude"",
-                         ST_X(p.location::geometry) AS ""Longitude""
-                  FROM plant.plants p
-                  WHERE p.farm_id = {0} AND p.lifecycle_status::text = 'ACTIVE'",
-                query.FarmId)
-                .ToListAsync(cancellationToken);
+            existingPlants = await ExistingPlantMatcher.LoadMatchablePlantsAsync(
+                dbContext, tenantId, query.FarmId, cancellationToken);
         }
+
+        // Gợi ý ghép dùng chung luật với auto-match: mỗi cây cũ chỉ gợi ý cho một điểm, bỏ qua cây đã được điểm khác giữ.
+        // Điểm đã quyết định gắn với cây cũ thì mô tả đúng cây đó; điểm bị loại không cần gợi ý.
+        var plantsById = existingPlants.ToDictionary(p => p.Id);
+        var heldPlants = candidates
+            .Where(ExistingPlantMatcher.HoldsExistingPlant)
+            .ToDictionary(c => c.CandidateId, c => c.CorrectedMatchedPlantId!.Value);
+        var suggestions = existingPlants.Count == 0
+            ? new Dictionary<Guid, PlantMatch>()
+            : ExistingPlantMatcher.Assign(
+                candidates.Where(c => !heldPlants.ContainsKey(c.CandidateId) && c.ReviewDecision != MappingCandidateReviewDecision.Reject),
+                existingPlants,
+                heldPlants.Values.ToHashSet(),
+                ExistingPlantMatcher.EffectiveThresholdM(batch?.MatchingDistanceThresholdM ?? 0, null),
+                strictDistance: false);
 
         var candidateDtos = candidates.Select(c =>
         {
-            var effectiveLat = c.CorrectedPosition?.Y ?? c.OriginalPosition.Y;
-            var effectiveLon = c.CorrectedPosition?.X ?? c.OriginalPosition.X;
-            var row = c.CorrectedRowIndex ?? c.ProposedRowIndex;
-            var col = c.CorrectedColumnIndex ?? c.ProposedColumnIndex;
-
-            ExistingPlantRow? bestMatch = null;
-            double? bestDistanceM = null;
-
-            if (existingPlants.Count > 0)
+            PlantMatch? suggestion = null;
+            if (heldPlants.TryGetValue(c.CandidateId, out var heldPlantId))
             {
-                // Tìm theo PlantCode/TreeId trước
-                if (!string.IsNullOrWhiteSpace(c.TreeId))
+                if (plantsById.TryGetValue(heldPlantId, out var heldPlant))
                 {
-                    var byCode = existingPlants.FirstOrDefault(p =>
-                        string.Equals(p.PlantCode, c.TreeId.Trim(), StringComparison.OrdinalIgnoreCase));
-                    if (byCode is not null)
-                    {
-                        var d = GeodesicSpatialCalculator.CalculateDistanceMeters(
-                            byCode.Latitude, byCode.Longitude, effectiveLat, effectiveLon);
-                        bestMatch = byCode;
-                        bestDistanceM = Math.Round(d, 2);
-                    }
-                }
-
-                // Nếu chưa khớp hoặc không có mã, tìm theo hàng/cột
-                if (bestMatch is null && row.HasValue && col.HasValue)
-                {
-                    var byGrid = existingPlants.FirstOrDefault(p => p.RowIndex == row && p.ColumnIndex == col);
-                    if (byGrid is not null)
-                    {
-                        var d = GeodesicSpatialCalculator.CalculateDistanceMeters(
-                            byGrid.Latitude, byGrid.Longitude, effectiveLat, effectiveLon);
-                        bestMatch = byGrid;
-                        bestDistanceM = Math.Round(d, 2);
-                    }
-                }
-
-                // Nếu vẫn chưa có, tìm cây gần nhất theo GNSS
-                if (bestMatch is null)
-                {
-                    ExistingPlantRow? nearest = null;
-                    var minD = double.MaxValue;
-                    foreach (var p in existingPlants)
-                    {
-                        var d = GeodesicSpatialCalculator.CalculateDistanceMeters(
-                            p.Latitude, p.Longitude, effectiveLat, effectiveLon);
-                        if (d < minD)
-                        {
-                            minD = d;
-                            nearest = p;
-                        }
-                    }
-
-                    if (nearest is not null && minD <= (batch?.MatchingDistanceThresholdM ?? 3.0))
-                    {
-                        bestMatch = nearest;
-                        bestDistanceM = Math.Round(minD, 2);
-                    }
+                    suggestion = new PlantMatch(heldPlant, Math.Round(ExistingPlantMatcher.DistanceM(c, heldPlant), 2), PlantMatchMethod.Reviewed);
                 }
             }
+            else
+            {
+                suggestion = suggestions.GetValueOrDefault(c.CandidateId);
+            }
 
-            var proposedMatchId = c.ProposedMatchedPlantId ?? bestMatch?.Id;
+            // proposedMatchedPlantId, suggestedPlantCode và suggestedDistanceM luôn mô tả cùng một cây.
+            // Không tìm được cây hợp lệ thì giữ đề xuất gốc (nếu có) và để trống mã/khoảng cách: FE xếp vào nhóm cần kiểm tra.
+            var proposedMatchId = suggestion?.Plant.Id ?? c.ProposedMatchedPlantId;
 
             return new CandidateDto(
                 CandidateId: c.CandidateId,
@@ -200,8 +153,8 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
                 ReviewReason: c.ReviewReason,
                 ReviewedAt: c.ReviewedAt,
                 TreeId: c.TreeId,
-                SuggestedPlantCode: bestMatch?.PlantCode,
-                SuggestedDistanceM: bestDistanceM);
+                SuggestedPlantCode: suggestion?.Plant.PlantCode,
+                SuggestedDistanceM: suggestion?.DistanceM);
         }).ToList();
 
         var total = candidates.Count;
