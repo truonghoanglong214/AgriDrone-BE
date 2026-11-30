@@ -67,23 +67,67 @@ echo "===> [2/6] Pulling images for release ${TARGET_TAG}..."
 export API_IMAGE="ghcr.io/${REPO_NAME}/agridrone-api:${TARGET_TAG}"
 export MIGRATOR_IMAGE="ghcr.io/${REPO_NAME}/agridrone-migrator:${TARGET_TAG}"
 
+# Each new release adds a fresh layer that GHCR's CDN must fetch from its US
+# origin on first pull; that path can stall for long periods. Pull with a
+# per-attempt timeout and retries (containerd resumes partial layers).
+PULL_ATTEMPTS="${PULL_ATTEMPTS:-3}"
+PULL_ATTEMPT_TIMEOUT="${PULL_ATTEMPT_TIMEOUT:-10m}"
+PULL_RETRY_DELAY="${PULL_RETRY_DELAY:-20}"
+
+# A pull killed by `timeout` (or left behind by an aborted deploy) keeps a
+# containerd lock on the layer it was downloading, so every later pull of that
+# layer just waits on the lock. The deploy flock guarantees no other deploy is
+# running, so any remaining pull of this repo's images is stale.
+kill_stale_pulls() {
+    local pattern="^(sudo )?docker pull ghcr\\.io/${REPO_NAME}/"
+    local pids
+
+    pids="$(pgrep -f "$pattern" || true)"
+    [ -z "$pids" ] && return 0
+
+    printf '[%s] Killing stale docker pull process(es): %s\n' \
+        "$(date -Is)" "$(echo $pids)"
+    # shellcheck disable=SC2086
+    kill $pids 2>/dev/null || true
+    sleep 5
+    pids="$(pgrep -f "$pattern" || true)"
+    if [ -n "$pids" ]; then
+        # shellcheck disable=SC2086
+        kill -9 $pids 2>/dev/null || true
+        sleep 2
+    fi
+}
+
 pull_image() {
     local image="$1"
     local started=$SECONDS
-    local rc
+    local attempt rc=1
 
-    printf '[%s] Pulling %s (limit: 6m)\n' "$(date -Is)" "$image"
+    for attempt in $(seq 1 "$PULL_ATTEMPTS"); do
+        kill_stale_pulls
+        printf '[%s] Pulling %s (attempt %s/%s, limit: %s)\n' \
+            "$(date -Is)" "$image" "$attempt" "$PULL_ATTEMPTS" "$PULL_ATTEMPT_TIMEOUT"
 
-    if timeout --verbose --kill-after=10s 6m docker pull "$image"; then
-        printf '[%s] Pull completed in %ss: %s\n' \
-            "$(date -Is)" "$((SECONDS - started))" "$image"
-    else
-        rc=$?
-        printf '[%s] Pull failed after %ss (exit=%s): %s\n' \
-            "$(date -Is)" "$((SECONDS - started))" "$rc" "$image" >&2
-        df -h / || true
-        return "$rc"
-    fi
+        if timeout --verbose --kill-after=10s "$PULL_ATTEMPT_TIMEOUT" docker pull "$image"; then
+            printf '[%s] Pull completed in %ss: %s\n' \
+                "$(date -Is)" "$((SECONDS - started))" "$image"
+            return 0
+        else
+            rc=$?
+        fi
+
+        printf '[%s] Pull attempt %s/%s failed (exit=%s) after %ss total: %s\n' \
+            "$(date -Is)" "$attempt" "$PULL_ATTEMPTS" "$rc" "$((SECONDS - started))" "$image" >&2
+        if [ "$attempt" -lt "$PULL_ATTEMPTS" ]; then
+            sleep "$PULL_RETRY_DELAY"
+        fi
+    done
+
+    printf '[%s] Pull failed after %s attempts (%ss): %s\n' \
+        "$(date -Is)" "$PULL_ATTEMPTS" "$((SECONDS - started))" "$image" >&2
+    df -h / || true
+    kill_stale_pulls
+    return "$rc"
 }
 
 pull_image "$API_IMAGE"
