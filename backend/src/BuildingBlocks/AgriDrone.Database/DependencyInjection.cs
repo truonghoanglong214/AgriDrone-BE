@@ -86,7 +86,8 @@ public static class DependencyInjection
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3QualityRefundFundingReader, V3QualityRefundFundingReader>();
         services.AddScoped<IQualityRefundNotificationWriter, QualityRefundNotificationWriter>();
-        services.AddScoped<IWebNotificationStore, WebNotificationStore>();
+        services.AddScoped<WebNotificationStore>();
+        services.AddScoped<IWebNotificationStore>(provider => provider.GetRequiredService<WebNotificationStore>());
         services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();
         services.TryAddScoped<IV3ResultReleaseProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
@@ -101,6 +102,16 @@ public static class DependencyInjection
             IntegrationConsumerNames.Be1SurveyReleaseEvaluationRequestedV1);
         services.AddScoped<IFarmBaseMapPreviewReader, FarmBaseMapPreviewReader>();
 
+        return services;
+    }
+
+    public static IServiceCollection AddWebNotificationRealtime(this IServiceCollection services)
+    {
+        services.AddScoped<RealtimeSessionReader>();
+        services.AddScoped<IRealtimeSessionReader>(provider => provider.GetRequiredService<RealtimeSessionReader>());
+        services.AddScoped<SurveyRealtimeAudienceReader>();
+        services.AddScoped<ISurveyRealtimeAccess>(provider => provider.GetRequiredService<SurveyRealtimeAudienceReader>());
+        services.AddHostedService<PostgresRealtimeListener>();
         return services;
     }
 

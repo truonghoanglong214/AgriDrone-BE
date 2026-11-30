@@ -144,7 +144,7 @@ internal sealed class LoginUserCommandHandler(
                 return Result.Failure<AuthenticationCommandResult>(AuthenticationError.InvalidCredentials());
             }
 
-            var cookie = AuthenticationSessionFactory.IssueInitialRefreshSession(
+            var (cookie, sessionId) = AuthenticationSessionFactory.IssueInitialRefreshSession(
                 refreshSessionRepository,
                 refreshTokenService!,
                 refreshOptions!.Value,
@@ -158,7 +158,8 @@ internal sealed class LoginUserCommandHandler(
             var session = AuthenticationSessionFactory.CreateSystemSession(
                 jwtTokenGenerator,
                 locked.User,
-                locked.SystemRoles);
+                locked.SystemRoles,
+                sessionId);
 
             return Result.Success(new AuthenticationCommandResult(
                 new LoginUserResponse(
@@ -208,7 +209,7 @@ internal sealed class LoginUserCommandHandler(
                 return Result.Failure<AuthenticationCommandResult>(TenantMembershipError.UserNotInAnyTenant(locked.User.Email));
             }
 
-            var cookie = AuthenticationSessionFactory.IssueInitialRefreshSession(
+            var (cookie, sessionId) = AuthenticationSessionFactory.IssueInitialRefreshSession(
                 refreshSessionRepository,
                 refreshTokenService!,
                 refreshOptions!.Value,
@@ -224,7 +225,8 @@ internal sealed class LoginUserCommandHandler(
                 locked.User,
                 locked.Membership,
                 locked.Tenant,
-                locked.SystemRoles);
+                locked.SystemRoles,
+                sessionId);
 
             return Result.Success(new AuthenticationCommandResult(
                 new LoginUserResponse(

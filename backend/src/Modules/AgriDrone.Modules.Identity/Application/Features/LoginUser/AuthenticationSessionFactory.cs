@@ -22,7 +22,8 @@ internal static class AuthenticationSessionFactory
         User user,
         TenantMembership membership,
         Tenant tenant,
-        IReadOnlyCollection<string> systemRoles)
+        IReadOnlyCollection<string> systemRoles,
+        Guid? refreshSessionId = null)
     {
         var token = jwtTokenGenerator.GenerateAccessToken(
             new AccessTokenRequest(
@@ -31,7 +32,8 @@ internal static class AuthenticationSessionFactory
                 membership.TenantId,
                 membership.Id,
                 membership.Role,
-                systemRoles));
+                systemRoles,
+                refreshSessionId));
 
         return new AuthenticationSessionResponse(
             token.AccessToken,
@@ -42,7 +44,8 @@ internal static class AuthenticationSessionFactory
     public static AuthenticationSessionResponse CreateSystemSession(
         IJwtTokenGenerator jwtTokenGenerator,
         User user,
-        IReadOnlyCollection<string> systemRoles)
+        IReadOnlyCollection<string> systemRoles,
+        Guid? refreshSessionId = null)
     {
         var token = jwtTokenGenerator.GenerateAccessToken(
             new AccessTokenRequest(
@@ -51,7 +54,8 @@ internal static class AuthenticationSessionFactory
                 null,
                 null,
                 null,
-                systemRoles));
+                systemRoles,
+                refreshSessionId));
 
         return new AuthenticationSessionResponse(
             token.AccessToken,
@@ -71,7 +75,7 @@ internal static class AuthenticationSessionFactory
             membership.Role);
     }
 
-    public static IssuedRefreshCookie IssueInitialRefreshSession(
+    public static (IssuedRefreshCookie Cookie, Guid SessionId) IssueInitialRefreshSession(
         IRefreshSessionRepository refreshSessionRepository,
         IRefreshTokenService refreshTokenService,
         RefreshSessionOptions options,
@@ -103,6 +107,6 @@ internal static class AuthenticationSessionFactory
             tokenExpiresAt);
 
         refreshSessionRepository.AddSession(session, initialToken);
-        return new IssuedRefreshCookie(generated.RawToken, tokenExpiresAt);
+        return (new IssuedRefreshCookie(generated.RawToken, tokenExpiresAt), sessionId);
     }
 }
