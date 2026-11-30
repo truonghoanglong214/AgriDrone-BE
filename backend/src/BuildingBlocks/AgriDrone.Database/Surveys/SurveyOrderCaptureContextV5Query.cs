@@ -29,10 +29,11 @@ internal sealed class SurveyOrderCaptureContextV5Query(
             .AsNoTracking()
             .Where(value =>
                 value.SurveyOrderId == order.Id &&
-                value.Purpose == SurveyAppointmentPurpose.Capture &&
+                (value.Purpose == SurveyAppointmentPurpose.Capture || value.Purpose == SurveyAppointmentPurpose.DiseaseCapture) &&
                 value.Status != SurveyAppointmentStatus.Cancelled &&
                 value.Status != SurveyAppointmentStatus.Superseded)
-            .OrderByDescending(value => value.RevisionNumber)
+            .OrderByDescending(value => value.Purpose == SurveyAppointmentPurpose.DiseaseCapture)
+            .ThenByDescending(value => value.RevisionNumber)
             .FirstOrDefaultAsync(cancellationToken);
 
         var obligation = order.DepositObligationId.HasValue
@@ -94,7 +95,7 @@ internal sealed class SurveyOrderCaptureContextV5Query(
             blockers.Add("ACTIVE_CAPTURE_ATTEMPT_EXISTS");
         }
         if (!order.RequiresBaselineMapping &&
-            (!order.PreviousCompatibleOrderId.HasValue ||
+            (!order.BaselineMapVersionId.HasValue ||
              !order.FarmBaseMapVersionId.HasValue))
         {
             blockers.Add("FOLLOW_UP_BASELINE_NOT_PINNED");

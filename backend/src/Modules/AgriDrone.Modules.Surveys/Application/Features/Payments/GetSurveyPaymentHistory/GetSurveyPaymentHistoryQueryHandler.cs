@@ -106,6 +106,7 @@ internal sealed class GetSurveyPaymentHistoryQueryHandler(
     {
         PaymentPurpose.BaselineDeposit => "BASELINE_DEPOSIT",
         PaymentPurpose.FinalBalance => "FINAL_BALANCE",
+        PaymentPurpose.OrderDeposit => "ORDER_DEPOSIT",
         _ => throw new ArgumentOutOfRangeException(nameof(purpose))
     };
 
@@ -117,6 +118,7 @@ internal sealed class GetSurveyPaymentHistoryQueryHandler(
         SurveyPaymentStatus.Failed => "FAILED",
         SurveyPaymentStatus.Refunded => "REFUNDED",
         SurveyPaymentStatus.AdjustmentRequired => "ADJUSTMENT_REQUIRED",
+        SurveyPaymentStatus.Invalidated => "INVALIDATED",
         _ => throw new ArgumentOutOfRangeException(nameof(status))
     };
 }

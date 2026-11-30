@@ -1,3 +1,5 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
+using AgriDrone.Modules.Farms.Application.Services;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
@@ -7,7 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.GetFarmBaseMapAnalytics;
 
 internal sealed class GetFarmBaseMapAnalyticsQueryHandler(
-    FarmsDbContext dbContext)
+    FarmsDbContext dbContext,
+    FarmBaseMapReadAccess readAccess,
+    IFarmBaseMapPreviewReader previewReader)
     : IRequestHandler<GetFarmBaseMapAnalyticsQuery, Result<FarmBaseMapAnalyticsResponse>>
 {
     private sealed record PoleCountRow(Guid VersionId, int Count);
@@ -17,10 +21,42 @@ internal sealed class GetFarmBaseMapAnalyticsQueryHandler(
         GetFarmBaseMapAnalyticsQuery request,
         CancellationToken cancellationToken)
     {
-        var versions = await dbContext.FarmBaseMapVersions.AsNoTracking()
-            .Where(v => v.FarmId == request.FarmId && v.Status != FarmBaseMapStatus.Draft)
+        var farm = await dbContext.Farms.AsNoTracking()
+            .SingleOrDefaultAsync(f => f.Id == request.FarmId, cancellationToken);
+        if (farm is null)
+        {
+            return Result.Failure<FarmBaseMapAnalyticsResponse>(
+                AppError.NotFound("Farm.NotFound", $"Farm with ID {request.FarmId} was not found."));
+        }
+
+        var access = await readAccess.CheckAsync(farm.TenantId, farm.Id, cancellationToken);
+        if (!access.IsAllowed)
+        {
+            return Result.Failure<FarmBaseMapAnalyticsResponse>(
+                AppError.NotFound("Farm.NotFound", "Farm was not found."));
+        }
+
+        var versions = await FarmBaseMapReadAccess.FilterUnpublishedMaps(
+                dbContext.FarmBaseMapVersions.AsNoTracking().Where(v => v.FarmId == request.FarmId),
+                access.OtherManagerOrderIds)
+            .Where(v => v.Status != FarmBaseMapStatus.Draft)
             .OrderBy(v => v.VersionNumber)
             .ToListAsync(cancellationToken);
+
+        if (!access.CanReadDraft)
+        {
+            var readable = new List<FarmBaseMapVersion>(versions.Count);
+            foreach (var version in versions)
+            {
+                if (await previewReader.CanOwnerReadAsync(
+                        version.TenantId, version.FarmId, version.SourceSurveyOrderId, version.Id, cancellationToken))
+                {
+                    readable.Add(version);
+                }
+            }
+
+            versions = readable;
+        }
 
         if (versions.Count == 0)
         {
@@ -62,31 +98,18 @@ internal sealed class GetFarmBaseMapAnalyticsQueryHandler(
 
         var countByVersion = poleCounts.ToDictionary(r => r.VersionId, r => r.Count);
 
-        // Lấy số lượng cây hoạt động từ plant.plants (không tính cây đã xóa)
-        var plantCounts = await dbContext.Database.SqlQueryRaw<PoleCountRow>(
-            @"SELECT farm_base_map_version_id AS ""VersionId"", COUNT(*)::int AS ""Count""
-              FROM plant.plants
-              WHERE farm_id = {0} AND farm_base_map_version_id IS NOT NULL
-                AND lifecycle_status != 'REMOVED'
-              GROUP BY farm_base_map_version_id",
-            request.FarmId)
-            .ToListAsync(cancellationToken);
+        // Lấy số lượng cây hoạt động từ plant.plants + observations (bao gồm MatchExisting từ v2+)
+        var plantCounts = await FarmBaseMapPlantQueries.GetActivePoleCountsByVersionAsync(
+            dbContext, request.FarmId, cancellationToken);
 
-        foreach (var p in plantCounts)
+        foreach (var (versionId, count) in plantCounts)
         {
-            countByVersion[p.VersionId] = p.Count;
+            countByVersion[versionId] = count;
         }
 
         // Lấy số lượng biến động thủ công từ bảng phụ plant_change_events
-        var manualChangeCounts = await dbContext.Database.SqlQueryRaw<PoleCountRow>(
-            @"SELECT farm_base_map_version_id AS ""VersionId"", COUNT(*)::int AS ""Count""
-              FROM plant.plant_change_events
-              WHERE farm_id = {0} AND farm_base_map_version_id IS NOT NULL
-              GROUP BY farm_base_map_version_id",
-            request.FarmId)
-            .ToListAsync(cancellationToken);
-
-        var manualChangesByVersion = manualChangeCounts.ToDictionary(r => r.VersionId, r => r.Count);
+        var manualChangesByVersion = await FarmBaseMapPlantQueries.GetManualChangeCountsByVersionAsync(
+            dbContext, request.FarmId, cancellationToken);
 
         // 3. Xây dựng timeline biến động
         var timeline = new List<BaseMapVersionMetricDto>();

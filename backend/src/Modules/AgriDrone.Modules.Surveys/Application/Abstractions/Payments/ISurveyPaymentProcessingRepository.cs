@@ -25,6 +25,8 @@ public interface ISurveyPaymentProcessingRepository
         string provider,
         string providerReference,
         string deduplicationKey,
+        string? providerTransactionId = null,
+        (decimal Amount, string Currency)? receivedMoney = null,
         CancellationToken cancellationToken = default);
 
     Task<Result<SurveyPriceAdjustmentRequestState>>
@@ -65,7 +67,24 @@ public sealed record SurveyPaymentEventState(
     SurveyPayment Payment,
     bool EventAlreadyProcessed,
     SurveyDepositObligation? DepositObligation,
-    SurveyCancellationReceiptDisposition? CancellationDecision);
+    SurveyCancellationReceiptDisposition? CancellationDecision,
+    SurveyDepositReversalSource? ReversalSource = null,
+    bool ReceiptAlreadyRecorded = false,
+    SurveyBalanceInvoiceContext? CurrentInvoice = null,
+    decimal PriorReceiptsForPaymentAmount = 0m);
+
+public sealed record SurveyBalanceInvoiceContext(
+    Guid InvoiceRevisionId,
+    string Currency,
+    decimal TotalAmount,
+    string Status);
+
+public sealed record SurveyDepositReversalSource(
+    Guid FundingReceiptId,
+    decimal ReceivedAmount,
+    decimal AllocatedAmount,
+    decimal PriorCashReversed,
+    decimal PriorAllocationReversed);
 
 public sealed record SurveyCancellationReceiptDisposition(
     Guid DecisionId,

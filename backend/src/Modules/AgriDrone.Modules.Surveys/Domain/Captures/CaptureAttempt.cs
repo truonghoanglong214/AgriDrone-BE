@@ -17,6 +17,7 @@ public sealed class CaptureAttempt : AggregateRoot
 
     public Guid? MissionId { get; private set; }
     public Guid? ParentMissionId { get; private set; }
+    public Guid? MappingSourceAttemptId { get; private set; }
 
     // Re-flight / Successor linkage
     public Guid? SupersededAttemptId { get; private set; }
@@ -63,6 +64,7 @@ public sealed class CaptureAttempt : AggregateRoot
             (CaptureAttemptStatus.InFlight, CaptureAttemptStatus.FlightFailed) => true,
             (CaptureAttemptStatus.AwaitingUpload, CaptureAttemptStatus.Uploaded) => true,
             (CaptureAttemptStatus.AwaitingUpload, CaptureAttemptStatus.ReflightRequired) => true,
+            (CaptureAttemptStatus.Uploaded, CaptureAttemptStatus.AwaitingUpload) => true,
             (CaptureAttemptStatus.Uploaded, CaptureAttemptStatus.Processing) => true,
             (CaptureAttemptStatus.Uploaded, CaptureAttemptStatus.ReflightRequired) => true,
             (CaptureAttemptStatus.Processing, CaptureAttemptStatus.Accepted) => true,
@@ -99,7 +101,8 @@ public sealed class CaptureAttempt : AggregateRoot
         Guid correlationId,
         Guid? operationId,
         string? payloadFingerprint,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        int attemptIndex = 1)
     {
         DomainGuard.NotEmpty(id, nameof(id));
         DomainGuard.NotEmpty(orderId, nameof(orderId));
@@ -107,6 +110,7 @@ public sealed class CaptureAttempt : AggregateRoot
         DomainGuard.NotEmpty(farmId, nameof(farmId));
         DomainGuard.NotEmpty(correlationId, nameof(correlationId));
         DomainGuard.Utc(createdAt, nameof(createdAt));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attemptIndex);
 
         if (actorId.HasValue && actorId.Value == Guid.Empty)
         {
@@ -138,7 +142,7 @@ public sealed class CaptureAttempt : AggregateRoot
             OrderId = orderId,
             TenantId = tenantId,
             FarmId = farmId,
-            AttemptIndex = 1,
+            AttemptIndex = attemptIndex,
             Status = CaptureAttemptStatus.Planned,
             Version = 1,
             MissionId = missionId,
@@ -156,6 +160,33 @@ public sealed class CaptureAttempt : AggregateRoot
         return attempt;
     }
 
+    public static CaptureAttempt CreateDiseaseCapture(
+        Guid id,
+        CaptureAttempt mappingAttempt,
+        Guid missionId,
+        Guid actorId,
+        Guid correlationId,
+        Guid operationId,
+        string payloadFingerprint,
+        DateTimeOffset createdAt)
+    {
+        ArgumentNullException.ThrowIfNull(mappingAttempt);
+        if (mappingAttempt.Status != CaptureAttemptStatus.Accepted || mappingAttempt.MappingSourceAttemptId.HasValue)
+        {
+            throw new SurveyDomainException(
+                CaptureAttemptDomainErrorCodes.InvalidTransition,
+                "Disease capture requires an accepted mapping attempt.");
+        }
+
+        var attempt = CreateInitial(
+            id, mappingAttempt.OrderId, mappingAttempt.TenantId, mappingAttempt.FarmId,
+            missionId, actorId, "V3_CAPTURE_COORDINATOR", "COMBO disease capture preparation",
+            correlationId, operationId, payloadFingerprint, createdAt);
+        attempt.AttemptIndex = mappingAttempt.AttemptIndex + 1;
+        attempt.MappingSourceAttemptId = mappingAttempt.Id;
+        return attempt;
+    }
+
     public static CaptureAttempt CreateSuccessor(
         Guid id,
         CaptureAttempt parentAttempt,
@@ -168,7 +199,8 @@ public sealed class CaptureAttempt : AggregateRoot
         Guid correlationId,
         Guid? operationId,
         string? payloadFingerprint,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? parentMissionId = null)
     {
         ArgumentNullException.ThrowIfNull(parentAttempt);
         return CreateSuccessor(
@@ -186,7 +218,8 @@ public sealed class CaptureAttempt : AggregateRoot
             correlationId,
             operationId,
             payloadFingerprint,
-            createdAt);
+            createdAt,
+            parentMissionId);
     }
 
     public static CaptureAttempt CreateSuccessor(
@@ -204,7 +237,8 @@ public sealed class CaptureAttempt : AggregateRoot
         Guid correlationId,
         Guid? operationId,
         string? payloadFingerprint,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? parentMissionId = null)
     {
         ArgumentNullException.ThrowIfNull(parentAttempt);
         DomainGuard.NotEmpty(id, nameof(id));
@@ -214,6 +248,20 @@ public sealed class CaptureAttempt : AggregateRoot
         DomainGuard.NotEmpty(approvedBy, nameof(approvedBy));
         DomainGuard.NotEmpty(correlationId, nameof(correlationId));
         DomainGuard.Utc(createdAt, nameof(createdAt));
+        if (parentMissionId is Guid sourceMissionId)
+        {
+            DomainGuard.NotEmpty(sourceMissionId, nameof(parentMissionId));
+            if (parentAttempt.MissionId is Guid boundMissionId && boundMissionId != sourceMissionId)
+            {
+                throw new SurveyDomainException(
+                    CaptureAttemptDomainErrorCodes.BoundMissionRequired,
+                    "Supplied parent mission does not match the parent attempt binding.");
+            }
+        }
+        else
+        {
+            parentMissionId = parentAttempt.MissionId;
+        }
 
         if (actorId.HasValue && actorId.Value == Guid.Empty)
         {
@@ -275,7 +323,7 @@ public sealed class CaptureAttempt : AggregateRoot
                 throw new ArgumentException("Mission identifier cannot be empty.", nameof(missionId));
             }
 
-            if (parentAttempt.MissionId.HasValue && missionId.Value == parentAttempt.MissionId.Value)
+            if (missionId == parentMissionId)
             {
                 throw new SurveyDomainException(
                     CaptureAttemptDomainErrorCodes.BoundMissionRequired,
@@ -310,8 +358,9 @@ public sealed class CaptureAttempt : AggregateRoot
             Status = CaptureAttemptStatus.Planned,
             Version = 1,
             MissionId = missionId,
-            ParentMissionId = parentAttempt.MissionId,
+            ParentMissionId = parentMissionId,
             SupersededAttemptId = parentAttempt.Id,
+            MappingSourceAttemptId = parentAttempt.MappingSourceAttemptId,
             ReflightApprovedBy = approvedBy,
             ReflightApprovalReason = normalizedReason,
             ReflightApprovedAt = createdAt,
@@ -818,6 +867,57 @@ public sealed class CaptureAttempt : AggregateRoot
         Version++;
         UpdatedAt = timestamp;
         LastPredecessorHistoryId = historyId;
+        _history.Add(history);
+    }
+
+    public void ReopenUpload(
+        Guid manifestId,
+        DateTimeOffset timestamp,
+        Guid actorId,
+        Guid correlationId,
+        Guid operationId,
+        string payloadFingerprint,
+        string reason,
+        uint expectedVersion,
+        bool replaceApprovedInput = false)
+    {
+        var action = replaceApprovedInput ? CaptureAttemptAction.ReopenApprovedUpload : CaptureAttemptAction.ReopenUpload;
+        if (CheckIdempotentReplay(operationId, payloadFingerprint, action)) return;
+
+        EnsureVersion(expectedVersion);
+        const CaptureAttemptStatus targetStatus = CaptureAttemptStatus.AwaitingUpload;
+        var canReopen = replaceApprovedInput
+            ? Status == CaptureAttemptStatus.Processing && MappingSourceAttemptId.HasValue &&
+              InputApprovalReference is not null && ProcessingJobReference is not null
+            : Status == CaptureAttemptStatus.Uploaded && CanTransition(Status, targetStatus);
+        SurveyTransitionGuard.EnsureAllowed(
+            canReopen,
+            Status,
+            targetStatus,
+            CaptureAttemptDomainErrorCodes.InvalidTransition);
+
+        if (manifestId == Guid.Empty || UploadManifestReference != manifestId.ToString("D"))
+        {
+            throw new SurveyDomainException(
+                CaptureAttemptDomainErrorCodes.EvidenceIdentityMismatch,
+                "Only the current input manifest can be reopened.");
+        }
+
+        DomainGuard.Utc(timestamp, nameof(timestamp));
+        SurveyTransitionGuard.EnsureTimestamp(timestamp, UpdatedAt);
+        var history = CaptureAttemptHistory.CreateTransition(
+            Guid.NewGuid(), Id, Version + 1, action, Status, targetStatus, actorId,
+            "V3_CAPTURE_COORDINATOR", reason, UploadManifestReference, correlationId,
+            operationId, payloadFingerprint, LastPredecessorHistoryId!.Value, timestamp);
+
+        UploadManifestReference = null;
+        UploadManifestFingerprint = null;
+        InputApprovalReference = null;
+        ProcessingJobReference = null;
+        Status = targetStatus;
+        Version++;
+        UpdatedAt = timestamp;
+        LastPredecessorHistoryId = history.Id;
         _history.Add(history);
     }
 

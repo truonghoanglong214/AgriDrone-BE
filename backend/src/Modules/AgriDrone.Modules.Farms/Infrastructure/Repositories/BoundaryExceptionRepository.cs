@@ -43,11 +43,29 @@ internal sealed class BoundaryExceptionRepository(FarmsDbContext context)
     public async Task<IReadOnlyList<BoundaryException>> ListByFarmAsync(
         Guid tenantId,
         Guid farmId,
+        Guid managerProfileId,
+        Guid? surveyOrderId,
         BoundaryExceptionState? state = null,
         CancellationToken cancellationToken = default)
     {
-        var query = context.BoundaryExceptions
-            .Where(b => b.TenantId == tenantId && b.FarmId == farmId);
+        var query = context.BoundaryExceptions.FromSqlInterpolated($"""
+            SELECT item.*, item.xmin
+            FROM farm.boundary_exceptions item
+            LEFT JOIN mission.drone_missions mission
+              ON mission.id = item.mission_id AND mission.farm_id = item.farm_id
+             AND mission.tenant_id = item.tenant_id
+            LEFT JOIN survey.survey_orders survey_order
+              ON survey_order.id = COALESCE(item.survey_order_id, mission.survey_order_id)
+             AND survey_order.farm_id = item.farm_id AND survey_order.tenant_id = item.tenant_id
+            LEFT JOIN identity.farm_manager_assignments assignment
+              ON assignment.farm_id = item.farm_id AND assignment.tenant_id = item.tenant_id
+             AND assignment.ended_at IS NULL
+            WHERE item.tenant_id = {tenantId} AND item.farm_id = {farmId}
+              AND (item.mission_id IS NULL OR mission.id IS NOT NULL)
+              AND (item.survey_order_id IS NULL OR item.mission_id IS NULL OR item.survey_order_id = mission.survey_order_id)
+              AND ({surveyOrderId}::uuid IS NULL OR survey_order.id = {surveyOrderId}::uuid)
+              AND COALESCE(survey_order.assigned_system_manager_profile_id, assignment.system_manager_profile_id) = {managerProfileId}
+            """).AsNoTracking();
 
         if (state.HasValue)
         {

@@ -1,5 +1,9 @@
+using AgriDrone.Api;
+using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.Api.Legacy;
 using AgriDrone.Api.ModelBinding;
+using AgriDrone.Api.Realtime;
+using AgriDrone.Api.Reporting;
 using AgriDrone.Api.Surveys;
 using AgriDrone.Api.Swagger;
 using AgriDrone.Database;
@@ -12,6 +16,7 @@ using AgriDrone.Modules.Farms;
 using AgriDrone.Modules.Identity;
 using AgriDrone.Modules.Missions;
 using AgriDrone.Modules.Notifications;
+using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Plants;
 using AgriDrone.Modules.Surveys;
 using AgriDrone.SharedInfrastructure.Authentication;
@@ -31,6 +36,7 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton<RevenueReportSnapshots>();
 
 builder.Services
     .AddControllers()
@@ -113,6 +119,24 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 // CORS
 builder.Services.AddCors(options =>
 {
+    var corsOrigins = builder.Configuration
+        .GetSection("Cors:AllowedOrigins")
+        .Get<string[]>()?
+        .Where(origin => !string.IsNullOrWhiteSpace(origin))
+        .Select(origin => origin.Trim().TrimEnd('/'))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray() ?? [];
+
+    var refreshAuthOrigins = builder.Configuration
+        .GetSection("RefreshSession:AllowedOrigins")
+        .Get<string[]>()?
+        .Where(origin => !string.IsNullOrWhiteSpace(origin))
+        .Select(origin => origin.Trim().TrimEnd('/'))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray() ?? [];
+
+    var effectiveAuthOrigins = refreshAuthOrigins.Length > 0 ? refreshAuthOrigins : corsOrigins;
+
     options.AddPolicy("Frontend", policy =>
     {
         if (builder.Environment.IsDevelopment())
@@ -125,17 +149,10 @@ builder.Services.AddCors(options =>
         }
         else
         {
-            var allowedOrigins = builder.Configuration
-                .GetSection("Cors:AllowedOrigins")
-                .Get<string[]>()?
-                .Where(origin => !string.IsNullOrWhiteSpace(origin))
-                .Distinct()
-                .ToArray() ?? [];
-
-            if (allowedOrigins.Length > 0)
+            if (corsOrigins.Length > 0)
             {
                 policy
-                    .WithOrigins(allowedOrigins)
+                    .WithOrigins(corsOrigins)
                     .AllowCredentials()
                     .AllowAnyHeader()
                     .AllowAnyMethod();
@@ -145,6 +162,23 @@ builder.Services.AddCors(options =>
                 // Fail-closed: No origins permitted when not configured
                 policy.WithOrigins();
             }
+        }
+    });
+
+    options.AddPolicy("Auth", policy =>
+    {
+        if (effectiveAuthOrigins.Length > 0)
+        {
+            policy
+                .WithOrigins(effectiveAuthOrigins)
+                .AllowCredentials()
+                .WithHeaders("Content-Type", "Authorization", "X-AgriDrone-Session")
+                .WithMethods("POST", "OPTIONS");
+        }
+        else
+        {
+            // Fail-closed: Auth cookie routes never use wildcard origins
+            policy.WithOrigins();
         }
     });
 });
@@ -181,12 +215,19 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ISystemManagerOrderScope, HttpSystemManagerOrderScope>();
+builder.Services.AddSingleton<SseConnectionRegistry>();
+builder.Services.AddSingleton<IRealtimeSignalSink>(provider => provider.GetRequiredService<SseConnectionRegistry>());
+builder.Services.AddSingleton<IWebNotificationStream, SseStreamWriter>();
+
 // Modules
 builder.Services
     .AddEmailIntegration(builder.Configuration)
     .AddMediaIntegration(builder.Configuration)
     .AddTelemetryNormalization(builder.Configuration)
     .AddAgriDroneDatabase(builder.Configuration)
+    .AddWebNotificationRealtime()
     .AddFarmsModule(builder.Configuration)
     .AddIdentityModule(builder.Configuration)
     .AddMissionsModule(builder.Configuration)

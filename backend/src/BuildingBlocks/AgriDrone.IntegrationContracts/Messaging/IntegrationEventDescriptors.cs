@@ -135,6 +135,13 @@ public static class IntegrationEventDescriptors
             IntegrationSchemaVersions.V4,
             RequiresActorId: false);
 
+    public static IntegrationEventDescriptor<ComboAnalysisReadyV1>
+        ComboAnalysisReadyV1 { get; } =
+        new(
+            IntegrationEventTypes.ComboAnalysisReadyV1,
+            IntegrationSchemaVersions.V1,
+            RequiresActorId: true);
+
     public static IntegrationEventDescriptor<SurveyRequestApprovedV1>
         SurveyRequestApprovedV1 { get; } =
         new(
@@ -170,6 +177,13 @@ public static class IntegrationEventDescriptors
         SurveyPaymentChangedV1 { get; } =
         new(
             IntegrationEventTypes.SurveyPaymentChangedV1,
+            IntegrationSchemaVersions.V1,
+            RequiresActorId: false);
+
+    public static IntegrationEventDescriptor<SurveyReleaseEvaluationRequestedV1>
+        SurveyReleaseEvaluationRequestedV1 { get; } =
+        new(
+            IntegrationEventTypes.SurveyReleaseEvaluationRequestedV1,
             IntegrationSchemaVersions.V1,
             RequiresActorId: false);
 

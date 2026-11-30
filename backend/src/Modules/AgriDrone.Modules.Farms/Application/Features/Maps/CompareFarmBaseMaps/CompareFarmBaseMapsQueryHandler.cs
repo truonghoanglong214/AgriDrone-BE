@@ -1,3 +1,5 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
+using AgriDrone.Modules.Farms.Application.Services;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
@@ -7,18 +9,28 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.CompareFarmBaseMaps;
 
 internal sealed class CompareFarmBaseMapsQueryHandler(
-    FarmsDbContext dbContext)
+    FarmsDbContext dbContext,
+    FarmBaseMapReadAccess readAccess,
+    IFarmBaseMapPreviewReader previewReader)
     : IRequestHandler<CompareFarmBaseMapsQuery, Result<CompareFarmBaseMapsResponse>>
 {
-    private sealed record CandidateRow(
+    private sealed record PoleRow(
         Guid CandidateId,
         Guid? TargetPlantId,
+        Guid? PlantProfileId,
+        Guid? TargetPlantProfileId,
+        string? PlantCode,
         int? RowIndex,
         int? ColumnIndex,
         double Lat,
         double Lon,
-        string ReviewDecision,
-        string? TreeId);
+        double? PrevLat,
+        double? PrevLon,
+        string ReviewDecision);
+
+    private sealed record ReplaceLinkRow(
+        Guid OldProfileId,
+        Guid NewProfileId);
 
     private sealed record ChangeEventRow(
         Guid Id,
@@ -39,10 +51,43 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
         CompareFarmBaseMapsQuery request,
         CancellationToken cancellationToken)
     {
-        var allVersions = await dbContext.FarmBaseMapVersions.AsNoTracking()
-            .Where(v => v.FarmId == request.FarmId && v.Status != FarmBaseMapStatus.Draft)
+        var farm = await dbContext.Farms.AsNoTracking()
+            .SingleOrDefaultAsync(f => f.Id == request.FarmId, cancellationToken);
+        if (farm is null)
+        {
+            return Result.Failure<CompareFarmBaseMapsResponse>(
+                AppError.NotFound("Farm.NotFound", $"Farm with ID {request.FarmId} was not found."));
+        }
+
+        var access = await readAccess.CheckAsync(farm.TenantId, farm.Id, cancellationToken);
+        if (!access.IsAllowed)
+        {
+            return Result.Failure<CompareFarmBaseMapsResponse>(
+                AppError.NotFound("Farm.NotFound", "Farm was not found."));
+        }
+
+        var visibleVersions = FarmBaseMapReadAccess.FilterUnpublishedMaps(
+            dbContext.FarmBaseMapVersions.AsNoTracking().Where(v => v.FarmId == request.FarmId),
+            access.OtherManagerOrderIds);
+        var allVersions = await visibleVersions
+            .Where(v => v.Status != FarmBaseMapStatus.Draft)
             .OrderBy(v => v.VersionNumber)
             .ToListAsync(cancellationToken);
+
+        if (!access.CanReadDraft)
+        {
+            var readable = new List<FarmBaseMapVersion>(allVersions.Count);
+            foreach (var version in allVersions)
+            {
+                if (await previewReader.CanOwnerReadAsync(
+                        version.TenantId, version.FarmId, version.SourceSurveyOrderId, version.Id, cancellationToken))
+                {
+                    readable.Add(version);
+                }
+            }
+
+            allVersions = readable;
+        }
 
         if (allVersions.Count < 2 && (request.FromVersionId == null || request.ToVersionId == null))
         {
@@ -55,15 +100,49 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
 
         if (request.FromVersionId.HasValue && request.ToVersionId.HasValue)
         {
-            fromVersion = allVersions.FirstOrDefault(v => v.Id == request.FromVersionId.Value)
-                ?? await dbContext.FarmBaseMapVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == request.FromVersionId.Value && v.FarmId == request.FarmId, cancellationToken);
-            toVersion = allVersions.FirstOrDefault(v => v.Id == request.ToVersionId.Value)
-                ?? await dbContext.FarmBaseMapVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == request.ToVersionId.Value && v.FarmId == request.FarmId, cancellationToken);
+            fromVersion = allVersions.FirstOrDefault(v => v.Id == request.FromVersionId.Value);
+            toVersion = allVersions.FirstOrDefault(v => v.Id == request.ToVersionId.Value);
+            if (access.CanReadDraft)
+            {
+                fromVersion ??= await visibleVersions
+                    .FirstOrDefaultAsync(v => v.Id == request.FromVersionId.Value, cancellationToken);
+                toVersion ??= await visibleVersions
+                    .FirstOrDefaultAsync(v => v.Id == request.ToVersionId.Value, cancellationToken);
+            }
+            else if (fromVersion is null || toVersion is null)
+            {
+                var requestedExist = await dbContext.FarmBaseMapVersions.AsNoTracking()
+                    .AnyAsync(v => v.FarmId == request.FarmId &&
+                                   v.Status != FarmBaseMapStatus.Draft &&
+                                   (v.Id == request.FromVersionId.Value || v.Id == request.ToVersionId.Value),
+                        cancellationToken);
+                if (requestedExist)
+                {
+                    return Result.Failure<CompareFarmBaseMapsResponse>(AppError.Conflict(
+                        "FarmBaseMapVersion.PaymentRequired",
+                        "Reviewed survey results remain locked until final settlement."));
+                }
+            }
         }
         else if (request.FromVersionNumber.HasValue && request.ToVersionNumber.HasValue)
         {
             fromVersion = allVersions.FirstOrDefault(v => v.VersionNumber == request.FromVersionNumber.Value);
             toVersion = allVersions.FirstOrDefault(v => v.VersionNumber == request.ToVersionNumber.Value);
+            if (!access.CanReadDraft && (fromVersion is null || toVersion is null))
+            {
+                var requestedExist = await dbContext.FarmBaseMapVersions.AsNoTracking()
+                    .AnyAsync(v => v.FarmId == request.FarmId &&
+                                   v.Status != FarmBaseMapStatus.Draft &&
+                                   (v.VersionNumber == request.FromVersionNumber.Value ||
+                                    v.VersionNumber == request.ToVersionNumber.Value),
+                        cancellationToken);
+                if (requestedExist)
+                {
+                    return Result.Failure<CompareFarmBaseMapsResponse>(AppError.Conflict(
+                        "FarmBaseMapVersion.PaymentRequired",
+                        "Reviewed survey results remain locked until final settlement."));
+                }
+            }
         }
         else
         {
@@ -90,61 +169,26 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             (fromVersion, toVersion) = (toVersion, fromVersion);
         }
 
-        // 1. Lấy danh sách candidate của toVersion
-        var toCandidates = await dbContext.Database.SqlQueryRaw<CandidateRow>(
-            @"SELECT c.candidate_id AS ""CandidateId"",
-                     COALESCE(c.corrected_matched_plant_id, c.proposed_matched_plant_id) AS ""TargetPlantId"",
-                     COALESCE(c.corrected_row_index, c.proposed_row_index) AS ""RowIndex"",
-                     COALESCE(c.corrected_column_index, c.proposed_column_index) AS ""ColumnIndex"",
-                     ST_Y(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lat"",
-                     ST_X(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lon"",
-                     c.review_decision::text AS ""ReviewDecision"",
-                     c.tree_id AS ""TreeId""
-              FROM farm.mapping_candidates c
-              JOIN farm.mapping_candidate_batches b ON b.id = c.batch_id
-              WHERE b.farm_base_map_version_id = {0}
-                AND c.review_decision IN ('CreateNew', 'MatchExisting', 'Relocate', 'Replace')",
-            toVersion.Id)
-            .ToListAsync(cancellationToken);
+        var (fromIsV3, fromPoles) = await LoadVersionPolesAsync(request.FarmId, fromVersion, cancellationToken);
+        var (toIsV3, toPoles) = await LoadVersionPolesAsync(request.FarmId, toVersion, cancellationToken);
 
-        // 2. Lấy danh sách candidate của fromVersion
-        var fromCandidates = await dbContext.Database.SqlQueryRaw<CandidateRow>(
-            @"SELECT c.candidate_id AS ""CandidateId"",
-                     COALESCE(c.corrected_matched_plant_id, c.proposed_matched_plant_id) AS ""TargetPlantId"",
-                     COALESCE(c.corrected_row_index, c.proposed_row_index) AS ""RowIndex"",
-                     COALESCE(c.corrected_column_index, c.proposed_column_index) AS ""ColumnIndex"",
-                     ST_Y(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lat"",
-                     ST_X(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lon"",
-                     c.review_decision::text AS ""ReviewDecision"",
-                     c.tree_id AS ""TreeId""
-              FROM farm.mapping_candidates c
-              JOIN farm.mapping_candidate_batches b ON b.id = c.batch_id
-              WHERE b.farm_base_map_version_id = {0}
-                AND c.review_decision IN ('CreateNew', 'MatchExisting', 'Relocate', 'Replace')",
-            fromVersion.Id)
-            .ToListAsync(cancellationToken);
+        var activePolesByVersion = await FarmBaseMapPlantQueries.GetActivePoleCountsByVersionAsync(
+            dbContext, request.FarmId, cancellationToken);
 
-        // Đếm số lượng trụ thực tế đang hoạt động (đã trừ cây bị xóa)
-        var fromActivePoles = await dbContext.Database.SqlQueryRaw<int>(
-            @"SELECT COUNT(*)::int AS ""Value""
-              FROM plant.plants
-              WHERE farm_id = {0} AND farm_base_map_version_id = {1} AND lifecycle_status != 'REMOVED'",
-            request.FarmId, fromVersion.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+        var polesBefore = fromIsV3 ? fromPoles.Count : (activePolesByVersion.GetValueOrDefault(fromVersion.Id, 0) is > 0 and var fc ? fc : fromPoles.Count);
+        var polesAfter = toIsV3 ? toPoles.Count : (activePolesByVersion.GetValueOrDefault(toVersion.Id, 0) is > 0 and var tc ? tc : toPoles.Count);
 
-        var toActivePoles = await dbContext.Database.SqlQueryRaw<int>(
-            @"SELECT COUNT(*)::int AS ""Value""
-              FROM plant.plants
-              WHERE farm_id = {0} AND farm_base_map_version_id = {1} AND lifecycle_status != 'REMOVED'",
-            request.FarmId, toVersion.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var polesBefore = fromActivePoles > 0 ? fromActivePoles : fromCandidates.Count;
-        var polesAfter = toActivePoles > 0 ? toActivePoles : toCandidates.Count;
-
-        // 3. Truy vấn các sự kiện biến động cây đã ghi lại giữa 2 đợt hoặc gắn trực tiếp với 2 phiên bản
         var fromDate = fromVersion.PublishedAt ?? fromVersion.CreatedAt;
         var toDate = (toVersion.PublishedAt ?? toVersion.CreatedAt).AddSeconds(5);
+
+        // Chỉ lấy change events phát sinh sau fromVersion đến hết toVersion (không kéo biến động của chính fromVersion).
+        var intermediateVersionIds = await dbContext.FarmBaseMapVersions.AsNoTracking()
+            .Where(v => v.FarmId == request.FarmId &&
+                        v.Status != FarmBaseMapStatus.Draft &&
+                        v.VersionNumber > fromVersion.VersionNumber &&
+                        v.VersionNumber <= toVersion.VersionNumber)
+            .Select(v => v.Id)
+            .ToArrayAsync(cancellationToken);
 
         var changeEvents = await dbContext.Database.SqlQueryRaw<ChangeEventRow>(
             @"SELECT id AS ""Id"", plant_id AS ""PlantId"", change_type::text AS ""ChangeType"",
@@ -155,9 +199,11 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
                      notes AS ""Notes"", created_at AS ""CreatedAt""
               FROM plant.plant_change_events
               WHERE farm_id = {0}
-                AND (farm_base_map_version_id IN ({1}, {2}) OR (created_at >= {3} AND created_at <= {4}))
+                AND ((farm_base_map_version_id IS NOT NULL AND farm_base_map_version_id = ANY({1}))
+                     OR (farm_base_map_version_id IS NULL AND created_at > {2} AND created_at <= {3}))
+                AND ({4} = false OR source::text = 'MANUAL')
               ORDER BY created_at ASC",
-            request.FarmId, fromVersion.Id, toVersion.Id, fromDate, toDate)
+            request.FarmId, intermediateVersionIds, fromDate, toDate, fromIsV3 && toIsV3)
             .ToListAsync(cancellationToken);
 
         var changes = new List<ComparePoleChangeItemDto>();
@@ -166,71 +212,339 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
         var replacedCount = 0;
         var unchangedCount = 0;
 
-        foreach (var c in toCandidates)
+        if (fromIsV3 && toIsV3)
         {
-            var row = c.RowIndex ?? 0;
-            var col = c.ColumnIndex ?? 0;
-            var newPos = new GeoCoordinateDto(c.Lat, c.Lon);
+            var fromByProfile = fromPoles
+                .Where(p => p.PlantProfileId.HasValue)
+                .GroupBy(p => p.PlantProfileId!.Value)
+                .ToDictionary(g => g.Key, g => g.First());
 
-            switch (c.ReviewDecision)
+            if (toVersion.PredecessorVersionId == fromVersion.Id)
             {
-                case "CreateNew":
-                    createdCount++;
+                var retainedOrReplacedFromProfiles = new HashSet<Guid>();
+
+                foreach (var c in toPoles)
+                {
+                    var row = c.RowIndex ?? 0;
+                    var col = c.ColumnIndex ?? 0;
+                    var newPos = new GeoCoordinateDto(c.Lat, c.Lon);
+                    var code = FormatPlantCode(request.FarmId, c.PlantCode, row, col);
+                    var plantId = c.TargetPlantId ?? c.PlantProfileId ?? c.CandidateId;
+
+                    switch (c.ReviewDecision)
+                    {
+                        case "CreateNew":
+                            createdCount++;
+                            changes.Add(new ComparePoleChangeItemDto(
+                                PlantId: plantId,
+                                PlantCode: code,
+                                ChangeType: "CREATED",
+                                Row: row,
+                                Col: col,
+                                NewPosition: newPos,
+                                OldPosition: null,
+                                DistanceMovedM: null,
+                                Notes: "Trụ cây mới được trồng thêm trong đợt bay này"));
+                            break;
+
+                        case "Relocate":
+                            relocatedCount++;
+                            if (c.PlantProfileId.HasValue)
+                                retainedOrReplacedFromProfiles.Add(c.PlantProfileId.Value);
+                            if (c.TargetPlantProfileId.HasValue)
+                                retainedOrReplacedFromProfiles.Add(c.TargetPlantProfileId.Value);
+
+                            var oldRelocatePole = (c.TargetPlantProfileId ?? c.PlantProfileId) is Guid rProf &&
+                                fromByProfile.TryGetValue(rProf, out var rMatch) ? rMatch : null;
+                            var oldRelocatePos = ResolveOldPosition(c, oldRelocatePole);
+                            var distMoved = oldRelocatePos is null
+                                ? (double?)null
+                                : Math.Round(CalculateDistanceM(oldRelocatePos.Lat, oldRelocatePos.Lon, c.Lat, c.Lon), 2);
+
+                            changes.Add(new ComparePoleChangeItemDto(
+                                PlantId: plantId,
+                                PlantCode: code,
+                                ChangeType: "RELOCATED",
+                                Row: row,
+                                Col: col,
+                                NewPosition: newPos,
+                                OldPosition: oldRelocatePos,
+                                DistanceMovedM: distMoved,
+                                Notes: distMoved.HasValue ? $"Nắn chỉnh vị trí dịch chuyển {distMoved.Value}m" : "Nắn chỉnh vị trí trụ"));
+                            break;
+
+                        case "Replace":
+                            replacedCount++;
+                            if (c.TargetPlantProfileId.HasValue)
+                                retainedOrReplacedFromProfiles.Add(c.TargetPlantProfileId.Value);
+
+                            var oldReplacePole = c.TargetPlantProfileId is Guid repProf &&
+                                fromByProfile.TryGetValue(repProf, out var repMatch) ? repMatch : null;
+                            var oldReplacePos = ResolveOldPosition(c, oldReplacePole);
+                            var repDist = oldReplacePos is null
+                                ? (double?)null
+                                : Math.Round(CalculateDistanceM(oldReplacePos.Lat, oldReplacePos.Lon, c.Lat, c.Lon), 2);
+
+                            changes.Add(new ComparePoleChangeItemDto(
+                                PlantId: plantId,
+                                PlantCode: code,
+                                ChangeType: "REPLACED",
+                                Row: row,
+                                Col: col,
+                                NewPosition: newPos,
+                                OldPosition: oldReplacePos,
+                                DistanceMovedM: repDist,
+                                Notes: "Trụ cũ bị hư hỏng/chết được thay thế bằng trụ mới"));
+                            break;
+
+                        default:
+                            unchangedCount++;
+                            if (c.PlantProfileId.HasValue)
+                                retainedOrReplacedFromProfiles.Add(c.PlantProfileId.Value);
+                            if (c.TargetPlantProfileId.HasValue)
+                                retainedOrReplacedFromProfiles.Add(c.TargetPlantProfileId.Value);
+                            break;
+                    }
+                }
+
+                foreach (var oldPole in fromPoles)
+                {
+                    if (oldPole.PlantProfileId is Guid oldProf && retainedOrReplacedFromProfiles.Contains(oldProf))
+                        continue;
+
+                    var row = oldPole.RowIndex ?? 0;
+                    var col = oldPole.ColumnIndex ?? 0;
                     changes.Add(new ComparePoleChangeItemDto(
-                        PlantId: c.CandidateId,
-                        PlantCode: $"P-{request.FarmId.ToString()[..4]}-{row:D3}-{col:D3}",
-                        ChangeType: "CREATED",
+                        PlantId: oldPole.TargetPlantId ?? oldPole.PlantProfileId ?? oldPole.CandidateId,
+                        PlantCode: FormatPlantCode(request.FarmId, oldPole.PlantCode, row, col),
+                        ChangeType: "REMOVED",
                         Row: row,
                         Col: col,
-                        NewPosition: newPos,
-                        OldPosition: null,
+                        NewPosition: null,
+                        OldPosition: new GeoCoordinateDto(oldPole.Lat, oldPole.Lon),
                         DistanceMovedM: null,
-                        Notes: "Trụ cây mới được trồng thêm trong đợt bay này"));
-                    break;
+                        Notes: "Trụ cây không còn tồn tại ở đợt bay sau"));
+                }
+            }
+            else
+            {
+                var replaceLinks = await dbContext.Database.SqlQueryRaw<ReplaceLinkRow>(
+                    @"SELECT i.target_plant_profile_id AS ""OldProfileId"",
+                             i.plant_profile_id AS ""NewProfileId""
+                      FROM survey.survey_order_pole_count_snapshots s
+                      JOIN farm.farm_base_map_versions m
+                        ON m.id = s.farm_base_map_version_id
+                       AND m.source_survey_order_id = s.survey_order_id
+                      JOIN survey.survey_order_pole_count_snapshot_items i ON i.snapshot_id = s.id
+                      WHERE s.farm_id = {0}
+                        AND m.version_number > {1}
+                        AND m.version_number <= {2}
+                        AND i.is_accepted
+                        AND i.is_strictly_in_boundary
+                        AND i.review_decision = 'Replace'
+                        AND i.target_plant_profile_id IS NOT NULL
+                        AND i.plant_profile_id IS NOT NULL
+                      ORDER BY m.version_number ASC, i.id ASC",
+                    request.FarmId, fromVersion.VersionNumber, toVersion.VersionNumber)
+                    .ToListAsync(cancellationToken);
 
-                case "Relocate":
-                    relocatedCount++;
-                    // Tìm tọa độ cũ từ change event hoặc fromCandidates
-                    var evt = changeEvents.FirstOrDefault(e =>
-                        (e.PlantId == c.TargetPlantId || (e.NewRow == row && e.NewCol == col)) && e.OldLat.HasValue);
-                    GeoCoordinateDto? oldPos = null;
-                    double? distM = null;
+                var nextByOld = replaceLinks
+                    .GroupBy(l => l.OldProfileId)
+                    .ToDictionary(g => g.Key, g => g.First().NewProfileId);
 
-                    if (evt?.OldLat != null && evt?.OldLon != null)
+                var originByFinalProfile = new Dictionary<Guid, PoleRow>();
+                var accountReplacedOrigins = new HashSet<Guid>();
+                foreach (var oldPole in fromPoles)
+                {
+                    if (oldPole.PlantProfileId is not Guid startProfile)
+                        continue;
+
+                    var cursor = startProfile;
+                    var visited = new HashSet<Guid> { cursor };
+                    while (nextByOld.TryGetValue(cursor, out var nextProfile) && visited.Add(nextProfile))
                     {
-                        oldPos = new GeoCoordinateDto(evt.OldLat.Value, evt.OldLon.Value);
-                        distM = Math.Round(CalculateDistanceM(evt.OldLat.Value, evt.OldLon.Value, c.Lat, c.Lon), 2);
+                        cursor = nextProfile;
                     }
 
-                    changes.Add(new ComparePoleChangeItemDto(
-                        PlantId: c.TargetPlantId ?? c.CandidateId,
-                        PlantCode: $"P-{request.FarmId.ToString()[..4]}-{row:D3}-{col:D3}",
-                        ChangeType: "RELOCATED",
-                        Row: row,
-                        Col: col,
-                        NewPosition: newPos,
-                        OldPosition: oldPos,
-                        DistanceMovedM: distM,
-                        Notes: distM.HasValue ? $"Nắn chỉnh vị trí dịch chuyển {distM.Value}m" : "Nắn chỉnh vị trí trụ"));
-                    break;
+                    if (cursor != startProfile)
+                    {
+                        originByFinalProfile.TryAdd(cursor, oldPole);
+                    }
+                }
 
-                case "Replace":
-                    replacedCount++;
+                var toProfileSet = toPoles
+                    .Where(p => p.PlantProfileId.HasValue)
+                    .Select(p => p.PlantProfileId!.Value)
+                    .ToHashSet();
+
+                foreach (var c in toPoles)
+                {
+                    var row = c.RowIndex ?? 0;
+                    var col = c.ColumnIndex ?? 0;
+                    var newPos = new GeoCoordinateDto(c.Lat, c.Lon);
+                    var code = FormatPlantCode(request.FarmId, c.PlantCode, row, col);
+                    var plantId = c.TargetPlantId ?? c.PlantProfileId ?? c.CandidateId;
+
+                    if (c.PlantProfileId is Guid profId && fromByProfile.TryGetValue(profId, out var oldPole))
+                    {
+                        var distMoved = Math.Round(CalculateDistanceM(oldPole.Lat, oldPole.Lon, c.Lat, c.Lon), 2);
+                        if (distMoved >= 0.05 || oldPole.RowIndex != c.RowIndex || oldPole.ColumnIndex != c.ColumnIndex)
+                        {
+                            relocatedCount++;
+                            changes.Add(new ComparePoleChangeItemDto(
+                                PlantId: plantId,
+                                PlantCode: code,
+                                ChangeType: "RELOCATED",
+                                Row: row,
+                                Col: col,
+                                NewPosition: newPos,
+                                OldPosition: new GeoCoordinateDto(oldPole.Lat, oldPole.Lon),
+                                DistanceMovedM: distMoved,
+                                Notes: $"Nắn chỉnh vị trí dịch chuyển {distMoved}m"));
+                        }
+                        else
+                        {
+                            unchangedCount++;
+                        }
+                    }
+                    else if (c.PlantProfileId is Guid repFinalId && originByFinalProfile.TryGetValue(repFinalId, out var repOrigin))
+                    {
+                        replacedCount++;
+                        if (repOrigin.PlantProfileId.HasValue)
+                            accountReplacedOrigins.Add(repOrigin.PlantProfileId.Value);
+
+                        var distMoved = Math.Round(CalculateDistanceM(repOrigin.Lat, repOrigin.Lon, c.Lat, c.Lon), 2);
+                        changes.Add(new ComparePoleChangeItemDto(
+                            PlantId: plantId,
+                            PlantCode: code,
+                            ChangeType: "REPLACED",
+                            Row: row,
+                            Col: col,
+                            NewPosition: newPos,
+                            OldPosition: new GeoCoordinateDto(repOrigin.Lat, repOrigin.Lon),
+                            DistanceMovedM: distMoved,
+                            Notes: "Trụ cũ bị hư hỏng/chết được thay thế bằng trụ mới"));
+                    }
+                    else
+                    {
+                        createdCount++;
+                        changes.Add(new ComparePoleChangeItemDto(
+                            PlantId: plantId,
+                            PlantCode: code,
+                            ChangeType: "CREATED",
+                            Row: row,
+                            Col: col,
+                            NewPosition: newPos,
+                            OldPosition: null,
+                            DistanceMovedM: null,
+                            Notes: "Trụ cây mới được trồng thêm trong đợt bay này"));
+                    }
+                }
+
+                foreach (var oldPole in fromPoles)
+                {
+                    if (oldPole.PlantProfileId is Guid oldProf &&
+                        (toProfileSet.Contains(oldProf) || accountReplacedOrigins.Contains(oldProf)))
+                    {
+                        continue;
+                    }
+
+                    var row = oldPole.RowIndex ?? 0;
+                    var col = oldPole.ColumnIndex ?? 0;
                     changes.Add(new ComparePoleChangeItemDto(
-                        PlantId: c.CandidateId,
-                        PlantCode: $"P-{request.FarmId.ToString()[..4]}-{row:D3}-{col:D3}",
-                        ChangeType: "REPLACED",
+                        PlantId: oldPole.TargetPlantId ?? oldPole.PlantProfileId ?? oldPole.CandidateId,
+                        PlantCode: FormatPlantCode(request.FarmId, oldPole.PlantCode, row, col),
+                        ChangeType: "REMOVED",
                         Row: row,
                         Col: col,
-                        NewPosition: newPos,
-                        OldPosition: null,
+                        NewPosition: null,
+                        OldPosition: new GeoCoordinateDto(oldPole.Lat, oldPole.Lon),
                         DistanceMovedM: null,
-                        Notes: "Trụ cũ bị hư hỏng/chết được thay thế bằng trụ mới"));
-                    break;
+                        Notes: "Trụ cây không còn tồn tại ở đợt bay sau"));
+                }
+            }
+        }
+        else
+        {
+            var fromByTargetPlant = fromPoles
+                .Where(p => p.TargetPlantId.HasValue)
+                .GroupBy(p => p.TargetPlantId!.Value)
+                .ToDictionary(g => g.Key, g => g.First());
 
-                default: // MatchExisting
-                    unchangedCount++;
-                    break;
+            foreach (var c in toPoles)
+            {
+                var row = c.RowIndex ?? 0;
+                var col = c.ColumnIndex ?? 0;
+                var newPos = new GeoCoordinateDto(c.Lat, c.Lon);
+                var code = FormatPlantCode(request.FarmId, c.PlantCode, row, col);
+
+                switch (c.ReviewDecision)
+                {
+                    case "CreateNew":
+                        createdCount++;
+                        changes.Add(new ComparePoleChangeItemDto(
+                            PlantId: c.TargetPlantId ?? c.CandidateId,
+                            PlantCode: code,
+                            ChangeType: "CREATED",
+                            Row: row,
+                            Col: col,
+                            NewPosition: newPos,
+                            OldPosition: null,
+                            DistanceMovedM: null,
+                            Notes: "Trụ cây mới được trồng thêm trong đợt bay này"));
+                        break;
+
+                    case "Relocate":
+                        relocatedCount++;
+                        var evt = changeEvents.FirstOrDefault(e =>
+                            (e.PlantId == c.TargetPlantId || (e.NewRow == row && e.NewCol == col)) && e.OldLat.HasValue);
+                        GeoCoordinateDto? oldPos = null;
+                        double? distM = null;
+
+                        if (evt?.OldLat != null && evt?.OldLon != null)
+                        {
+                            oldPos = new GeoCoordinateDto(evt.OldLat.Value, evt.OldLon.Value);
+                        }
+                        else if (c.TargetPlantId is Guid tpId && fromByTargetPlant.TryGetValue(tpId, out var fromLegacy))
+                        {
+                            oldPos = new GeoCoordinateDto(fromLegacy.Lat, fromLegacy.Lon);
+                        }
+
+                        if (oldPos is not null)
+                        {
+                            distM = Math.Round(CalculateDistanceM(oldPos.Lat, oldPos.Lon, c.Lat, c.Lon), 2);
+                        }
+
+                        changes.Add(new ComparePoleChangeItemDto(
+                            PlantId: c.TargetPlantId ?? c.CandidateId,
+                            PlantCode: code,
+                            ChangeType: "RELOCATED",
+                            Row: row,
+                            Col: col,
+                            NewPosition: newPos,
+                            OldPosition: oldPos,
+                            DistanceMovedM: distM,
+                            Notes: distM.HasValue ? $"Nắn chỉnh vị trí dịch chuyển {distM.Value}m" : "Nắn chỉnh vị trí trụ"));
+                        break;
+
+                    case "Replace":
+                        replacedCount++;
+                        changes.Add(new ComparePoleChangeItemDto(
+                            PlantId: c.TargetPlantId ?? c.CandidateId,
+                            PlantCode: code,
+                            ChangeType: "REPLACED",
+                            Row: row,
+                            Col: col,
+                            NewPosition: newPos,
+                            OldPosition: null,
+                            DistanceMovedM: null,
+                            Notes: "Trụ cũ bị hư hỏng/chết được thay thế bằng trụ mới"));
+                        break;
+
+                    default: // MatchExisting
+                        unchangedCount++;
+                        break;
+                }
             }
         }
 
@@ -322,6 +636,13 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             ReplacedCount: replacedCount,
             UnchangedCount: unchangedCount);
 
+        var fromBaseline = fromVersion.BaselineMapVersionId ?? fromVersion.Id;
+        var toBaseline = toVersion.BaselineMapVersionId ?? toVersion.Id;
+        var isCompatible = fromBaseline == toBaseline;
+        var compatibilityReason = isCompatible
+            ? "COMPATIBLE"
+            : "BASELINE_MISMATCH: The compared base map versions belong to different baseline genealogies.";
+
         var response = new CompareFarmBaseMapsResponse(
             FarmId: request.FarmId,
             FromVersionNumber: fromVersion.VersionNumber,
@@ -331,9 +652,103 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             ToVersionId: toVersion.Id,
             ToVersionDate: toVersion.PublishedAt ?? toVersion.CreatedAt,
             Summary: summary,
-            Changes: changes);
+            Changes: changes,
+            IsCompatible: isCompatible,
+            CompatibilityReason: compatibilityReason);
 
         return Result.Success(response);
+    }
+
+    private async Task<(bool IsV3Snapshot, List<PoleRow> Poles)> LoadVersionPolesAsync(
+        Guid farmId,
+        FarmBaseMapVersion version,
+        CancellationToken cancellationToken)
+    {
+        var snapshotRows = await dbContext.Database.SqlQueryRaw<PoleRow>(
+            @"SELECT mc.candidate_id AS ""CandidateId"",
+                     COALESCE(p.id, i.target_plant_id) AS ""TargetPlantId"",
+                     i.plant_profile_id AS ""PlantProfileId"",
+                     i.target_plant_profile_id AS ""TargetPlantProfileId"",
+                     COALESCE(p.plant_code, mc.tree_id) AS ""PlantCode"",
+                     i.effective_row_index AS ""RowIndex"",
+                     i.effective_column_index AS ""ColumnIndex"",
+                     ST_Y(i.effective_position::geometry) AS ""Lat"",
+                     ST_X(i.effective_position::geometry) AS ""Lon"",
+                     ST_Y(i.previous_position::geometry) AS ""PrevLat"",
+                     ST_X(i.previous_position::geometry) AS ""PrevLon"",
+                     i.review_decision AS ""ReviewDecision""
+              FROM survey.survey_order_pole_count_snapshots s
+              JOIN survey.survey_order_pole_count_snapshot_items i ON i.snapshot_id = s.id
+              LEFT JOIN farm.mapping_candidates mc ON mc.id = i.mapping_candidate_id
+              LEFT JOIN plant.plants p ON p.farm_id = i.farm_id AND p.plant_profile_id = i.plant_profile_id
+              WHERE s.farm_id = {0}
+                AND s.farm_base_map_version_id = {1}
+                AND s.survey_order_id = {2}
+                AND i.is_accepted
+                AND i.is_strictly_in_boundary
+              ORDER BY i.effective_row_index, i.effective_column_index, i.id",
+            farmId, version.Id, version.SourceSurveyOrderId)
+            .ToListAsync(cancellationToken);
+
+        if (snapshotRows.Count > 0)
+        {
+            return (true, snapshotRows);
+        }
+
+        var hasV3Snapshot = await dbContext.Database.SqlQueryRaw<bool>(
+            @"SELECT EXISTS (
+                  SELECT 1
+                  FROM survey.survey_order_pole_count_snapshots s
+                  WHERE s.farm_id = {0}
+                    AND s.farm_base_map_version_id = {1}
+                    AND s.survey_order_id = {2}
+              ) AS ""Value""",
+            farmId, version.Id, version.SourceSurveyOrderId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (hasV3Snapshot)
+        {
+            return (true, snapshotRows);
+        }
+
+        var candidateRows = await dbContext.Database.SqlQueryRaw<PoleRow>(
+            @"SELECT c.candidate_id AS ""CandidateId"",
+                     COALESCE(c.corrected_matched_plant_id, c.proposed_matched_plant_id) AS ""TargetPlantId"",
+                     NULL::uuid AS ""PlantProfileId"",
+                     NULL::uuid AS ""TargetPlantProfileId"",
+                     c.tree_id AS ""PlantCode"",
+                     COALESCE(c.corrected_row_index, c.proposed_row_index) AS ""RowIndex"",
+                     COALESCE(c.corrected_column_index, c.proposed_column_index) AS ""ColumnIndex"",
+                     ST_Y(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lat"",
+                     ST_X(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lon"",
+                     NULL::double precision AS ""PrevLat"",
+                     NULL::double precision AS ""PrevLon"",
+                     c.review_decision::text AS ""ReviewDecision""
+              FROM farm.mapping_candidates c
+              JOIN farm.mapping_candidate_batches b ON b.id = c.batch_id
+              WHERE b.farm_base_map_version_id = {0}
+                AND c.review_decision IN ('CreateNew', 'MatchExisting', 'Relocate', 'Replace')",
+            version.Id)
+            .ToListAsync(cancellationToken);
+
+        return (false, candidateRows);
+    }
+
+    private static string FormatPlantCode(Guid farmId, string? plantCode, int row, int col) =>
+        !string.IsNullOrWhiteSpace(plantCode)
+            ? plantCode
+            : $"P-{farmId.ToString()[..4]}-{row:D3}-{col:D3}";
+
+    private static GeoCoordinateDto? ResolveOldPosition(PoleRow current, PoleRow? previous)
+    {
+        if (current.PrevLat.HasValue && current.PrevLon.HasValue)
+        {
+            return new GeoCoordinateDto(current.PrevLat.Value, current.PrevLon.Value);
+        }
+
+        return previous is null
+            ? null
+            : new GeoCoordinateDto(previous.Lat, previous.Lon);
     }
 
     private static double CalculateDistanceM(double lat1, double lon1, double lat2, double lon2)

@@ -119,6 +119,16 @@ internal sealed class ProposeSurveyAppointmentCommandHandler(
                     "A capture appointment can only be proposed while the V3 Order awaits an appointment."));
         }
 
+        if (command.Purpose == SurveyAppointmentPurpose.Capture &&
+            state.LatestPreflightPostponedStartAt is { } postponedStartAt &&
+            TimeZoneInfo.ConvertTime(command.ProposedStartAt, SurveyAppointmentWindow.OperationsTimeZone).Date <=
+                TimeZoneInfo.ConvertTime(postponedStartAt, SurveyAppointmentWindow.OperationsTimeZone).Date)
+        {
+            return Result.Failure<ProposeSurveyAppointmentResponse>(
+                AppError.Validation("SurveyAppointment.PreflightPostponementRequiresLaterDate",
+                    "After a failed pre-flight checklist, select a date after the postponed appointment."));
+        }
+
         if (command.Purpose == SurveyAppointmentPurpose.BaselineMapping &&
             !order.RequiresBaselineMapping)
         {

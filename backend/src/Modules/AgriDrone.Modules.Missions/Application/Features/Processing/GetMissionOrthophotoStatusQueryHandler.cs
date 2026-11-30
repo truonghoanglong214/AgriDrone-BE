@@ -182,7 +182,8 @@ internal sealed partial class GetMissionOrthophotoStatusQueryHandler(
             null,
             null,
             null,
-            status.ErrorMessage ?? status.Stage));
+            status.ErrorMessage,
+            status.Stage));
     }
 
     private async Task<bool> ProcessCompletedMetashapeTaskAsync(

@@ -59,6 +59,9 @@ namespace AgriDrone.IntegrationContracts.Messaging
         public const string PlantHealthAnalysisReadyV4 =
             "health.analysis-ready.v4";
 
+        public const string ComboAnalysisReadyV1 =
+            "survey.combo-analysis-ready.v1";
+
         public const string SurveyRequestApprovedV1 =
             "survey.request-approved.v1";
 
@@ -84,6 +87,9 @@ namespace AgriDrone.IntegrationContracts.Messaging
 
         public const string SurveyCaptureStateChangedV1 =
             "survey.capture-state-changed.v1";
+
+        public const string SurveyReleaseEvaluationRequestedV1 =
+            "survey.release-evaluation-requested.v1";
 
         public const string BaselineMissionStartedV1 =
             "mission.baseline-started.v1";

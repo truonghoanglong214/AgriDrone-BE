@@ -22,10 +22,19 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
                 tableBuilder.HasCheckConstraint(
                     "ck_notification_farm_tenant_context",
                     "farm_id IS NULL OR tenant_id IS NOT NULL");
+                tableBuilder.HasCheckConstraint(
+                    "ck_notification_quality_refund_context",
+                    "entity_type IS DISTINCT FROM 'QualityRefundCase' OR " +
+                    "(tenant_id IS NOT NULL AND farm_id IS NOT NULL AND entity_id IS NOT NULL)");
+                tableBuilder.HasCheckConstraint("ck_notification_survey_lifecycle_context", LifecycleContext);
             });
 
         builder.HasKey(notification => notification.Id).HasName("pk_notifications");
         builder.Property(n => n.SourcePublicationId).HasColumnName("source_publication_id");
+        builder.Property(n => n.LifecycleEventKey).HasColumnName("lifecycle_event_key").HasMaxLength(150);
+        builder.Property(n => n.LifecycleAudience).HasColumnName("lifecycle_audience").HasMaxLength(7);
+        builder.HasIndex(n => new { n.LifecycleEventKey, n.UserId }).IsUnique()
+            .HasDatabaseName("uq_notifications_lifecycle_event_recipient").HasFilter("lifecycle_event_key IS NOT NULL");
         builder.ToTable("notifications", "notification", t => t.HasCheckConstraint("ck_notification_health_publication",
             "source_publication_id IS NULL OR (notification_type = 'PLANT_HEALTH_PUBLISHED' AND tenant_id IS NOT NULL AND farm_id IS NOT NULL AND entity_type IS NOT NULL AND entity_type = 'PlantHealthPublication' AND entity_id IS NOT NULL AND entity_id = source_publication_id)"));
         builder.HasIndex(n => n.SourcePublicationId).IsUnique().HasFilter("source_publication_id IS NOT NULL")
@@ -96,6 +105,15 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
             .HasFilter("is_read = FALSE")
             .IsDescending(false, true);
 
+        builder.HasIndex(notification => new { notification.UserId, notification.CreatedAt, notification.Id })
+            .HasDatabaseName("ix_notifications_user_created_id")
+            .IsDescending(false, true, true);
+
+        builder.HasIndex(notification => new { notification.NotificationType, notification.EntityId, notification.UserId })
+            .HasDatabaseName("uq_notifications_quality_refund_event_recipient")
+            .IsUnique()
+            .HasFilter("entity_type = 'QualityRefundCase'");
+
         builder.HasIndex(notification => new { notification.TenantId, notification.CreatedAt })
             .HasDatabaseName("ix_notifications_tenant_created")
             .IsDescending(false, true);
@@ -104,4 +122,11 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
             .HasDatabaseName("ix_notifications_farm_created")
             .IsDescending(false, true);
     }
+
+    private const string LifecycleContext = "(lifecycle_event_key IS NULL AND lifecycle_audience IS NULL) OR " +
+        "(lifecycle_event_key IS NOT NULL AND lifecycle_audience IS NOT NULL AND entity_type IS NOT NULL " +
+        "AND entity_id IS NOT NULL AND ((lifecycle_audience = 'ADMIN' AND entity_type = 'SurveyRequest') OR " +
+        "(lifecycle_audience = 'OWNER' AND entity_type = 'SurveyRequest' AND tenant_id IS NOT NULL) OR " +
+        "(lifecycle_audience IN ('OWNER','MANAGER','ADMIN') AND entity_type = 'SurveyOrder' " +
+        "AND tenant_id IS NOT NULL AND farm_id IS NOT NULL)))";
 }

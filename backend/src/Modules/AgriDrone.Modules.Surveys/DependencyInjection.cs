@@ -27,12 +27,15 @@ using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Messaging;
 using AgriDrone.SharedInfrastructure.Messaging.Consumers;
 using AgriDrone.SharedInfrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Npgsql;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
 namespace AgriDrone.Modules.Surveys;
 
@@ -46,83 +49,22 @@ public static class DependencyInjection
             configuration.GetRequiredAgriDroneConnectionString();
         var translator = UpperSnakeCaseNameTranslator.Instance;
 
-        services.AddDbContext<SurveysDbContext>(options =>
-            options.UseNpgsql(
-                connectionString,
-                npgsql => npgsql
-                    .UseNetTopologySuite()
-                    .MapEnum<ContractScope>(
-                        "contract_scope",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyServiceType>(
-                        "survey_service_type",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyServiceStatus>(
-                        "survey_service_status",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyRequestKind>(
-                        "survey_request_kind",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyRequestStatus>(
-                        "survey_request_status",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyReviewDecision>(
-                        "survey_review_decision",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyOrderStatus>(
-                        "survey_order_status",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyScopeType>(
-                        "survey_scope_type",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyPoleCountSource>(
-                        "survey_pole_count_source",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyAppointmentPurpose>(
-                        "survey_appointment_purpose",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyAppointmentStatus>(
-                        "survey_appointment_status",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyPaymentStatus>(
-                        "survey_payment_status",
-                        "system",
-                        translator)
-                    .MapEnum<PriceAdjustmentStatus>(
-                        "price_adjustment_status",
-                        "system",
-                        translator)
-                    .MapEnum<SurveyResultStatus>(
-                        "survey_result_status",
-                        "system",
-                        translator)
-                    .MapEnum<HarvestReadinessReviewStatus>(
-                        "harvest_readiness_review_status",
-                        "system",
-                        translator)
-                    .MapEnum<HarvestReadinessCriterionStatus>(
-                        "harvest_readiness_criterion_status",
-                        "system",
-                        translator)
-                    .MapEnum<HarvestReadinessGranularity>(
-                        "harvest_readiness_granularity",
-                        "system",
-                        translator)
-                    .MapEnum<AuditActorType>(
-                        "audit_actor_type",
-                        "system",
-                        translator)));
+        services.AddDbContext<SurveysDbContext>((serviceProvider, options) =>
+        {
+            var dataSource = serviceProvider.GetService<NpgsqlDataSource>();
+            if (dataSource is not null)
+            {
+                options.UseNpgsql(
+                    dataSource,
+                    npgsql => ConfigureSurveysNpgsql(npgsql, translator));
+            }
+            else
+            {
+                options.UseNpgsql(
+                    connectionString,
+                    npgsql => ConfigureSurveysNpgsql(npgsql, translator));
+            }
+        });
 
         services.AddScoped<ISurveysUnitOfWork>(serviceProvider =>
             serviceProvider.GetRequiredService<SurveysDbContext>());
@@ -137,6 +79,8 @@ public static class DependencyInjection
         services.AddScoped<ISpatialPolicyRepository, SpatialPolicyRepository>();
         services.AddScoped<ISurveyIntegrationOutbox, SurveyIntegrationOutbox>();
         services.AddScoped<ISurveyCatalogueQueries, SurveyCatalogueQueries>();
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Results.ISurveyComboPendingReadPort, AgriDrone.Modules.Surveys.Infrastructure.Persistence.Ports.SurveyComboPendingReadPort>();
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Features.Reports.IMonthlyFinancialReportQuery, MonthlyFinancialReportQuery>();
         services.AddScoped<ISurveyRequestQueries, SurveyRequestQueries>();
         services.AddScoped<ISurveyOrderArchiveReferenceQuery, SurveyOrderArchiveReferenceQuery>();
         services.AddScoped<ISurveyRequestIdempotencyResolver, SurveyRequestIdempotencyResolver>();
@@ -151,8 +95,29 @@ public static class DependencyInjection
             SurveyPaymentCallbackVerifier>();
         services.AddScoped<ISurveyOrderReadinessService,
             SurveyOrderReadinessService>();
-        services.AddDataProtection();
+        var dataProtectionAppName = configuration["DataProtection:ApplicationName"]?.Trim();
+        if (string.IsNullOrWhiteSpace(dataProtectionAppName))
+        {
+            dataProtectionAppName = "AgriDrone";
+        }
+
+        var dataProtectionBuilder = services.AddDataProtection()
+            .SetApplicationName(dataProtectionAppName);
+
+        var configuredKeyRingPath = configuration["DataProtection:KeyRingPath"]?.Trim();
+        var effectiveKeyRingPath = string.IsNullOrWhiteSpace(configuredKeyRingPath)
+            ? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) is { Length: > 0 } localAppData
+                    ? localAppData
+                    : Path.GetTempPath(),
+                "AgriDrone",
+                "DataProtectionKeys")
+            : configuredKeyRingPath;
+        Directory.CreateDirectory(effectiveKeyRingPath);
+        dataProtectionBuilder.PersistKeysToFileSystem(new DirectoryInfo(effectiveKeyRingPath));
+
         services.AddSingleton<ITrackingTokenProtector, TrackingTokenProtector>();
+        services.AddSingleton<IBalanceCheckoutTokenService, BalanceCheckoutTokenService>();
         services.AddSingleton<ISurveyRequestNumberGenerator, SurveyRequestNumberGenerator>();
         services.AddSingleton<
             ISurveyApprovalNumberGenerator,
@@ -200,5 +165,36 @@ public static class DependencyInjection
                 tags: ["ready"]);
 
         return services;
+    }
+
+    private static void ConfigureSurveysNpgsql(
+        NpgsqlDbContextOptionsBuilder npgsql,
+        INpgsqlNameTranslator translator)
+    {
+        npgsql.UseNetTopologySuite();
+        npgsql.MapEnum<ContractScope>("contract_scope", "system", translator);
+        npgsql.MapEnum<SurveyServiceType>("survey_service_type", "system", translator);
+        npgsql.MapEnum<SurveyServiceStatus>("survey_service_status", "system", translator);
+        npgsql.MapEnum<SurveyRequestKind>("survey_request_kind", "system", translator);
+        npgsql.MapEnum<SurveyRequestStatus>("survey_request_status", "system", translator);
+        npgsql.MapEnum<SurveyReviewDecision>("survey_review_decision", "system", translator);
+        npgsql.MapEnum<SurveyOrderStatus>("survey_order_status", "system", translator);
+        npgsql.MapEnum<CaptureAttemptStatus>("capture_attempt_status", "system", translator);
+        npgsql.MapEnum<CaptureInputManifestStatus>("capture_input_manifest_status", "system", translator);
+        npgsql.MapEnum<SurveyDepositObligationStatus>("survey_deposit_obligation_status", "system", translator);
+        npgsql.MapEnum<CancellationDecisionKind>("cancellation_decision_kind", "system", translator);
+        npgsql.MapEnum<SurveyRefundOriginKind>("survey_refund_origin_kind", "system", translator);
+        npgsql.MapEnum<SurveyRefundObligationStatus>("survey_refund_obligation_status", "system", translator);
+        npgsql.MapEnum<SurveyScopeType>("survey_scope_type", "system", translator);
+        npgsql.MapEnum<SurveyPoleCountSource>("survey_pole_count_source", "system", translator);
+        npgsql.MapEnum<SurveyAppointmentPurpose>("survey_appointment_purpose", "system", translator);
+        npgsql.MapEnum<SurveyAppointmentStatus>("survey_appointment_status", "system", translator);
+        npgsql.MapEnum<SurveyPaymentStatus>("survey_payment_status", "system", translator);
+        npgsql.MapEnum<PriceAdjustmentStatus>("price_adjustment_status", "system", translator);
+        npgsql.MapEnum<SurveyResultStatus>("survey_result_status", "system", translator);
+        npgsql.MapEnum<HarvestReadinessReviewStatus>("harvest_readiness_review_status", "system", translator);
+        npgsql.MapEnum<HarvestReadinessCriterionStatus>("harvest_readiness_criterion_status", "system", translator);
+        npgsql.MapEnum<HarvestReadinessGranularity>("harvest_readiness_granularity", "system", translator);
+        npgsql.MapEnum<AuditActorType>("audit_actor_type", "system", translator);
     }
 }

@@ -64,7 +64,7 @@ public sealed class SurveyAppointmentWindowTests
         Assert.True(success);
         Assert.Null(errorMessage);
 
-        Assert.Equal(nowUtc.AddMinutes(5), startUtc);
+        Assert.Equal(nowUtc.AddMinutes(1), startUtc);
         Assert.True(endUtc > startUtc);
         Assert.Equal(new DateTimeOffset(2026, 11, 3, 17, 0, 0, TimeSpan.Zero),
             endUtc);

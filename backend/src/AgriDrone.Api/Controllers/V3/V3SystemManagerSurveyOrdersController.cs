@@ -1,8 +1,16 @@
+using AgriDrone.Modules.Missions.Application.Features.Drones.GetAvailableDrones;
+using AgriDrone.Modules.Missions.Domain.Drones;
+using AgriDrone.Modules.Missions.Domain.Missions;
+using AgriDrone.Api.Contracts.Surveys.Orders;
+using AgriDrone.Modules.Surveys.Application.Features.Orders.MarkFarmBoundaryOnOrthophoto;
 using AgriDrone.Api.Contracts.Surveys.Appointments;
 using AgriDrone.Api.Contracts.Surveys.V3;
 using AgriDrone.Api.Mapping;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ProposeSurveyAppointment;
+using AgriDrone.Modules.Surveys.Application.Features.Invoices.GetManagerSurveyOrderInvoice;
+using AgriDrone.Modules.Surveys.Application.Features.Orders.GetManagerSurveyOrderCaptureAttempts;
+using AgriDrone.Modules.Surveys.Application.Features.Results.GetSurveyResultReview;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
@@ -22,6 +30,65 @@ public sealed class V3SystemManagerSurveyOrdersController(
     IExecutionContext executionContext,
     TimeProvider timeProvider) : ControllerBase
 {
+    [HttpGet("{orderId:guid}/drones/available")]
+    [ProducesResponseType<AvailableDronesForOrderResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetAvailableCaptureDrones(
+        Guid orderId, [FromQuery] DateTimeOffset? startAt, [FromQuery] DateTimeOffset? endAt,
+        [FromQuery] DateOnly? scheduledDate, CancellationToken cancellationToken)
+    {
+        if (!executionContext.IsInitialized || executionContext.ActorId is not Guid actorId)
+            return Results.Forbid();
+
+        if (scheduledDate is DateOnly date)
+        {
+            if (startAt.HasValue || endAt.HasValue)
+                return Results.BadRequest("Provide scheduledDate by itself or provide both startAt and endAt.");
+
+            if (!SurveyAppointmentWindow.TryResolveForDate(
+                    date, timeProvider.GetUtcNow(), out var resolvedStart, out var resolvedEnd, out var error))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    [nameof(scheduledDate)] = [error ?? "A valid scheduled date is required."]
+                });
+            }
+
+            startAt = resolvedStart;
+            endAt = resolvedEnd;
+        }
+        else if ((startAt is null) != (endAt is null) || endAt <= startAt)
+        {
+            return Results.BadRequest("Provide both startAt and endAt in chronological order for the new capture window.");
+        }
+
+        var selection = await captureCoordinator.GetDroneSelectionAsync(
+            orderId, actorId, startAt, endAt, cancellationToken);
+        if (selection is null)
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound,
+                title: "A Capture scheduling window is unavailable for this order.");
+
+        var result = await sender.Send(new GetAvailableDronesQuery(
+            selection.FarmId, selection.StartAt, selection.EndAt), cancellationToken);
+        return result.ToHttpResult(HttpContext, drones => Results.Ok(new AvailableDronesForOrderResponse(
+            orderId, selection.FarmId, nameof(MissionPurpose.Capture), selection.StartAt, selection.EndAt,
+            drones.Where(drone =>
+                (!selection.MapsPoles || DroneCapabilityPolicy.Supports(drone.Specifications, MissionPurpose.BaselineMapping)) &&
+                (!selection.ScreensDisease || DroneCapabilityPolicy.Supports(drone.Specifications, MissionPurpose.PlantHealth))).ToArray())));
+    }
+
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/farm-boundary/mark-orthophoto-corners")]
+    [ProducesResponseType<MarkFarmBoundaryOnOrthophotoResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> MarkCaptureFarmBoundary(
+        Guid orderId, Guid attemptId, [FromBody] MarkCaptureOrthophotoCornersRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new MarkFarmBoundaryOnOrthophotoCommand(
+            orderId, request.Corners, request.ExpectedOrderVersion, request.Reason,
+            CaptureAttemptId: attemptId, ExpectedMissionVersion: request.ExpectedMissionVersion,
+            ExpectedBoundaryVersionNumber: request.ExpectedBoundaryVersionNumber), cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
     [HttpPost("{orderId:guid}/capture-appointments")]
     [ProducesResponseType<SurveyAppointmentApiResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -97,6 +164,48 @@ public sealed class V3SystemManagerSurveyOrdersController(
             StatusCodes.Status201Created, result.ErrorCode, result.ErrorMessage);
     }
 
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/preflight-failed")]
+    [ProducesResponseType<PostponeCaptureAfterPreflightFailureResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> PostponeCaptureAfterPreflightFailure(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromBody] PostponeV3CaptureAfterPreflightFailureRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+
+        var result = await captureCoordinator.PostponeAfterPreflightFailureAsync(
+            new PostponeCaptureAfterPreflightFailureRequest(
+                orderId,
+                attemptId,
+                request.AppointmentId!.Value,
+                request.ExpectedOrderVersion!.Value,
+                request.ExpectedAttemptVersion!.Value,
+                request.ExpectedAppointmentVersion!.Value,
+                request.ExpectedMissionVersion!.Value,
+                actorId,
+                executionContext.CorrelationId,
+                request.OperationId!.Value,
+                request.Reason),
+            cancellationToken);
+
+        return result.ErrorCode switch
+        {
+            "MANAGER_FORBIDDEN" => Results.Forbid(),
+            "CAPTURE_GRAPH_NOT_FOUND" => Results.NotFound(),
+            "PREFLIGHT_POSTPONEMENT_INVALID" => Results.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: result.ErrorCode,
+                detail: result.ErrorMessage),
+            _ => CoordinatorResult(result.Success, result, StatusCodes.Status200OK,
+                result.ErrorCode, result.ErrorMessage)
+        };
+    }
+
     [HttpPost("{orderId:guid}/capture-appointments/no-show")]
     public async Task<IResult> RecordCaptureNoShow(
         [FromRoute] Guid orderId,
@@ -124,6 +233,45 @@ public sealed class V3SystemManagerSurveyOrdersController(
             StatusCodes.Status201Created,
             result.ErrorCode,
             result.ErrorMessage);
+    }
+
+    [HttpPost("{orderId:guid}/disease-capture-attempts")]
+    public async Task<IResult> ScheduleDiseaseCapture(
+        [FromRoute] Guid orderId,
+        [FromBody] ScheduleV3DiseaseCaptureRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+        var result = await captureCoordinator.ScheduleDiseaseCaptureAsync(
+            new ScheduleDiseaseCaptureRequest(
+                orderId,
+                request.ExpectedOrderVersion!.Value,
+                actorId,
+                request.DroneId!.Value,
+                request.ScheduledDate!.Value,
+                executionContext.CorrelationId,
+                request.OperationId!.Value),
+            cancellationToken);
+        return CoordinatorResult(result.Success, result,
+            StatusCodes.Status201Created, result.ErrorCode, result.ErrorMessage);
+    }
+
+    [HttpPut("{orderId:guid}/disease-capture-attempts/{attemptId:guid}/appointment")]
+    public async Task<IResult> RescheduleDiseaseCapture(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromBody] RescheduleV3DiseaseCaptureRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+        var result = await captureCoordinator.RescheduleDiseaseCaptureAsync(
+            new RescheduleDiseaseCaptureRequest(
+                orderId, attemptId, request.ExpectedOrderVersion!.Value, actorId, request.DroneId!.Value,
+                request.ScheduledDate!.Value,
+                executionContext.CorrelationId),
+            cancellationToken);
+        return CoordinatorResult(result.Success, result,
+            StatusCodes.Status200OK, result.ErrorCode, result.ErrorMessage);
     }
 
     [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/start")]
@@ -199,6 +347,8 @@ public sealed class V3SystemManagerSurveyOrdersController(
     }
 
     [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/input-manifest/freeze")]
+    [ProducesResponseType<FreezeCaptureInputManifestResult>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IResult> FreezeCaptureManifest(
         [FromRoute] Guid orderId,
         [FromRoute] Guid attemptId,
@@ -219,6 +369,37 @@ public sealed class V3SystemManagerSurveyOrdersController(
                 request.PayloadFingerprint), cancellationToken);
         return CoordinatorResult(result.Success, result,
             StatusCodes.Status201Created, result.ErrorCode, result.ErrorMessage);
+    }
+
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/input-manifest/reopen")]
+    [ProducesResponseType<ReopenCaptureInputManifestResult>(StatusCodes.Status200OK)]
+    public async Task<IResult> ReopenCaptureManifest(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromBody] ReopenV3CaptureManifestRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+        var result = await captureCoordinator.ReopenInputManifestAsync(
+            new ReopenCaptureInputManifestRequest(
+                orderId,
+                request.ExpectedOrderVersion!.Value,
+                attemptId,
+                request.ExpectedAttemptVersion!.Value,
+                request.ManifestId!.Value,
+                actorId,
+                executionContext.CorrelationId,
+                request.OperationId!.Value,
+                request.PayloadFingerprint,
+                request.Reason,
+                request.ReplaceApprovedInput,
+                request.DiscardPreviousMedia), cancellationToken);
+        if (result.ErrorCode == "MANAGER_FORBIDDEN")
+            return Results.Forbid();
+        if (result.ErrorCode == "CAPTURE_MANIFEST_NOT_FOUND")
+            return Results.NotFound();
+        return CoordinatorResult(result.Success, result,
+            StatusCodes.Status200OK, result.ErrorCode, result.ErrorMessage);
     }
 
     [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/input-approval")]
@@ -245,6 +426,83 @@ public sealed class V3SystemManagerSurveyOrdersController(
                 request.Notes), cancellationToken);
         return CoordinatorResult(result.Success, result,
             StatusCodes.Status201Created, result.ErrorCode, result.ErrorMessage);
+    }
+
+    /// <summary>Đồng bộ trạng thái nhiệm vụ V3 theo bản duyệt đầu vào hiện hành.</summary>
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/input-approval/recover")]
+    [ProducesResponseType<RecoverCaptureMissionResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> RecoverApprovedMission(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+        var result = await captureCoordinator.RecoverApprovedMissionAsync(
+            new RecoverCaptureMissionRequest(orderId, attemptId, actorId, executionContext.CorrelationId),
+            cancellationToken);
+
+        if (result.ErrorCode == "MANAGER_FORBIDDEN")
+            return Results.Forbid();
+        if (result.ErrorCode == "CAPTURE_NOT_FOUND")
+            return Results.NotFound();
+
+        return CoordinatorResult(result.Success, result,
+            StatusCodes.Status200OK, result.ErrorCode, result.ErrorMessage);
+    }
+
+    /// <summary>Đọc danh sách các lần bay (CaptureAttempt), mission gắn kèm và lịch sử chuyển trạng thái cho đơn V3.</summary>
+    [HttpGet("{orderId:guid}/capture-attempts")]
+    [ProducesResponseType<IReadOnlyList<V3CaptureAttemptApiResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> GetCaptureAttempts(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new GetManagerSurveyOrderCaptureAttemptsQuery(orderId),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Ok(V3SurveyResultAndInvoiceMapper.ToResponse(response)));
+    }
+
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/reject-quality")]
+    [ProducesResponseType<RejectCaptureQualityResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> RejectCaptureQuality(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromBody] RejectV3CaptureQualityRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetActor(out var actorId)) return Results.Forbid();
+
+        var result = await captureCoordinator.RejectCaptureQualityAsync(
+            new RejectCaptureQualityRequest(
+                orderId,
+                request.ExpectedOrderVersion!.Value,
+                attemptId,
+                request.ExpectedAttemptVersion!.Value,
+                actorId,
+                executionContext.CorrelationId,
+                request.OperationId!.Value,
+                request.PayloadFingerprint,
+                request.Reason,
+                request.TechnicalQualityEvidence),
+            cancellationToken);
+
+        return CoordinatorResult(result.Success, result,
+            StatusCodes.Status200OK, result.ErrorCode, result.ErrorMessage);
     }
 
     [HttpPost("{orderId:guid}/capture-attempts/{parentAttemptId:guid}/quality-reflights")]
@@ -291,6 +549,154 @@ public sealed class V3SystemManagerSurveyOrdersController(
             cancellationToken);
         return CoordinatorResult(result.Success, result,
             StatusCodes.Status201Created, result.ErrorCode, result.ErrorMessage);
+    }
+
+    /// <summary>Đọc trạng thái review kết quả và các token hiện hành để freeze hoặc finalize hóa đơn V3.</summary>
+    [HttpGet("{orderId:guid}/result-review")]
+    [ProducesResponseType<V3SurveyResultReviewApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> GetResultReview(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new GetSurveyResultReviewQuery(orderId),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Ok(V3SurveyResultAndInvoiceMapper.ToResponse(response)));
+    }
+
+    /// <summary>Ghi nhận một revision review COMBO bất biến theo exact batch/previous tokens.</summary>
+    [HttpPost("{orderId:guid}/result-review/combo-reviews")]
+    [ProducesResponseType<V3ComboReviewApiResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<V3ComboReviewApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> RecordComboReview(
+        [FromRoute] Guid orderId,
+        [FromBody] RecordV3ComboReviewRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            V3SurveyResultAndInvoiceMapper.ToCommand(orderId, request),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Json(
+                V3SurveyResultAndInvoiceMapper.ToResponse(response),
+                statusCode: response.IsReplay
+                    ? StatusCodes.Status200OK
+                    : StatusCodes.Status201Created));
+    }
+
+    /// <summary>Chốt cứng bằng chứng kết quả nội bộ (MAP hoặc COMBO) và chấp nhận capture attempt.</summary>
+    [HttpPost("{orderId:guid}/result-review/freeze")]
+    [ProducesResponseType<V3FreezeInternalResultApiResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<V3FreezeInternalResultApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> FreezeInternalResult(
+        [FromRoute] Guid orderId,
+        [FromBody] FreezeV3InternalResultRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            V3SurveyResultAndInvoiceMapper.ToCommand(orderId, request),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Json(
+                V3SurveyResultAndInvoiceMapper.ToResponse(response),
+                statusCode: response.IsReplay
+                    ? StatusCodes.Status200OK
+                    : StatusCodes.Status201Created));
+    }
+
+    /// <summary>Đọc hóa đơn V3 hiện hành cùng bộ token phiên bản để chuẩn bị correction hoặc bàn giao settlement.</summary>
+    [HttpGet("{orderId:guid}/invoice")]
+    [ProducesResponseType<V3ManagerInvoiceApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> GetInvoice(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new GetManagerSurveyOrderInvoiceQuery(orderId),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Ok(V3SurveyResultAndInvoiceMapper.ToResponse(response)));
+    }
+
+    /// <summary>Chốt hóa đơn V3 lần đầu từ approval và count snapshot đã đóng băng.</summary>
+    [HttpPost("{orderId:guid}/invoice/finalize")]
+    [ProducesResponseType<V3FinalizeInvoiceApiResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<V3FinalizeInvoiceApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> FinalizeInvoice(
+        [FromRoute] Guid orderId,
+        [FromBody] FinalizeV3InvoiceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            V3SurveyResultAndInvoiceMapper.ToCommand(orderId, request),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Json(
+                V3SurveyResultAndInvoiceMapper.ToResponse(response),
+                statusCode: response.IsReplay
+                    ? StatusCodes.Status200OK
+                    : StatusCodes.Status201Created));
+    }
+
+    /// <summary>Hiệu chỉnh số trụ và cập nhật nguyên tử revision count/approval/invoice (và COMBO review nếu cần) trước phát hành.</summary>
+    [HttpPost("{orderId:guid}/invoice/corrections")]
+    [ProducesResponseType<V3CorrectPreReleaseInvoiceApiResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<V3CorrectPreReleaseInvoiceApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> CorrectPreReleaseInvoice(
+        [FromRoute] Guid orderId,
+        [FromBody] CorrectV3PreReleaseInvoiceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            V3SurveyResultAndInvoiceMapper.ToCommand(orderId, request),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Json(
+                V3SurveyResultAndInvoiceMapper.ToResponse(response),
+                statusCode: response.IsReplay
+                    ? StatusCodes.Status200OK
+                    : StatusCodes.Status201Created));
     }
 
     private bool TryGetActor(out Guid actorId)

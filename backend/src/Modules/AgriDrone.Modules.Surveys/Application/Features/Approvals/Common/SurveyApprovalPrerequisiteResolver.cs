@@ -251,28 +251,23 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                 cancellationToken);
         if (assignment is null)
         {
-            return Result.Failure<SurveyApprovalPrerequisites>(
-                SurveyApprovalError.PrimaryManagerRequired());
+            return Result.Failure<SurveyApprovalPrerequisites>(SurveyApprovalError.PrimaryManagerRequired());
         }
 
-        if (selectedManagerId.HasValue &&
-            selectedManagerId.Value != assignment.SystemManagerProfileId)
+        if (request.SurveyService.Scope != ContractScope.V3 &&
+            selectedManagerId.HasValue && selectedManagerId.Value != assignment.SystemManagerProfileId)
         {
             return Result.Failure<SurveyApprovalPrerequisites>(
                 SurveyApprovalError.ExistingFarmManagerMismatch());
         }
 
-        var manager = await referenceQueries.GetManagerForApprovalAsync(
-            assignment.SystemManagerProfileId,
-            cancellationToken);
-        if (manager is null ||
-            !SurveyApprovalManagerEligibilityPolicy.IsAssignable(
-                manager,
-                approvalTime))
-        {
-            return Result.Failure<SurveyApprovalPrerequisites>(
-                SurveyApprovalError.ManagerNotAssignable());
-        }
+        var managerId = request.SurveyService.Scope == ContractScope.V3
+            ? selectedManagerId ?? assignment.SystemManagerProfileId
+            : assignment.SystemManagerProfileId;
+        var managerResult = await ResolveSelectedManagerAsync(
+            managerId, approvalTime, cancellationToken);
+        if (managerResult.IsFailure)
+            return Result.Failure<SurveyApprovalPrerequisites>(managerResult.Error);
 
         var baseline = request.SurveyService.Scope == ContractScope.V3
             ? await referenceQueries.GetV3FollowUpBaselineForApprovalAsync(
@@ -295,7 +290,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
 
         return Result.Success(new SurveyApprovalPrerequisites(
             service,
-            manager,
+            managerResult.Value,
             ownerResult.Value,
             farm,
             assignment,

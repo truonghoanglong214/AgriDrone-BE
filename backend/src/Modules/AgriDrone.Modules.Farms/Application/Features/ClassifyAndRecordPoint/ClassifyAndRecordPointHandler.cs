@@ -28,9 +28,8 @@ internal sealed class ClassifyAndRecordPointHandler(
         CancellationToken cancellationToken)
     {
         var command = request.Command;
-        var access = await managerAccessService.ResolveFarmAccessAsync(
-            command.FarmId,
-            cancellationToken);
+        var access = await managerAccessService.ResolveBoundaryAccessAsync(
+            command.FarmId, command.SurveyOrderId, command.MissionId, cancellationToken);
 
         if (!access.IsAllowed || access.TenantId is not Guid tenantId)
         {
@@ -83,6 +82,13 @@ internal sealed class ClassifyAndRecordPointHandler(
 
         if (existingUnresolved is not null)
         {
+            if (existingUnresolved.SurveyOrderId != command.SurveyOrderId ||
+                existingUnresolved.MissionId != command.MissionId)
+            {
+                return Result.Failure<ClassifyAndRecordPointResponse>(AppError.Conflict(
+                    "BoundaryException.SourceInUse", "The source reference already has an open exception."));
+            }
+
             return Result.Success(new ClassifyAndRecordPointResponse(
                 classification,
                 distance,

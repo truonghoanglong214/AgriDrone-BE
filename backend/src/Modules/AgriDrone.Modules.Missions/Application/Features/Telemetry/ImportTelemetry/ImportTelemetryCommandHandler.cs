@@ -84,6 +84,9 @@ internal sealed class ImportTelemetryCommandHandler(
                     request.OperationId,
                     cancellationToken);
 
+        if (existingOperation is not null && existingOperation.UploadRevisionId != mission.UploadRevisionId)
+            return Result.Failure<ImportTelemetryResult>(ImportTelemetryError.NewOperationRequired());
+
         if (existingOperation is not null &&
             (existingOperation.MatchesPayload(
                  request.SourceFileName,
@@ -130,20 +133,11 @@ internal sealed class ImportTelemetryCommandHandler(
                     request.MissionId,
                     cancellationToken);
 
-        if (mission.StartedAt is not DateTimeOffset startedAt ||
-            mission.EndedAt is not DateTimeOffset endedAt)
+        if (mission.StartedAt is null || mission.EndedAt is null)
         {
             return Result.Failure<ImportTelemetryResult>(
                 ImportTelemetryError
                     .FlightTimelineMissing());
-        }
-
-        if (orderedInput[0].RecordedAt < startedAt ||
-            orderedInput[^1].RecordedAt > endedAt)
-        {
-            return Result.Failure<ImportTelemetryResult>(
-                ImportTelemetryError
-                    .TimestampOutsideMission());
         }
 
         var now = timeProvider.GetUtcNow();
@@ -184,7 +178,8 @@ internal sealed class ImportTelemetryCommandHandler(
                 telemetryPoints[0].RecordedAt,
                 telemetryPoints[^1].RecordedAt,
                 actorId,
-                now);
+                now,
+                uploadRevisionId: mission.UploadRevisionId);
 
         var previousOperationId =
             existingMissionImport?.OperationId;
@@ -197,7 +192,7 @@ internal sealed class ImportTelemetryCommandHandler(
             actualFlightRoute,
             now);
 
-        if (existingMissionImport is null)
+        if (existingMissionImport is null && !mission.CaptureAttemptId.HasValue)
         {
             telemetryRepository.Add(
                 telemetryImport,
@@ -212,7 +207,16 @@ internal sealed class ImportTelemetryCommandHandler(
 
         try
         {
-            if (existingMissionImport is null)
+            if (mission.CaptureAttemptId is Guid captureAttemptId)
+            {
+                if (!await telemetryRepository.SaveCaptureImportAsync(
+                        mission.SurveyOrderId.Value, captureAttemptId, persistedImport, telemetryPoints,
+                        existingMissionImport is not null, cancellationToken))
+                {
+                    return Result.Failure<ImportTelemetryResult>(ImportTelemetryError.CaptureUploadClosed());
+                }
+            }
+            else if (existingMissionImport is null)
             {
                 await unitOfWork.SaveChangesAsync(
                     cancellationToken);

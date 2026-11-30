@@ -75,12 +75,30 @@ public interface IMetashapeService
         bool dualScale = true,
         object? polygonGeoJson = null,
         bool uploadToMinio = false,
+        Guid? tilingJobId = null,
+        Guid? tilingRunId = null,
+        string? sourceSha256 = null,
         CancellationToken cancellationToken = default);
 
     Task<DetectMissionTreesResult> DetectMissionTreesAsync(
         Guid missionId,
         Guid tenantId,
         double confidenceThreshold = 0.25,
+        double rowSpacing = 2.8,
+        double colSpacing = 2.5,
+        object? polygonGeoJson = null,
+        double? anchorLat = null,
+        double? anchorLon = null,
+        double? customAngleDeg = null,
+        string? tileManifestStorageKey = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Tính lại Hàng/Cột + cây khuyết cho danh sách cây hiện có (không quét YOLO lại) — gọi Python /api/v1/yolo/recalculate-grid.
+    /// </summary>
+    Task<DetectMissionTreesResult> RecalculateTreeGridAsync(
+        Guid missionId,
+        IReadOnlyList<TreeDetectionItem> activeTrees,
         double rowSpacing = 2.8,
         double colSpacing = 2.5,
         object? polygonGeoJson = null,

@@ -1,3 +1,4 @@
+from uuid import UUID
 from typing import Any, Dict, List, Optional
 import json
 from pydantic import BaseModel, Field, field_validator
@@ -115,6 +116,9 @@ class TileSliceRequest(BaseModel):
     overlap: int = 64
     polygon_geojson: Optional[Dict[str, Any]] = None
     upload_to_minio: bool = False
+    tiling_job_id: Optional[UUID] = None
+    tiling_run_id: Optional[UUID] = None
+    source_sha256: Optional[str] = None
 
     @field_validator("polygon_geojson", mode="before")
     @classmethod
@@ -128,6 +132,8 @@ class TileSliceResponse(BaseModel):
     total_tiles_1280: Optional[int] = 0
     dual_scale: bool = True
     tiles: List[TileItem] = Field(default_factory=list)
+    manifest_storage_key: Optional[str] = None
+    storage_bucket: Optional[str] = None
 
 
 class TreeItem(BaseModel):
@@ -152,6 +158,7 @@ class YoloDetectMissionRequest(BaseModel):
     anchor_lon: Optional[float] = None
     custom_angle_deg: Optional[float] = None
     polygon_geojson: Optional[Dict[str, Any]] = None
+    tile_manifest_storage_key: Optional[str] = None
 
     @field_validator("polygon_geojson", mode="before")
     @classmethod
@@ -184,6 +191,7 @@ class YoloDetectMissionResponse(BaseModel):
     total_missing_trees: int
     suggested_row_spacing: Optional[float] = None
     suggested_col_spacing: Optional[float] = None
+    detected_bearing_deg: Optional[float] = None
     max_row: int
     max_col: int
     csv_download_url: Optional[str] = None
@@ -231,6 +239,13 @@ class DiseaseDetectMissionRequest(BaseModel):
         return normalize_polygon_geojson(v)
 
 
+class ImageInferenceOutcome(BaseModel):
+    """Execution outcome for a single raw image input."""
+    storage_key: str
+    status: str = "SUCCESS"  # "SUCCESS" | "SKIPPED" | "FAILED"
+    error_message: Optional[str] = None
+
+
 class DiseaseDetectMissionResponse(BaseModel):
     """Response containing all disease detections for a mission."""
     mission_id: str
@@ -241,6 +256,7 @@ class DiseaseDetectMissionResponse(BaseModel):
     csv_download_url: Optional[str] = None
     annotated_image_urls: List[str] = Field(default_factory=list)
     detections: List[DiseaseDetectionItem] = Field(default_factory=list)
+    image_outcomes: List[ImageInferenceOutcome] = Field(default_factory=list)
 
 
 

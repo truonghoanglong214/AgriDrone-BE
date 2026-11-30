@@ -68,9 +68,19 @@ internal sealed class ReviewPlantObservationCommandHandler(
                     $"Observation {request.ObservationId} not found."));
         }
 
-        if (await PlantHealthLegacyWriteGuard.IsV4Async(dbContext, request.ObservationId, request.FarmId, cancellationToken))
+        var requiredReview = await PlantHealthLegacyWriteGuard.GetRequiredOrderReviewAsync(
+            dbContext, request.ObservationId, request.FarmId, cancellationToken);
+        if (requiredReview == "V3")
+        {
+            return Result.Failure<ReviewPlantObservationResult>(AppError.Conflict("PlantHealth.V3ReviewRequired",
+                "Review this observation through the survey order's V3 COMBO result review."));
+        }
+
+        if (requiredReview == "V4")
+        {
             return Result.Failure<ReviewPlantObservationResult>(AppError.Conflict("PlantHealth.V4ReviewRequired",
                 "Review this observation through its pending Plant Health result."));
+        }
 
         var dbStatus = decision == "CONFIRMED" ? "CONFIRMED" : "REJECTED";
 

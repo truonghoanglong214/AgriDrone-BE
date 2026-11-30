@@ -25,6 +25,11 @@ internal sealed class SePayPaymentService(
 
     public string Provider => ProviderName;
 
+    public bool SupportsV3BalanceCheckout => IsActive;
+
+    public string GetBalanceCheckoutReference(Guid paymentId) =>
+        $"{_sePayOptions.PaymentCodePrefix}{ToBase36(paymentId)}".ToUpperInvariant();
+
     public async Task<Result<PaymentSessionResult>> CreateSessionAsync(
         CreatePaymentSession request,
         CancellationToken cancellationToken = default)
@@ -35,9 +40,10 @@ internal sealed class SePayPaymentService(
             return Result.Failure<PaymentSessionResult>(PaymentError.ProviderUnavailable());
         }
 
-        var providerReference =
-            $"{_sePayOptions.PaymentCodePrefix}{ToBase36(request.PaymentId)}"
-                .ToUpperInvariant();
+        var providerReference = request.BalanceCheckoutReference ?? GetBalanceCheckoutReference(request.PaymentId);
+        var isBalanceCheckout = request.BalanceCheckoutReference is not null;
+        Result<PaymentSessionResult> TransportFailure() => Result.Failure<PaymentSessionResult>(
+            isBalanceCheckout ? PaymentError.ProviderOutcomeUncertain() : PaymentError.ProviderUnavailable());
         var fields = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["order_amount"] = request.Amount.ToString("0", CultureInfo.InvariantCulture),
@@ -65,6 +71,10 @@ internal sealed class SePayPaymentService(
             if ((int)response.StatusCode is < 300 or >= 400 ||
                 response.Headers.Location is null)
             {
+                var status = (int)response.StatusCode;
+                if (isBalanceCheckout && (status < 400 || status is 408 or 409 or 429 || status >= 500))
+                    return TransportFailure();
+
                 return Result.Failure<PaymentSessionResult>(
                     PaymentError.ProviderUnavailable());
             }
@@ -83,13 +93,11 @@ internal sealed class SePayPaymentService(
         }
         catch (HttpRequestException)
         {
-            return Result.Failure<PaymentSessionResult>(
-                PaymentError.ProviderUnavailable());
+            return TransportFailure();
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return Result.Failure<PaymentSessionResult>(
-                PaymentError.ProviderUnavailable());
+            return TransportFailure();
         }
     }
 
@@ -170,13 +178,21 @@ internal sealed class SePayPaymentService(
         }
 
         var providerReference = GetString(order, "order_invoice_number");
-        var eventId = GetString(transaction, "id") ??
-                      GetString(transaction, "transaction_id") ??
-                      GetString(order, "id");
+        var providerTransactionId = NullIfWhiteSpace(
+            GetString(transaction, "id") ??
+            GetString(transaction, "transaction_id"));
+        var deliveryEventId = NullIfWhiteSpace(
+            GetString(root, "event_id") ??
+            GetString(root, "notification_id") ??
+            providerTransactionId);
+        if (deliveryEventId is null)
+        {
+            deliveryEventId = $"payload:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawPayload)))}";
+        }
+
         var currency = GetString(transaction, "transaction_currency") ??
                        GetString(order, "order_currency");
         if (string.IsNullOrWhiteSpace(providerReference) ||
-            string.IsNullOrWhiteSpace(eventId) ||
             string.IsNullOrWhiteSpace(currency) ||
             !TryGetDecimal(transaction, "transaction_amount", out var amount) ||
             amount <= 0 ||
@@ -189,17 +205,18 @@ internal sealed class SePayPaymentService(
 
         try
         {
-            _ = PaymentEventIdentity.Create(ProviderName, providerReference, eventId);
+            _ = PaymentEventIdentity.Create(ProviderName, providerReference, deliveryEventId);
             return PaymentCallbackVerificationResult.Valid(
                 new VerifiedSurveyPaymentEvent(
                     ProviderName,
                     providerReference.Trim(),
-                    eventId.Trim(),
+                    deliveryEventId,
                     "payment.succeeded",
                     Money.Round(amount),
                     currency.Trim().ToUpperInvariant(),
                     occurredAt,
-                    JsonDocument.Parse(rawPayload)));
+                    JsonDocument.Parse(rawPayload),
+                    providerTransactionId));
         }
         catch (Exception exception) when (exception is ArgumentException or JsonException)
         {
@@ -327,6 +344,9 @@ internal sealed class SePayPaymentService(
         occurredAt = default;
         return false;
     }
+
+    private static string? NullIfWhiteSpace(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static string ToBase36(Guid value)
     {

@@ -165,12 +165,13 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                         AppError.NotFound("MappingCandidateBatch.NotFound", "Mapping candidate batch not found."));
                 }
 
-                if (batch.Status != MappingCandidateBatchStatus.Approved)
+                if (batch.Status is not (MappingCandidateBatchStatus.PendingReview or
+                    MappingCandidateBatchStatus.ReviewInProgress or MappingCandidateBatchStatus.Approved))
                 {
                     return Result.Failure<FarmBaseMapInternallyApprovedResult>(
                         AppError.Validation(
                             "MappingCandidateBatch.NotApproved",
-                            $"Mapping candidate batch must be in 'Approved' status to approve internally. Current status: '{batch.Status}'."));
+                            $"Mapping candidate batch cannot be approved from status '{batch.Status}'."));
                 }
 
                 if (batch.Candidates.Any(c => c.ReviewDecision == MappingCandidateReviewDecision.Pending))
@@ -205,16 +206,39 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                 }
 
                 var order = await dbContext.SurveyOrders
-                    .SingleOrDefaultAsync(
-                        o => o.Id == draft.SourceSurveyOrderId &&
-                             o.TenantId == draft.TenantId &&
-                             o.FarmId == draft.FarmId,
-                        transactionToken);
+                    .FromSqlInterpolated($"SELECT *, xmin FROM survey.survey_orders WHERE id = {draft.SourceSurveyOrderId} AND tenant_id = {draft.TenantId} AND farm_id = {draft.FarmId} FOR UPDATE")
+                    .SingleOrDefaultAsync(transactionToken);
 
                 if (order is null)
                 {
                     return Result.Failure<FarmBaseMapInternallyApprovedResult>(
                         AppError.NotFound("SurveyOrder.NotFound", "Associated survey order not found."));
+                }
+
+                var isV3 = order.Scope == ContractScope.V3;
+                if (isV3)
+                {
+                    var attempt = await dbContext.CaptureAttempts
+                        .FromSqlInterpolated($"""
+                            SELECT a.* FROM survey.capture_attempts a
+                            WHERE a.id = {batch.CaptureAttemptId} AND a.order_id = {order.Id}
+                              AND a.tenant_id = {order.TenantId} AND a.farm_id = {order.FarmId}
+                              AND EXISTS (
+                                  SELECT 1 FROM mission.drone_missions m
+                                  WHERE m.id = {batch.MissionId} AND m.capture_attempt_id = a.id
+                                    AND m.survey_order_id = a.order_id
+                                    AND m.tenant_id = a.tenant_id AND m.farm_id = a.farm_id
+                              )
+                            FOR SHARE OF a
+                            """)
+                        .SingleOrDefaultAsync(transactionToken);
+                    if (attempt?.Status != CaptureAttemptStatus.Processing ||
+                        order.FarmBoundaryVersionId != batch.FarmBoundaryVersionId)
+                    {
+                        return Result.Failure<FarmBaseMapInternallyApprovedResult>(
+                            AppError.Conflict("CaptureAttempt.InvalidMappingContext",
+                                "Map approval requires the matching Processing capture attempt and pinned boundary."));
+                    }
                 }
 
                 if (batch.MappingKind == MappingKind.FirstBaseline)
@@ -236,7 +260,10 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                 $"Survey order {order.Id} does not require baseline mapping."));
                     }
 
-                    if (order.Status != SurveyOrderStatus.AwaitingBaselineReview)
+                    var expectedStatus = isV3
+                        ? SurveyOrderStatus.Processing
+                        : SurveyOrderStatus.AwaitingBaselineReview;
+                    if (order.Status != expectedStatus)
                     {
                         return Result.Failure<FarmBaseMapInternallyApprovedResult>(
                             AppError.Conflict(
@@ -710,6 +737,9 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                         $"Candidate {c.Id} must have valid Row and Column indices >= 1 for Relocate."));
                             }
 
+                            var oldRowIndex = targetPlantForRelocate.RowIndex;
+                            var oldColumnIndex = targetPlantForRelocate.ColumnIndex;
+
                             targetPlantForRelocate.ApplyPublishedFarmMapPosition(
                                 draft.Id,
                                 effectivePos,
@@ -730,9 +760,9 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                 managerDecisionId: actorId,
                                 oldLocation: oldLocation,
                                 newLocation: effectivePos,
-                                oldRowIndex: targetPlantForRelocate.RowIndex,
+                                oldRowIndex: oldRowIndex,
                                 newRowIndex: effectiveRelocateRow.Value,
-                                oldColumnIndex: targetPlantForRelocate.ColumnIndex,
+                                oldColumnIndex: oldColumnIndex,
                                 newColumnIndex: effectiveRelocateCol.Value,
                                 lifecycleStatus: targetPlantForRelocate.LifecycleStatus,
                                 actorId: actorId,
@@ -978,6 +1008,11 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                     order.RecordFollowUpMapSnapshot(snapshot, baselineMapId, order.Version);
                 }
 
+                if (batch.Status is MappingCandidateBatchStatus.PendingReview or MappingCandidateBatchStatus.ReviewInProgress)
+                {
+                    batch.Approve(actorId, "Approved during internal farm base map approval.", now);
+                }
+
                 draft.ApproveInternal(actorId, now);
                 batch.MarkApplied(now);
 
@@ -1038,7 +1073,7 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                     newData: auditData,
                     now);
 
-                await dbContext.SaveChangesAsync(ct);
+                await dbContext.SaveChangesAsync(transactionToken);
 
                 return Result.Success(new FarmBaseMapInternallyApprovedResult(
                     FarmBaseMapVersionId: draft.Id,

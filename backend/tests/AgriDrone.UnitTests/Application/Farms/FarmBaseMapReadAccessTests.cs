@@ -29,7 +29,12 @@ public sealed class FarmBaseMapReadAccessTests
         var map = FarmBaseMapVersion.CreateFirstBaseline(
             new FarmBaseMapPublicationContext(Guid.NewGuid(), TenantId, FarmId, 1, sourceMissionId: Guid.NewGuid()),
             DateTimeOffset.UtcNow);
-        if (!ownerDraft) map.Publish(ActorId, DateTimeOffset.UtcNow);
+        if (!ownerDraft)
+        {
+            var now = DateTimeOffset.UtcNow;
+            map.ApproveInternal(ActorId, now);
+            map.Publish(ActorId, now);
+        }
         context.FarmBaseMapVersions.Add(map);
         await context.SaveChangesAsync();
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId),
@@ -72,7 +77,9 @@ public sealed class FarmBaseMapReadAccessTests
         var map = FarmBaseMapVersion.CreateFirstBaseline(
             new FarmBaseMapPublicationContext(Guid.NewGuid(), TenantId, FarmId, 1, sourceMissionId: Guid.NewGuid()),
             DateTimeOffset.UtcNow);
-        map.Publish(ActorId, DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        map.ApproveInternal(ActorId, now);
+        map.Publish(ActorId, now);
         context.FarmBaseMapVersions.Add(map);
         await context.SaveChangesAsync();
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId), new EffectiveAccess(true), new ManagerAccess());
@@ -83,6 +90,7 @@ public sealed class FarmBaseMapReadAccessTests
 
         Assert.True(result.IsFailure);
         Assert.Equal("FarmBaseMapVersion.PaymentRequired", result.Error.Code);
+        Assert.Equal(map.Id, preview.CheckedMapId);
         Assert.Equal(0, preview.Calls);
     }
 
@@ -95,7 +103,9 @@ public sealed class FarmBaseMapReadAccessTests
         context.Farms.Add(farm);
         var map = FarmBaseMapVersion.CreateFirstBaseline(
             new FarmBaseMapPublicationContext(Guid.NewGuid(), TenantId, farm.Id, 1), DateTimeOffset.UtcNow);
-        map.Publish(ActorId, DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        map.ApproveInternal(ActorId, now);
+        map.Publish(ActorId, now);
         context.FarmBaseMapVersions.Add(map);
         await context.SaveChangesAsync();
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId), new EffectiveAccess(true), new ManagerAccess());
@@ -107,6 +117,7 @@ public sealed class FarmBaseMapReadAccessTests
         Assert.True(result.IsSuccess);
         Assert.Empty(result.Value);
         Assert.Equal(0, preview.Calls);
+        Assert.Equal(map.Id, preview.CheckedMapId);
     }
 
     private static FarmsDbContext CreateDatabase()
@@ -133,8 +144,13 @@ public sealed class FarmBaseMapReadAccessTests
 
     private sealed class UnusedPreview : IFarmBaseMapPreviewReader
     {
-        public Task<bool> CanOwnerReadAsync(Guid tenantId, Guid farmId, Guid sourceOrderId,
-            CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Guid? CheckedMapId { get; private set; }
+        public Task<bool> CanOwnerReadAsync(Guid tenantId, Guid farmId, Guid sourceOrderId, Guid mapId,
+            CancellationToken cancellationToken = default)
+        {
+            CheckedMapId = mapId;
+            return Task.FromResult(false);
+        }
         public int Calls { get; private set; }
         public Task<FarmBaseMapPreview?> GetAsync(Guid tenantId, Guid farmId, Guid missionId,
             CancellationToken cancellationToken = default)

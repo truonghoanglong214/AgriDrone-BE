@@ -1,9 +1,11 @@
 using AgriDrone.Database.Mapping;
+using AgriDrone.Database.Notifications;
 using AgriDrone.Database.Surveys;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
+using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
 using AgriDrone.Modules.Surveys.Application.Abstractions.BoundaryCapture;
@@ -17,6 +19,7 @@ using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Messaging;
 using AgriDrone.SharedInfrastructure.Messaging.Consumers;
 using AgriDrone.SharedInfrastructure.Persistence;
+using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,11 +47,13 @@ public static class DependencyInjection
         services.AddDbContext<AgriDroneSchemaDbContext>((serviceProvider, options) =>
         {
             var dataSource = serviceProvider.GetRequiredService<NpgsqlDataSource>();
-            AgriDroneSchemaDbContextOptions.Configure(options, dataSource);
+            AgriDroneSchemaDbContextOptions.Configure(options, dataSource, configuration);
         });
 
         services.AddScoped<ISurveyOrderOperationalContextV3Query,
             SurveyOrderOperationalContextV3Query>();
+        services.AddScoped<ISurveyOrderCommercialSnapshotQuery,
+            SurveyOrderCommercialSnapshotQuery>();
         services.AddScoped<ISurveyOrderOperationalContextV4Query,
             SurveyOrderOperationalContextV4Query>();
         services.AddScoped<ISurveyOrderCaptureContextV5Query,
@@ -59,15 +64,54 @@ public static class DependencyInjection
             NoopSurveyCaptureExecutionProbe>();
         services.AddScoped<ISurveyCaptureExecutionCoordinator,
             SurveyCaptureExecutionCoordinator>();
+        services.AddScoped<SurveyResultReviewTransaction>();
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Results.ISurveyResultReviewTransaction>(
+            provider => provider.GetRequiredService<SurveyResultReviewTransaction>());
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Invoices.ISurveyInvoiceTransaction,
+            SurveyInvoiceTransaction>();
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Invoices.ISurveyInvoiceQueries,
+            SurveyInvoiceQueries>();
+        services.AddScoped<ISystemManagerOrderAssignmentQuery, SystemManagerOrderAssignmentQuery>();
         services.AddScoped<ISystemManagerSurveyOrderQueries,
             SystemManagerSurveyOrderQueries>();
+        services.AddScoped<IV3TenantOwnerSurveyOrderQueries, V3TenantOwnerSurveyOrderQueries>();
+        services.AddScoped<ISurveyCaptureAttemptQueries,
+            SurveyCaptureAttemptQueries>();
         services.AddScoped<IV3FollowUpBaselineQuery,
             V3FollowUpBaselineQuery>();
         services.AddScoped<V3FollowUpBaselineEligibilityReader>();
-        services.TryAddScoped<IV3BaselineDeliveryProofReader,
-            UnavailableV3BaselineDeliveryProofReader>();
+        services.AddScoped<V3SurveyReleaseStore>();
+        services.AddScoped<IV3OwnerSurveyResults, V3OwnerSurveyResults>();
+        services.TryAddScoped<IV3BaselineDeliveryProofReader>(
+            provider => provider.GetRequiredService<V3SurveyReleaseStore>());
+        services.TryAddScoped<IV3QualityRefundFundingReader, V3QualityRefundFundingReader>();
+        services.AddScoped<IQualityRefundNotificationWriter, QualityRefundNotificationWriter>();
+        services.AddScoped<WebNotificationStore>();
+        services.AddScoped<IWebNotificationStore>(provider => provider.GetRequiredService<WebNotificationStore>());
+        services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();
+        services.TryAddScoped<IV3ResultReleaseProofReader>(
+            provider => provider.GetRequiredService<V3SurveyReleaseStore>());
+        services.TryAddScoped<IV3FinancialLedgerFactsReader,
+            UnavailableV3FinancialLedgerFactsReader>();
+        services.TryAddScoped<ISurveySettlementReleaseCoordinator,
+            SurveySettlementReleaseCoordinator>();
+        services.AddScoped<
+            IIntegrationMessageHandler<SurveyReleaseEvaluationRequestedV1>,
+            SurveyReleaseEvaluationRequestedV1Handler>();
+        services.AddIntegrationConsumer<SurveyReleaseEvaluationRequestedV1Processor>(
+            IntegrationConsumerNames.Be1SurveyReleaseEvaluationRequestedV1);
         services.AddScoped<IFarmBaseMapPreviewReader, FarmBaseMapPreviewReader>();
 
+        return services;
+    }
+
+    public static IServiceCollection AddWebNotificationRealtime(this IServiceCollection services)
+    {
+        services.AddScoped<RealtimeSessionReader>();
+        services.AddScoped<IRealtimeSessionReader>(provider => provider.GetRequiredService<RealtimeSessionReader>());
+        services.AddScoped<SurveyRealtimeAudienceReader>();
+        services.AddScoped<ISurveyRealtimeAccess>(provider => provider.GetRequiredService<SurveyRealtimeAudienceReader>());
+        services.AddHostedService<PostgresRealtimeListener>();
         return services;
     }
 
@@ -135,6 +179,24 @@ public static class DependencyInjection
         services.AddScoped<ISurveyResultPublicationUnitOfWork>(
             serviceProvider => serviceProvider.GetRequiredService<
                 SurveyResultPublicationDbContext>());
+
+        services.AddDbContext<SurveyComboImportDbContext>(
+            (serviceProvider, options) =>
+            {
+                var dataSource =
+                    serviceProvider.GetRequiredService<NpgsqlDataSource>();
+                options.UseNpgsql(
+                    dataSource,
+                    npgsql =>
+                    {
+                        npgsql.UseNetTopologySuite();
+                        PostgreSqlEnumMappings.ConfigureOptions(npgsql);
+                    });
+            });
+
+        services.AddScoped<AgriDrone.IntegrationContracts.Health.IComboAnalysisPendingImport, Health.ComboAnalysisPendingImport>();
+        services.AddScoped<IIntegrationMessageHandler<AgriDrone.IntegrationContracts.Health.ComboAnalysisReadyV1>, Health.ComboAnalysisReadyV1Handler>();
+        services.AddIntegrationConsumer<Health.ComboAnalysisReadyV1Processor>(IntegrationConsumerNames.Be1ComboAnalysisReadyV1);
 
         services.AddScoped<AgriDrone.IntegrationContracts.Health.IPlantHealthPendingImport, Health.PlantHealthPendingImport>();
         services.AddScoped<IIntegrationMessageHandler<AgriDrone.IntegrationContracts.Health.PlantHealthAnalysisReadyV4>, Health.PlantHealthAnalysisReadyV4Handler>();
@@ -321,6 +383,10 @@ public static class DependencyInjection
             SurveyPaymentProcessingRepository>();
         services.AddScoped<ISurveyPaymentProcessingOutbox,
             SurveyPaymentProcessingOutbox>();
+        services.AddScoped<IV3BalanceCheckoutTransaction,
+            V3BalanceCheckoutTransaction>();
+        services.AddScoped<IV3FundingReconciliationTransaction,
+            V3FundingReconciliationTransaction>();
 
         return services;
     }

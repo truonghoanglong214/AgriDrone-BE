@@ -25,6 +25,8 @@ public sealed class DroneMission : AggregateRoot
 
     public Guid? CaptureAttemptId { get; private set; }
 
+    public Guid UploadRevisionId { get; private set; }
+
     public MissionPurpose? Purpose { get; private set; }
 
     public Guid? PreparationOperationId { get; private set; }
@@ -799,6 +801,18 @@ public sealed class DroneMission : AggregateRoot
         UpdatedAt = changedAt;
     }
 
+    public void ReopenCaptureUpload(Guid uploadRevisionId, DateTimeOffset changedAt)
+    {
+        DomainGuard.NotEmpty(uploadRevisionId);
+        if (!CaptureAttemptId.HasValue)
+            throw new InvalidOperationException("Only a capture mission can start a replacement upload.");
+
+        EnsureStatus(MissionStatus.ReadyForProcessing);
+        ResetUpload(changedAt);
+        UploadRevisionId = uploadRevisionId;
+        ClearFlightRoute(changedAt);
+    }
+
     public void MarkAwaitingReview(DateTimeOffset changedAt)
     {
         DomainGuard.Utc(changedAt);
@@ -953,6 +967,30 @@ public sealed class DroneMission : AggregateRoot
         if (SurveyOrderId != surveyOrderId)
         {
             return DroneMissionApprovalOutcome.Conflict;
+        }
+
+        if (Purpose == global::AgriDrone.Modules.Missions.Domain.Missions.MissionPurpose.Capture)
+        {
+            if (InternallyApprovedMapVersionId.HasValue)
+            {
+                return InternallyApprovedMapVersionId == farmBaseMapVersionId && MappingApprovalId == approvalId
+                    ? DroneMissionApprovalOutcome.NoChange
+                    : DroneMissionApprovalOutcome.Conflict;
+            }
+
+            if (!CaptureAttemptId.HasValue || Status is MissionStatus.Cancelled or MissionStatus.FlightFailed)
+            {
+                return DroneMissionApprovalOutcome.Conflict;
+            }
+
+            InternallyApprovedMapVersionId = farmBaseMapVersionId;
+            MappingApprovalId = approvalId;
+            MapInternallyApprovedAt = approvedAt;
+            if (approvedAt > UpdatedAt)
+            {
+                UpdatedAt = approvedAt;
+            }
+            return DroneMissionApprovalOutcome.Applied;
         }
 
         if (Purpose == global::AgriDrone.Modules.Missions.Domain.Missions.MissionPurpose.BaselineMapping)

@@ -58,6 +58,11 @@ namespace AgriDrone.Modules.Identity.Infrastructure.Authentication
                 request.SystemRoles.Select(role =>
                     new Claim(AgriDroneClaimTypes.SystemRole, role)));
 
+            if (request.RefreshSessionId is Guid sessionId)
+            {
+                claims.Add(new Claim(AgriDroneClaimTypes.RefreshSessionId, sessionId.ToString()));
+            }
+
             var key = new SymmetricSecurityKey(
                 Encoding.UTF8.GetBytes(
                     _options.Secret));

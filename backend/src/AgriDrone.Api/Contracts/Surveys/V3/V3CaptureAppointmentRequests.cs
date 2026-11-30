@@ -42,6 +42,26 @@ public sealed record PrepareV3CaptureAttemptRequest(
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: StringLength(500)] string? Reason = null);
 
+public sealed record PostponeV3CaptureAfterPreflightFailureRequest(
+    [param: Required] Guid? AppointmentId,
+    [param: Required] uint? ExpectedOrderVersion,
+    [param: Required] uint? ExpectedAttemptVersion,
+    [param: Required] uint? ExpectedAppointmentVersion,
+    [param: Required] uint? ExpectedMissionVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required, StringLength(500, MinimumLength = 1)] string Reason);
+
+public sealed record ScheduleV3DiseaseCaptureRequest(
+    [param: Required] Guid? DroneId,
+    [param: Required, Range(typeof(uint), "1", "4294967295")] uint? ExpectedOrderVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required] DateOnly? ScheduledDate);
+
+public sealed record RescheduleV3DiseaseCaptureRequest(
+    [param: Required] Guid? DroneId,
+    [param: Required, Range(typeof(uint), "1", "4294967295")] uint? ExpectedOrderVersion,
+    [param: Required] DateOnly? ScheduledDate);
+
 public sealed record StartV3CaptureFlightRequest(
     [param: Required] Guid? MissionId,
     [param: Required] uint? ExpectedOrderVersion,
@@ -83,6 +103,16 @@ public sealed record FreezeV3CaptureManifestRequest(
     [param: Required] Guid? OperationId,
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint);
 
+public sealed record ReopenV3CaptureManifestRequest(
+    [param: Required] Guid? ManifestId,
+    [param: Required] uint? ExpectedOrderVersion,
+    [param: Required] uint? ExpectedAttemptVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
+    [param: Required, StringLength(500, MinimumLength = 1)] string Reason,
+    bool ReplaceApprovedInput = false,
+    bool DiscardPreviousMedia = false);
+
 public sealed record ApproveV3CaptureInputRequest(
     [param: Required] Guid? ManifestId,
     [param: Required, StringLength(128, MinimumLength = 1)] string ManifestFingerprint,
@@ -92,6 +122,14 @@ public sealed record ApproveV3CaptureInputRequest(
     [param: Required] Guid? OperationId,
     [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
     [param: StringLength(500)] string? Notes = null);
+
+public sealed record RejectV3CaptureQualityRequest(
+    [param: Required] uint? ExpectedOrderVersion,
+    [param: Required] uint? ExpectedAttemptVersion,
+    [param: Required] Guid? OperationId,
+    [param: Required, StringLength(128, MinimumLength = 1)] string PayloadFingerprint,
+    [param: Required, StringLength(500, MinimumLength = 1)] string Reason,
+    [param: Required, StringLength(500, MinimumLength = 1)] string TechnicalQualityEvidence);
 
 public sealed record CreateV3QualityReflightRequest(
     [param: Required] Guid? DroneId,

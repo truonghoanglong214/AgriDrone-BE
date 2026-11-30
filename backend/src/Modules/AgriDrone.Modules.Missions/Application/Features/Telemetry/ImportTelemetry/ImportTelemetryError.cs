@@ -24,11 +24,15 @@ internal static class ImportTelemetryError
             "Mission start and end timestamps are required " +
             "before telemetry can be imported.");
 
-    public static AppError TimestampOutsideMission() =>
-        AppError.Validation(
-            "TelemetryImport.TimestampOutsideMission",
-            "Telemetry timestamps must be within the " +
-            "Mission flight interval.");
+    public static AppError CaptureUploadClosed() =>
+        AppError.Conflict(
+            "TelemetryImport.CaptureUploadClosed",
+            "This V3 capture upload is closed. Reopen the input manifest before importing telemetry.");
+
+    public static AppError NewOperationRequired() =>
+        AppError.Conflict(
+            "TelemetryImport.NewOperationRequired",
+            "The operation belongs to a previous upload revision. Use a new Idempotency-Key.");
 
     public static AppError ConcurrentUpdate() =>
         AppError.Conflict(

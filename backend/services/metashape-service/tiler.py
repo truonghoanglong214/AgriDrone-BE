@@ -7,7 +7,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 import rasterio
-from rasterio.warp import transform_bounds
+from rasterio.transform import Affine
+from rasterio.warp import transform as warp_transform, transform_bounds
 from rasterio.windows import Window, bounds as window_bounds
 try:
     from shapely.geometry import box, shape
@@ -16,6 +17,32 @@ except ImportError:
     shape = None
 
 logger = logging.getLogger("tiler")
+
+
+def _is_wgs84(crs: Any) -> bool:
+    if not crs:
+        return True
+    return crs.to_epsg() == 4326 or crs.to_string() == "EPSG:4326"
+
+
+def _compute_wgs84_tile_transform(win: Window, src_transform: Affine, src_crs: Any) -> Affine:
+    """Computes an EPSG:4326 affine transform for the tile window so pixel_to_gps always yields WGS84 degrees."""
+    tile_transform = rasterio.windows.transform(win, src_transform)
+    if _is_wgs84(src_crs) or win.width <= 0 or win.height <= 0:
+        return tile_transform
+
+    x0, y0 = tile_transform * (0.0, 0.0)
+    x1, y1 = tile_transform * (float(win.width), 0.0)
+    x2, y2 = tile_transform * (0.0, float(win.height))
+    lons, lats = warp_transform(src_crs, "EPSG:4326", [x0, x1, x2], [y0, y1, y2])
+
+    a = (lons[1] - lons[0]) / float(win.width)
+    b = (lons[2] - lons[0]) / float(win.height)
+    c = lons[0]
+    d = (lats[1] - lats[0]) / float(win.width)
+    e = (lats[2] - lats[0]) / float(win.height)
+    f = lats[0]
+    return Affine(a, b, c, d, e, f)
 
 
 def slice_geotiff(
@@ -27,7 +54,8 @@ def slice_geotiff(
     polygon_geojson: Optional[Dict[str, Any]] = None,
     image_format: str = "JPEG",
     quality: int = 90,
-    min_valid_pixel_ratio: float = 0.05
+    min_valid_pixel_ratio: float = 0.05,
+    strict_polygon: bool = False
 ) -> Tuple[int, List[Dict[str, Any]]]:
     """
     Slices a large GeoTIFF into manageable chips using rasterio Windowed Reading.
@@ -59,7 +87,12 @@ def slice_geotiff(
             if geom_dict:
                 polygon_geom = shape(geom_dict)
                 logger.info(f"Loaded polygon filter geometry: {polygon_geom.geom_type}")
+            if strict_polygon and (polygon_geom is None or polygon_geom.is_empty or
+                                   not polygon_geom.is_valid or polygon_geom.geom_type not in ("Polygon", "MultiPolygon")):
+                raise ValueError("Clipping geometry must be a valid Polygon or MultiPolygon.")
         except Exception as e:
+            if strict_polygon:
+                raise ValueError("Invalid clipping geometry.") from e
             logger.warning(f"Failed to parse polygon GeoJSON filter: {e}. Slicing entire grid.")
 
     tiles_manifest = []
@@ -94,7 +127,7 @@ def slice_geotiff(
                 win_left, win_bottom, win_right, win_top = window_bounds(win, src_transform)
 
                 # Convert to EPSG:4326 if needed
-                if src_crs and src_crs.to_string() != "EPSG:4326":
+                if not _is_wgs84(src_crs):
                     min_lon, min_lat, max_lon, max_lat = transform_bounds(
                         src_crs, "EPSG:4326", win_left, win_bottom, win_right, win_top
                     )
@@ -162,9 +195,9 @@ def slice_geotiff(
                 else:
                     img.save(tile_local_path, "PNG")
 
-                # Affine transform for this specific tile
-                # Pixel (px, py) on tile -> global image coordinate: (col_off + px, row_off + py)
-                tile_transform = rasterio.windows.transform(win, src_transform)
+                # Affine transform in EPSG:4326 for this specific tile
+                # Pixel (px, py) on tile -> WGS84 (lon, lat)
+                tile_transform = _compute_wgs84_tile_transform(win, src_transform, src_crs)
 
                 tile_meta = {
                     "tile_index": tile_index,

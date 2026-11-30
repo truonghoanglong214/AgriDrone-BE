@@ -28,6 +28,47 @@ public record PrepareCaptureAttemptResult(
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
+public record PostponeCaptureAfterPreflightFailureRequest(
+    Guid OrderId,
+    Guid AttemptId,
+    Guid AppointmentId,
+    uint ExpectedOrderVersion,
+    uint ExpectedAttemptVersion,
+    uint ExpectedAppointmentVersion,
+    uint ExpectedMissionVersion,
+    Guid ActorId,
+    Guid CorrelationId,
+    Guid OperationId,
+    string Reason);
+
+public record PostponeCaptureAfterPreflightFailureResult(
+    bool Success,
+    Guid OrderId,
+    Guid AttemptId,
+    Guid AppointmentId,
+    Guid? MissionId = null,
+    bool IsReplay = false,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
+public record ScheduleDiseaseCaptureRequest(
+    Guid OrderId,
+    uint ExpectedOrderVersion,
+    Guid ActorId,
+    Guid DroneId,
+    DateOnly ScheduledDate,
+    Guid CorrelationId,
+    Guid OperationId);
+
+public record RescheduleDiseaseCaptureRequest(
+    Guid OrderId,
+    Guid AttemptId,
+    uint ExpectedOrderVersion,
+    Guid ActorId,
+    Guid DroneId,
+    DateOnly ScheduledDate,
+    Guid CorrelationId);
+
 public record StartCaptureFlightRequest(
     Guid OrderId,
     uint ExpectedOrderVersion,
@@ -111,6 +152,54 @@ public record FreezeCaptureInputManifestResult(
     string Status,
     uint Version,
     string? ErrorCode = null,
+    string? ErrorMessage = null,
+    Guid? ProcessingJobId = null,
+    uint? OrderVersion = null);
+
+public record ReopenCaptureInputManifestRequest(
+    Guid OrderId,
+    uint ExpectedOrderVersion,
+    Guid AttemptId,
+    uint ExpectedAttemptVersion,
+    Guid ManifestId,
+    Guid ActorId,
+    Guid CorrelationId,
+    Guid OperationId,
+    string PayloadFingerprint,
+    string Reason,
+    bool ReplaceApprovedInput = false,
+    bool DiscardPreviousMedia = false);
+
+public record ReopenCaptureInputManifestResult(
+    bool Success,
+    Guid AttemptId,
+    Guid MissionId,
+    Guid SupersededManifestId,
+    string Status,
+    uint Version,
+    uint OrderVersion,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
+public record RejectCaptureQualityRequest(
+    Guid OrderId,
+    uint ExpectedOrderVersion,
+    Guid AttemptId,
+    uint ExpectedAttemptVersion,
+    Guid ActorId,
+    Guid CorrelationId,
+    Guid OperationId,
+    string PayloadFingerprint,
+    string Reason,
+    string TechnicalQualityEvidence);
+
+public record RejectCaptureQualityResult(
+    bool Success,
+    Guid AttemptId,
+    string Status,
+    uint Version,
+    uint OrderVersion,
+    string? ErrorCode = null,
     string? ErrorMessage = null);
 
 public record ApproveCaptureInputRequest(
@@ -133,6 +222,24 @@ public record ApproveCaptureInputResult(
     Guid ApprovalId,
     string Status,
     uint Version,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
+public record RecoverCaptureMissionRequest(
+    Guid OrderId,
+    Guid AttemptId,
+    Guid ActorId,
+    Guid CorrelationId);
+
+public record RecoverCaptureMissionResult(
+    bool Success,
+    Guid AttemptId,
+    Guid MissionId,
+    Guid ApprovalId,
+    Guid ManifestId,
+    Guid ProcessingJobId,
+    uint MissionVersion,
+    bool AlreadyReady,
     string? ErrorCode = null,
     string? ErrorMessage = null);
 
@@ -213,8 +320,24 @@ public record RecordCaptureNoShowResult(
 
 public interface ISurveyCaptureExecutionCoordinator
 {
+    Task<CaptureDroneSelection?> GetDroneSelectionAsync(
+        Guid orderId, Guid actorId, DateTimeOffset? startAt, DateTimeOffset? endAt,
+        CancellationToken cancellationToken = default) => Task.FromResult<CaptureDroneSelection?>(null);
+
     Task<PrepareCaptureAttemptResult> PrepareAttemptAsync(
         PrepareCaptureAttemptRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PostponeCaptureAfterPreflightFailureResult> PostponeAfterPreflightFailureAsync(
+        PostponeCaptureAfterPreflightFailureRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PrepareCaptureAttemptResult> ScheduleDiseaseCaptureAsync(
+        ScheduleDiseaseCaptureRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<PrepareCaptureAttemptResult> RescheduleDiseaseCaptureAsync(
+        RescheduleDiseaseCaptureRequest request,
         CancellationToken cancellationToken = default);
 
     Task<StartCaptureFlightResult> StartFlightAsync(
@@ -233,8 +356,20 @@ public interface ISurveyCaptureExecutionCoordinator
         FreezeCaptureInputManifestRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<ReopenCaptureInputManifestResult> ReopenInputManifestAsync(
+        ReopenCaptureInputManifestRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<ApproveCaptureInputResult> ApproveInputAsync(
         ApproveCaptureInputRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<RecoverCaptureMissionResult> RecoverApprovedMissionAsync(
+        RecoverCaptureMissionRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<RejectCaptureQualityResult> RejectCaptureQualityAsync(
+        RejectCaptureQualityRequest request,
         CancellationToken cancellationToken = default);
 
     Task<CreateQualityReflightResult> CreateQualityReflightAsync(
@@ -249,3 +384,6 @@ public interface ISurveyCaptureExecutionCoordinator
         RecordCaptureNoShowRequest request,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record CaptureDroneSelection(
+    Guid FarmId, DateTimeOffset StartAt, DateTimeOffset EndAt, bool MapsPoles, bool ScreensDisease);

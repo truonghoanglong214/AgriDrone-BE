@@ -23,6 +23,7 @@ using AgriDrone.SharedInfrastructure.Messaging;
 using AgriDrone.SharedInfrastructure.Messaging.Consumers;
 using AgriDrone.SharedInfrastructure.Persistence;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
+using AgriDrone.Modules.Missions.Application.Features.Processing;
 using AgriDrone.Modules.Missions.Infrastructure.Processing;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -86,7 +87,9 @@ public static class DependencyInjection
         services.AddScoped<IMissionPlantGpsStore, MissionPlantGpsStore>();
         services.AddScoped<IMissionPlantGpsPublisher, MissionPlantGpsPublisher>();
         services.AddScoped<IMissionPlantHealthPublisher, MissionPlantHealthPublisher>();
+        services.AddScoped<IMissionComboAnalysisPublisher, MissionComboAnalysisPublisher>();
         services.AddScoped<IPlantHealthSourceContextQuery, PlantHealthSourceContextQuery>();
+        services.AddScoped<IComboAnalysisSourceContextQuery, ComboAnalysisSourceContextQuery>();
         services.AddScoped<IMissionStartedOutbox, MissionStartedOutbox>();
 
         services.AddScoped<
@@ -101,6 +104,9 @@ public static class DependencyInjection
             IDroneQueries,
             DroneQueries>();
 
+        services.TryAddScoped<
+            ISurveyOrderCommercialSnapshotQuery,
+            UnavailableSurveyOrderCommercialSnapshotQuery>();
         services.TryAddScoped<
             ISurveyOrderOperationalContextQuery,
             UnavailableSurveyOrderOperationalContextQuery>();
@@ -181,6 +187,9 @@ public static class DependencyInjection
         services.AddSingleton<IMissionProcessingQueue, MissionProcessingQueue>();
         services.AddScoped<IMissionProcessor, MissionProcessor>();
         services.AddHostedService<MissionProcessingBackgroundService>();
+        services.AddScoped<MissionImageJobStore>();
+        services.AddScoped<IMissionDiseaseJobProcessor, MissionDiseaseJobProcessor>();
+        services.AddHostedService<MissionImageJobWorker>();
 
         return services;
     }

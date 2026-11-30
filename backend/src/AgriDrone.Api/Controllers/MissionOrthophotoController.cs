@@ -1,3 +1,4 @@
+using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Api.Contracts.Missions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Application.Features.Processing;
@@ -14,7 +15,8 @@ namespace AgriDrone.Api.Controllers;
 [Authorize]
 public sealed class MissionOrthophotoController(
     ISender sender,
-    ISystemManagerAccessService managerAccessService)
+    ISystemManagerAccessService managerAccessService,
+    IObjectStorage objectStorage)
     : ControllerBase
 {
     /// <summary>
@@ -152,7 +154,8 @@ public sealed class MissionOrthophotoController(
                 value.TifUrl,
                 value.Bounds,
                 value.Corners,
-                value.ErrorMessage)));
+                value.ErrorMessage,
+                value.Stage)));
     }
 
     /// <summary>
@@ -160,53 +163,63 @@ public sealed class MissionOrthophotoController(
     /// </summary>
     [HttpPost("api/missions/{missionId:guid}/farms/{farmId:guid}/tiling-slice")]
     [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
-    public async Task<IResult> SliceTiles(
-        [FromRoute] Guid farmId,
-        [FromRoute] Guid missionId,
-        [FromBody] SliceMissionTilesRequest? request,
+    [ProducesResponseType<MissionTilingJobResponse>(StatusCodes.Status202Accepted)]
+    public async Task<IResult> SliceTiles(Guid farmId, Guid missionId,
+        [FromBody] SliceMissionTilesRequest? request, CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+            return Results.Forbid();
+
+        var req = request ?? new SliceMissionTilesRequest();
+        var result = await sender.Send(new SliceMissionTilesCommand(tenantId, farmId, missionId,
+            req.TileSize, req.Overlap, req.DualScale, req.PolygonGeoJson, req.TifStorageKey), cancellationToken);
+        return result.ToHttpResult(HttpContext, job => Results.Accepted(
+            Url.RouteUrl("GetMissionTilingJob", new { missionId, farmId, jobId = job.JobId }), job));
+    }
+
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/tiling-slice/jobs/{jobId:guid}", Name = "GetMissionTilingJob")]
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/tiling-slice/jobs/latest")]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType<MissionTilingJobResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetTilingJob(Guid farmId, Guid missionId, [FromRoute] Guid? jobId,
         CancellationToken cancellationToken)
     {
         var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
         if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
-        {
             return Results.Forbid();
-        }
 
-        var req = request ?? new SliceMissionTilesRequest();
-        var command = new SliceMissionTilesCommand(
-            tenantId,
-            farmId,
-            missionId,
-            req.TileSize,
-            req.Overlap,
-            req.DualScale,
-            req.PolygonGeoJson,
-            req.TifStorageKey,
-            req.UploadToMinio);
+        Response.Headers.CacheControl = "no-store";
+        var result = await sender.Send(new GetMissionTilingJobQuery(tenantId, farmId, missionId, jobId), cancellationToken);
+        return result.ToHttpResult(HttpContext, job => Results.Ok(job.Result is { } output
+            ? job with { Result = output with { Tiles = output.Tiles.Select(tile => tile with
+                {
+                    Url = Url.RouteUrl("GetMissionTilingTile", new { missionId, farmId, jobId = job.JobId, fileName = tile.FileName })
+                }).ToArray() } }
+            : job));
+    }
 
-        var result = await sender.Send(command, cancellationToken);
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/tiling-slice/jobs/{jobId:guid}/tiles/{fileName}", Name = "GetMissionTilingTile")]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    public async Task<IResult> GetTilingTile(Guid farmId, Guid missionId, Guid jobId, string fileName,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+            return Results.Forbid();
 
-        return result.ToHttpResult(
-            HttpContext,
-            value => Results.Ok(new SliceMissionTilesResponse(
-                value.MissionId,
-                value.TotalTiles,
-                value.TotalTiles640,
-                value.TotalTiles1280,
-                value.DualScale,
-                value.Tiles.Select(t => new MissionTileItemResponse(
-                    t.TileIndex,
-                    t.TileSize,
-                    t.ColOff,
-                    t.RowOff,
-                    t.Width,
-                    t.Height,
-                    t.FileName,
-                    t.StorageKey,
-                    t.Url,
-                    t.Bounds,
-                    t.Corners,
-                    t.AffineTransform)).ToList())));
+        var result = await sender.Send(new GetMissionTilingJobQuery(tenantId, farmId, missionId, jobId), cancellationToken);
+        if (result.IsFailure)
+            return result.ToHttpResult(HttpContext, Results.Ok);
+
+        var output = result.Value.Result;
+        var tile = output?.Tiles.SingleOrDefault(tile => tile.FileName == fileName);
+        if (tile?.StorageKey is not { } key || output?.StorageBucket is not { } bucket)
+            return Results.NotFound();
+
+        Response.Headers.CacheControl = "no-store";
+        var uri = await objectStorage.CreateDownloadUriAsync($"minio://{bucket}/{key}", TimeSpan.FromMinutes(15), cancellationToken);
+        return Results.Redirect(uri.AbsoluteUri);
     }
 
     /// <summary>
@@ -214,6 +227,7 @@ public sealed class MissionOrthophotoController(
     /// </summary>
     [HttpPost("api/missions/{missionId:guid}/farms/{farmId:guid}/yolo-detect")]
     [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType<MissionYoloJobResponse>(StatusCodes.Status202Accepted)]
     public async Task<IResult> DetectTrees(
         [FromRoute] Guid farmId,
         [FromRoute] Guid missionId,
@@ -237,7 +251,61 @@ public sealed class MissionOrthophotoController(
             req.AnchorLat,
             req.AnchorLon,
             req.CustomAngleDeg,
-            req.PolygonGeoJson);
+            req.PolygonGeoJson,
+            req.TilingJobId);
+
+        var result = await sender.Send(command, cancellationToken);
+
+        return result.ToHttpResult(HttpContext, job => Results.Accepted(
+            Url.RouteUrl("GetMissionYoloJob", new { missionId, farmId, jobId = job.JobId }), job));
+    }
+
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/yolo-detect/jobs/{jobId:guid}", Name = "GetMissionYoloJob")]
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/yolo-detect/jobs/latest")]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType<MissionYoloJobResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetYoloJob(Guid farmId, Guid missionId, [FromRoute] Guid? jobId,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+            return Results.Forbid();
+
+        Response.Headers.CacheControl = "no-store";
+        var result = await sender.Send(new GetMissionYoloJobQuery(tenantId, farmId, missionId, jobId), cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>
+    /// Chuẩn hóa Hàng &amp; Cột: tính lại hàng/cột + cây khuyết cho danh sách cây hiện có (đã sửa tay) mà không quét YOLO lại.
+    /// Cây neo (nếu có) luôn là Hàng 1 - Cột 1.
+    /// </summary>
+    [HttpPost("api/missions/{missionId:guid}/farms/{farmId:guid}/yolo-recalculate-grid")]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    public async Task<IResult> RecalculateTreeGrid(
+        [FromRoute] Guid farmId,
+        [FromRoute] Guid missionId,
+        [FromBody] RecalculateMissionTreeGridRequest request,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+        {
+            return Results.Forbid();
+        }
+
+        var command = new RecalculateMissionTreeGridCommand(
+            tenantId,
+            farmId,
+            missionId,
+            (request.ActiveTrees ?? []).Select(t => new TreeDetectionItem(
+                t.Id, t.Row, t.Col, t.Lat, t.Lon, t.Confidence, t.Status, t.Source, t.IsAnchor)).ToList(),
+            request.RowSpacing,
+            request.ColSpacing,
+            request.AnchorLat,
+            request.AnchorLon,
+            request.CustomAngleDeg,
+            request.PolygonGeoJson);
 
         var result = await sender.Send(command, cancellationToken);
 
@@ -258,7 +326,8 @@ public sealed class MissionOrthophotoController(
                 value.ActiveTrees.Select(t => new DetectedTreeItemResponse(
                     t.Id, t.Row, t.Col, t.Lat, t.Lon, t.Confidence, t.Status, t.Source, t.IsAnchor)).ToList(),
                 value.MissingTrees.Select(t => new DetectedTreeItemResponse(
-                    t.Id, t.Row, t.Col, t.Lat, t.Lon, t.Confidence, t.Status, t.Source, t.IsAnchor)).ToList())));
+                    t.Id, t.Row, t.Col, t.Lat, t.Lon, t.Confidence, t.Status, t.Source, t.IsAnchor)).ToList(),
+                value.DetectedBearingDeg)));
     }
 
     /// <summary>
@@ -290,6 +359,7 @@ public sealed class MissionOrthophotoController(
     /// </summary>
     [HttpPost("api/missions/{missionId:guid}/farms/{farmId:guid}/disease-detect")]
     [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType<MissionDiseaseJobResponse>(StatusCodes.Status202Accepted)]
     public async Task<IResult> DetectDiseases(
         [FromRoute] Guid farmId,
         [FromRoute] Guid missionId,
@@ -303,36 +373,7 @@ public sealed class MissionOrthophotoController(
         }
 
         var req = request ?? new DetectMissionDiseasesRequest();
-
-        object? polygon = null;
-        if (req.PolygonGeoJson is System.Text.Json.JsonElement je)
-        {
-            if (je.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                polygon = je;
-            }
-            else if (je.ValueKind == System.Text.Json.JsonValueKind.String)
-            {
-                var s = je.GetString()?.Trim();
-                if (!string.IsNullOrWhiteSpace(s) &&
-                    !s.Equals("string", StringComparison.OrdinalIgnoreCase) &&
-                    !s.Equals("null", StringComparison.OrdinalIgnoreCase))
-                {
-                    try
-                    {
-                        using var doc = System.Text.Json.JsonDocument.Parse(s);
-                        if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
-                        {
-                            polygon = doc.RootElement.Clone();
-                        }
-                    }
-                    catch
-                    {
-                        polygon = null;
-                    }
-                }
-            }
-        }
+        var polygon = ParsePolygonGeoJson(req.PolygonGeoJson);
 
         var command = new DetectMissionDiseasesCommand(
             tenantId,
@@ -346,29 +387,66 @@ public sealed class MissionOrthophotoController(
 
         var result = await sender.Send(command, cancellationToken);
 
-        return result.ToHttpResult(
-            HttpContext,
-            value => Results.Ok(new DetectMissionDiseasesResponse(
-                value.MissionId,
-                value.ModelName,
-                value.TotalImagesScanned,
-                value.TotalDetections,
-                value.DiseaseSummary,
-                value.CsvDownloadUrl,
-                value.Detections.Select(d => new DiseaseDetectionItemResponse(
-                    d.Id,
-                    d.ClassId,
-                    d.ClassName,
-                    d.Lat,
-                    d.Lon,
-                    d.Confidence,
-                    d.BboxX,
-                    d.BboxY,
-                    d.BboxW,
-                    d.BboxH,
-                    d.ImageName,
-                    d.CropImageUrl,
-                    d.AnnotatedImageUrl)).ToList(),
-                value.AnnotatedImageUrls)));
+        return result.ToHttpResult(HttpContext, job => Results.Accepted(
+            Url.RouteUrl("GetMissionDiseaseJob", new { missionId, farmId, jobId = job.JobId }), job));
+    }
+
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/disease-detect/jobs/{jobId:guid}", Name = "GetMissionDiseaseJob")]
+    [HttpGet("api/missions/{missionId:guid}/farms/{farmId:guid}/disease-detect/jobs/latest")]
+    [Authorize(Policy = AccessAuthorizationPolicies.SystemManager)]
+    [ProducesResponseType<MissionDiseaseJobResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetDiseaseJob(
+        [FromRoute] Guid farmId,
+        [FromRoute] Guid missionId,
+        [FromRoute] Guid? jobId,
+        CancellationToken cancellationToken)
+    {
+        var access = await managerAccessService.ResolveFarmAccessAsync(farmId, cancellationToken);
+        if (!access.IsAllowed || access.TenantId is not Guid tenantId || access.FarmId != farmId)
+        {
+            return Results.Forbid();
+        }
+
+        Response.Headers.CacheControl = "no-store";
+        var result = await sender.Send(
+            new GetMissionDiseaseJobQuery(tenantId, farmId, missionId, jobId), cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    private static System.Text.Json.JsonElement? ParsePolygonGeoJson(System.Text.Json.JsonElement? element)
+    {
+        if (element is not System.Text.Json.JsonElement je)
+        {
+            return null;
+        }
+
+        if (je.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            return je;
+        }
+
+        if (je.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var s = je.GetString()?.Trim();
+            if (!string.IsNullOrWhiteSpace(s) &&
+                !s.Equals("string", StringComparison.OrdinalIgnoreCase) &&
+                !s.Equals("null", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(s);
+                    if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    {
+                        return doc.RootElement.Clone();
+                    }
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+
+        return null;
     }
 }

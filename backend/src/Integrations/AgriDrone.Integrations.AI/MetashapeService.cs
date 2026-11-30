@@ -259,6 +259,9 @@ public sealed class MetashapeService(
         bool dualScale = true,
         object? polygonGeoJson = null,
         bool uploadToMinio = false,
+        Guid? tilingJobId = null,
+        Guid? tilingRunId = null,
+        string? sourceSha256 = null,
         CancellationToken cancellationToken = default)
     {
         try
@@ -272,14 +275,17 @@ public sealed class MetashapeService(
                 overlap,
                 dual_scale = dualScale,
                 polygon_geojson = polygonGeoJson,
-                upload_to_minio = uploadToMinio
+                upload_to_minio = uploadToMinio,
+                tiling_job_id = tilingJobId,
+                tiling_run_id = tilingRunId,
+                source_sha256 = sourceSha256
             };
 
             var json = JsonSerializer.Serialize(payload, JsonOpts);
             var requestUri = $"{_options.Endpoint.TrimEnd('/')}/api/v1/tiling/slice";
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
+            using var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             if (!response.IsSuccessStatusCode)
@@ -362,7 +368,9 @@ public sealed class MetashapeService(
                 total640,
                 total1280,
                 dual,
-                tileItems);
+                tileItems,
+                ManifestStorageKey: root.TryGetProperty("manifest_storage_key", out var manifest) ? manifest.GetString() : null,
+                StorageBucket: root.TryGetProperty("storage_bucket", out var bucket) ? bucket.GetString() : null);
         }
         catch (Exception ex)
         {
@@ -389,6 +397,7 @@ public sealed class MetashapeService(
         double? anchorLat = null,
         double? anchorLon = null,
         double? customAngleDeg = null,
+        string? tileManifestStorageKey = null,
         CancellationToken cancellationToken = default)
     {
         try
@@ -403,14 +412,15 @@ public sealed class MetashapeService(
                 anchor_lat = anchorLat,
                 anchor_lon = anchorLon,
                 custom_angle_deg = customAngleDeg,
-                polygon_geojson = CleanPolygonGeoJson(polygonGeoJson)
+                polygon_geojson = CleanPolygonGeoJson(polygonGeoJson),
+                tile_manifest_storage_key = tileManifestStorageKey
             };
 
             var json = JsonSerializer.Serialize(payload, JsonOpts);
             var requestUri = $"{_options.Endpoint.TrimEnd('/')}/api/v1/yolo/detect-mission";
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
+            using var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 
             if (!response.IsSuccessStatusCode)
@@ -430,66 +440,7 @@ public sealed class MetashapeService(
                     $"YOLO detection error ({response.StatusCode}): {responseBody}");
             }
 
-            using var doc = JsonDocument.Parse(responseBody);
-            var root = doc.RootElement;
-
-            var modelName = root.TryGetProperty("model_name", out var mn) ? mn.GetString() ?? "" : "";
-            var totalScanned = root.TryGetProperty("total_tiles_scanned", out var ts) ? ts.GetInt32() : 0;
-            var totalRaw = root.TryGetProperty("total_raw_detections", out var tr) ? tr.GetInt32() : 0;
-            var totalUnique = root.TryGetProperty("total_unique_trees", out var tu) ? tu.GetInt32() : 0;
-            var totalMissing = root.TryGetProperty("total_missing_trees", out var tm) ? tm.GetInt32() : 0;
-            double? sugRow = root.TryGetProperty("suggested_row_spacing", out var sr) && sr.ValueKind == JsonValueKind.Number ? sr.GetDouble() : null;
-            double? sugCol = root.TryGetProperty("suggested_col_spacing", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null;
-            var maxRow = root.TryGetProperty("max_row", out var mr) ? mr.GetInt32() : 0;
-            var maxCol = root.TryGetProperty("max_col", out var mc) ? mc.GetInt32() : 0;
-            var csvUrl = root.TryGetProperty("csv_download_url", out var cu) ? cu.GetString() : null;
-
-            static List<TreeDetectionItem> ParseTrees(JsonElement element)
-            {
-                var list = new List<TreeDetectionItem>();
-                if (element.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var item in element.EnumerateArray())
-                    {
-                        var id = item.GetProperty("id").GetString() ?? "";
-                        var row = item.GetProperty("row").GetInt32();
-                        var col = item.GetProperty("col").GetInt32();
-                        var lat = item.GetProperty("lat").GetDouble();
-                        var lon = item.GetProperty("lon").GetDouble();
-                        var conf = item.TryGetProperty("confidence", out var c) ? c.GetDouble() : 1.0;
-                        var st = item.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
-                        var src = item.TryGetProperty("source", out var srcElem) ? srcElem.GetString() ?? "" : "";
-                        var isAnchor = item.TryGetProperty("is_anchor", out var a) && a.GetBoolean();
-
-                        list.Add(new TreeDetectionItem(id, row, col, lat, lon, conf, st, src, isAnchor));
-                    }
-                }
-                return list;
-            }
-
-            var activeTrees = root.TryGetProperty("active_trees", out var atElem)
-                ? ParseTrees(atElem)
-                : new List<TreeDetectionItem>();
-
-            var missingTrees = root.TryGetProperty("missing_trees", out var mtElem)
-                ? ParseTrees(mtElem)
-                : new List<TreeDetectionItem>();
-
-            return new DetectMissionTreesResult(
-                true,
-                missionId,
-                modelName,
-                totalScanned,
-                totalRaw,
-                totalUnique,
-                totalMissing,
-                sugRow,
-                sugCol,
-                maxRow,
-                maxCol,
-                csvUrl,
-                activeTrees,
-                missingTrees);
+            return ParseDetectMissionTreesResponse(missionId, responseBody);
         }
         catch (Exception ex)
         {
@@ -503,6 +454,156 @@ public sealed class MetashapeService(
                 Array.Empty<TreeDetectionItem>(),
                 ex.Message);
         }
+    }
+
+    public async Task<DetectMissionTreesResult> RecalculateTreeGridAsync(
+        Guid missionId,
+        IReadOnlyList<TreeDetectionItem> activeTrees,
+        double rowSpacing = 2.8,
+        double colSpacing = 2.5,
+        object? polygonGeoJson = null,
+        double? anchorLat = null,
+        double? anchorLon = null,
+        double? customAngleDeg = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var payload = new
+            {
+                mission_id = missionId.ToString("D"),
+                active_trees = activeTrees.Select(t => new
+                {
+                    id = t.Id,
+                    row = t.Row,
+                    col = t.Col,
+                    lat = t.Lat,
+                    lon = t.Lon,
+                    confidence = t.Confidence,
+                    status = t.Status,
+                    source = t.Source,
+                    is_anchor = t.IsAnchor
+                }).ToList(),
+                row_spacing = rowSpacing,
+                col_spacing = colSpacing,
+                anchor_lat = anchorLat,
+                anchor_lon = anchorLon,
+                custom_angle_deg = customAngleDeg,
+                polygon_geojson = CleanPolygonGeoJson(polygonGeoJson)
+            };
+
+            var json = JsonSerializer.Serialize(payload, JsonOpts);
+            var requestUri = $"{_options.Endpoint.TrimEnd('/')}/api/v1/yolo/recalculate-grid";
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+            var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogError(
+                    "Tree grid recalculation failed with HTTP {Status}: {Body}",
+                    (int)response.StatusCode,
+                    responseBody);
+
+                return new DetectMissionTreesResult(
+                    false,
+                    missionId,
+                    string.Empty,
+                    0, 0, 0, 0, null, null, 0, 0, null,
+                    Array.Empty<TreeDetectionItem>(),
+                    Array.Empty<TreeDetectionItem>(),
+                    $"Recalculate grid error ({response.StatusCode}): {responseBody}");
+            }
+
+            return ParseDetectMissionTreesResponse(missionId, responseBody);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to recalculate tree grid for mission {MissionId}", missionId);
+            return new DetectMissionTreesResult(
+                false,
+                missionId,
+                string.Empty,
+                0, 0, 0, 0, null, null, 0, 0, null,
+                Array.Empty<TreeDetectionItem>(),
+                Array.Empty<TreeDetectionItem>(),
+                ex.Message);
+        }
+    }
+
+    private static DetectMissionTreesResult ParseDetectMissionTreesResponse(Guid missionId, string responseBody)
+    {
+        using var doc = JsonDocument.Parse(responseBody);
+        var root = doc.RootElement;
+
+        var modelName = root.TryGetProperty("model_name", out var mn) ? mn.GetString() ?? "" : "";
+        var totalScanned = root.TryGetProperty("total_tiles_scanned", out var ts) ? ts.GetInt32() : 0;
+        var totalRaw = root.TryGetProperty("total_raw_detections", out var tr) ? tr.GetInt32() : 0;
+        var totalUnique = root.TryGetProperty("total_unique_trees", out var tu) ? tu.GetInt32() : 0;
+        var totalMissing = root.TryGetProperty("total_missing_trees", out var tm) ? tm.GetInt32() : 0;
+        double? sugRow = root.TryGetProperty("suggested_row_spacing", out var sr) && sr.ValueKind == JsonValueKind.Number ? sr.GetDouble() : null;
+        double? sugCol = root.TryGetProperty("suggested_col_spacing", out var sc) && sc.ValueKind == JsonValueKind.Number ? sc.GetDouble() : null;
+        double? detectedBearing = root.TryGetProperty("detected_bearing_deg", out var db) && db.ValueKind == JsonValueKind.Number && double.IsFinite(db.GetDouble())
+            ? NormalizeBearingDeg(db.GetDouble())
+            : null;
+        var maxRow = root.TryGetProperty("max_row", out var mr) ? mr.GetInt32() : 0;
+        var maxCol = root.TryGetProperty("max_col", out var mc) ? mc.GetInt32() : 0;
+        var csvUrl = root.TryGetProperty("csv_download_url", out var cu) ? cu.GetString() : null;
+
+        static List<TreeDetectionItem> ParseTrees(JsonElement element)
+        {
+            var list = new List<TreeDetectionItem>();
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in element.EnumerateArray())
+                {
+                    var id = item.GetProperty("id").GetString() ?? "";
+                    var row = item.GetProperty("row").GetInt32();
+                    var col = item.GetProperty("col").GetInt32();
+                    var lat = item.GetProperty("lat").GetDouble();
+                    var lon = item.GetProperty("lon").GetDouble();
+                    var conf = item.TryGetProperty("confidence", out var c) ? c.GetDouble() : 1.0;
+                    var st = item.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
+                    var src = item.TryGetProperty("source", out var srcElem) ? srcElem.GetString() ?? "" : "";
+                    var isAnchor = item.TryGetProperty("is_anchor", out var a) && a.GetBoolean();
+
+                    list.Add(new TreeDetectionItem(id, row, col, lat, lon, conf, st, src, isAnchor));
+                }
+            }
+            return list;
+        }
+
+        var activeTrees = root.TryGetProperty("active_trees", out var atElem)
+            ? ParseTrees(atElem)
+            : new List<TreeDetectionItem>();
+
+        var missingTrees = root.TryGetProperty("missing_trees", out var mtElem)
+            ? ParseTrees(mtElem)
+            : new List<TreeDetectionItem>();
+
+        return new DetectMissionTreesResult(
+            true,
+            missionId,
+            modelName,
+            totalScanned,
+            totalRaw,
+            totalUnique,
+            totalMissing,
+            sugRow,
+            sugCol,
+            maxRow,
+            maxCol,
+            csvUrl,
+            activeTrees,
+            missingTrees,
+            DetectedBearingDeg: detectedBearing);
+    }
+
+    private static double NormalizeBearingDeg(double value)
+    {
+        var normalized = ((value % 360.0) + 360.0) % 360.0;
+        return normalized >= 360.0 ? 0.0 : normalized;
     }
 
     public async Task<(byte[] Bytes, string FileName)?> DownloadTreesCsvAsync(
@@ -627,7 +728,7 @@ public sealed class MetashapeService(
                 logger.LogError("Disease detection failed with HTTP {Status}: {Body}", (int)response.StatusCode, responseBody);
                 return new DetectMissionDiseasesResult(
                     false, missionId, string.Empty, 0, 0, new Dictionary<string, int>(), null,
-                    Array.Empty<DiseaseDetectionItem>(), null, $"HTTP {response.StatusCode}: {responseBody}");
+                    Array.Empty<DiseaseDetectionItem>(), null, $"HTTP {response.StatusCode}: {responseBody}", Array.Empty<ImageInferenceOutcome>());
             }
 
             using var doc = JsonDocument.Parse(responseBody);
@@ -683,15 +784,30 @@ public sealed class MetashapeService(
                 }
             }
 
+            var imageOutcomes = new List<ImageInferenceOutcome>();
+            if (root.TryGetProperty("image_outcomes", out var ios) && ios.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var io in ios.EnumerateArray())
+                {
+                    var key = io.TryGetProperty("storage_key", out var sk) ? sk.GetString() ?? "" : "";
+                    var status = io.TryGetProperty("status", out var st) ? st.GetString() ?? "SUCCESS" : "SUCCESS";
+                    var err = io.TryGetProperty("error_message", out var em) ? em.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(key))
+                    {
+                        imageOutcomes.Add(new ImageInferenceOutcome(key, status, err));
+                    }
+                }
+            }
+
             return new DetectMissionDiseasesResult(
-                true, missionId, modelName, totalScanned, totalDetections, summary, csvUrl, detections, annotatedUrls);
+                true, missionId, modelName, totalScanned, totalDetections, summary, csvUrl, detections, annotatedUrls, null, imageOutcomes);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to run disease detection for mission {MissionId}", missionId);
             return new DetectMissionDiseasesResult(
                 false, missionId, string.Empty, 0, 0, new Dictionary<string, int>(), null,
-                Array.Empty<DiseaseDetectionItem>(), null, ex.Message);
+                Array.Empty<DiseaseDetectionItem>(), null, ex.Message, Array.Empty<ImageInferenceOutcome>());
         }
     }
 

@@ -24,10 +24,11 @@ public sealed class SystemManagerFarmsController(ISender sender) : ControllerBas
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IResult> GetOperationalContext(
         [FromRoute] Guid farmId,
+        [FromQuery] Guid? surveyOrderId,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
-            new GetAssignedFarmOperationalContextQuery(farmId),
+            new GetAssignedFarmOperationalContextQuery(farmId, surveyOrderId, AllowAssignedOrderRead: true),
             cancellationToken);
 
         return result.ToHttpResult(
@@ -134,12 +135,14 @@ public sealed class SystemManagerFarmsController(ISender sender) : ControllerBas
     public async Task<IResult> GetBoundaryExceptions(
         [FromRoute] Guid farmId,
         [FromQuery] AgriDrone.Modules.Farms.Domain.Boundaries.BoundaryExceptionState? state,
+        [FromQuery] Guid? surveyOrderId,
         CancellationToken cancellationToken)
     {
         var result = await sender.Send(
             new AgriDrone.Modules.Farms.Application.Features.GetBoundaryExceptions.GetBoundaryExceptionsQuery(
                 farmId,
-                state),
+                state,
+                surveyOrderId),
             cancellationToken);
 
         return result.ToHttpResult(

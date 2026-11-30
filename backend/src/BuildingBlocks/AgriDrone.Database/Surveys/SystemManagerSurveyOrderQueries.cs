@@ -47,9 +47,6 @@ internal sealed class SystemManagerSurveyOrderQueries(
         var currentAppointments = SelectCurrentAppointments(context.Set<SurveyOrder>().AsNoTracking());
         var orders =
             from order in context.Set<SurveyOrder>().AsNoTracking()
-            join assignment in assignments
-                on new { order.TenantId, order.FarmId }
-                equals new { assignment.TenantId, assignment.FarmId }
             join farm in context.Set<Farm>().AsNoTracking()
                 on new { order.TenantId, order.FarmId }
                 equals new { farm.TenantId, FarmId = farm.Id }
@@ -58,7 +55,10 @@ internal sealed class SystemManagerSurveyOrderQueries(
             join appointment in currentAppointments
                 on order.Id equals appointment.SurveyOrderId into appointments
             from currentAppointment in appointments.DefaultIfEmpty()
-            where farm.DeletedAt == null
+            where farm.DeletedAt == null &&
+                (order.AssignedSystemManagerProfileId == managerProfile.Id ||
+                 order.AssignedSystemManagerProfileId == null &&
+                 assignments.Any(assignment => assignment.TenantId == order.TenantId && assignment.FarmId == order.FarmId))
             select new { Order = order, Farm = farm, Service = service, CurrentAppointment = currentAppointment };
 
         if (filter.Status.HasValue)
@@ -91,7 +91,9 @@ internal sealed class SystemManagerSurveyOrderQueries(
                 row.CurrentAppointment == null ? null : row.CurrentAppointment.Status,
                 row.Order.CreatedAt,
                 row.Order.UpdatedAt,
-                row.CurrentAppointment == null ? null : row.CurrentAppointment.Purpose))
+                row.CurrentAppointment == null ? null : row.CurrentAppointment.Purpose,
+                row.CurrentAppointment == null ? null : row.CurrentAppointment.ProposedStartAt,
+                row.CurrentAppointment == null ? null : row.CurrentAppointment.ProposedEndAt))
             .ToPagedResultAsync(page, cancellationToken);
     }
 
@@ -154,21 +156,24 @@ internal sealed class SystemManagerSurveyOrderQueries(
                     .Where(item => item.Status == SurveyAppointmentStatus.Proposed ||
                                    item.Status == SurveyAppointmentStatus.Confirmed ||
                                    item.Status == SurveyAppointmentStatus.RescheduleRequested)
-                    .OrderByDescending(item => item.RevisionNumber)
+                    .OrderByDescending(item => item.Purpose == SurveyAppointmentPurpose.DiseaseCapture)
+                    .ThenByDescending(item => item.RevisionNumber)
                     .Select(item => (Guid?)item.Id)
                     .FirstOrDefault(),
                 row.Order.Appointments
                     .Where(item => item.Status == SurveyAppointmentStatus.Proposed ||
                                    item.Status == SurveyAppointmentStatus.Confirmed ||
                                    item.Status == SurveyAppointmentStatus.RescheduleRequested)
-                    .OrderByDescending(item => item.RevisionNumber)
+                    .OrderByDescending(item => item.Purpose == SurveyAppointmentPurpose.DiseaseCapture)
+                    .ThenByDescending(item => item.RevisionNumber)
                     .Select(item => (uint?)item.Version)
                     .FirstOrDefault(),
                 row.Order.Appointments
                     .Where(item => item.Status == SurveyAppointmentStatus.Proposed ||
                                    item.Status == SurveyAppointmentStatus.Confirmed ||
                                    item.Status == SurveyAppointmentStatus.RescheduleRequested)
-                    .OrderByDescending(item => item.RevisionNumber)
+                    .OrderByDescending(item => item.Purpose == SurveyAppointmentPurpose.DiseaseCapture)
+                    .ThenByDescending(item => item.RevisionNumber)
                     .Select(item => (SurveyAppointmentStatus?)item.Status)
                     .FirstOrDefault(),
                 row.Order.CreatedAt,
@@ -251,7 +256,9 @@ internal sealed class SystemManagerSurveyOrderQueries(
         from order in orders
         from appointment in order.Appointments
         where appointment.Purpose == (order.Scope == ContractScope.V3
-            ? SurveyAppointmentPurpose.Capture
+            ? (order.Appointments.Any(item => item.Purpose == SurveyAppointmentPurpose.DiseaseCapture)
+                ? SurveyAppointmentPurpose.DiseaseCapture
+                : SurveyAppointmentPurpose.Capture)
             : (!order.RequiresBaselineMapping ||
                (order.PostFlightSettlement ? order.FarmBaseMapVersionId.HasValue : order.PricingConfirmedAt.HasValue)
                 ? SurveyAppointmentPurpose.PaidService

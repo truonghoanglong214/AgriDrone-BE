@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import rasterio
-from rasterio.warp import transform_bounds
+from rasterio.warp import Resampling, calculate_default_transform, reproject, transform_bounds
 from PIL import Image
 
 # Vô hiệu hóa giới hạn kích thước ảnh của PIL để hỗ trợ ảnh GeoTIFF kích thước lớn (>100 triệu pixel)
@@ -17,6 +17,54 @@ logger = logging.getLogger("odm-workflow")
 class ODMProcessingError(Exception):
     """Custom exception raised when OpenDroneMap pipeline encounters an error."""
     pass
+
+
+def reproject_geotiff_to_wgs84(tif_path: str) -> None:
+    """
+    Reprojects NodeODM GeoTIFF (typically UTM meters) to EPSG:4326 so it matches Metashape output 1:1.
+    """
+    with rasterio.open(tif_path) as src:
+        src_crs = src.crs
+        if not src_crs or src_crs.to_epsg() == 4326 or src_crs.to_string() == "EPSG:4326":
+            return
+
+        dst_crs = "EPSG:4326"
+        transform, width, height = calculate_default_transform(
+            src_crs, dst_crs, src.width, src.height, *src.bounds
+        )
+        profile = src.profile.copy()
+        profile.update(
+            driver="GTiff",
+            crs=dst_crs,
+            transform=transform,
+            width=width,
+            height=height,
+            compress="LZW",
+            tiled=True,
+            BIGTIFF="IF_SAFER",
+        )
+
+        tmp_path = f"{tif_path}.wgs84.tif"
+        try:
+            with rasterio.open(tmp_path, "w", **profile) as dst:
+                for band_idx in range(1, src.count + 1):
+                    reproject(
+                        source=rasterio.band(src, band_idx),
+                        destination=rasterio.band(dst, band_idx),
+                        src_transform=src.transform,
+                        src_crs=src_crs,
+                        dst_transform=transform,
+                        dst_crs=dst_crs,
+                        resampling=Resampling.bilinear,
+                        warp_mem_limit=128,
+                    )
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+            raise
+
+    os.replace(tmp_path, tif_path)
+    logger.info(f"Reprojected ODM GeoTIFF from {src_crs} to EPSG:4326 ({width}x{height}).")
 
 
 def extract_geotiff_metadata(tif_path: str) -> Tuple[Dict, Dict, int, int]:
@@ -217,8 +265,11 @@ def run_odm_orthophoto_pipeline(
         tif_file_size_mb = os.path.getsize(downloaded_tif) / (1024 * 1024)
         logger.info(f"Downloaded GeoTIFF file size: {tif_file_size_mb:.2f} MB")
 
-        # Copy ra đường dẫn đích
+        # Copy ra đường dẫn đích và chuẩn hóa về EPSG:4326 (khớp Metashape)
         shutil.copy2(downloaded_tif, output_tif_path)
+        report(90, "Reprojecting ODM GeoTIFF to EPSG:4326...")
+        reproject_geotiff_to_wgs84(output_tif_path)
+        tif_file_size_mb = os.path.getsize(output_tif_path) / (1024 * 1024)
 
         report(92, "Generating web preview JPEG from high-resolution GeoTIFF...")
         with Image.open(output_tif_path) as im:

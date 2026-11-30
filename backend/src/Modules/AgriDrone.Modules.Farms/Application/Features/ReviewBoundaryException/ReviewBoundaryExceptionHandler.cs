@@ -34,7 +34,7 @@ internal sealed class ReviewBoundaryExceptionHandler(
         }
 
         var command = request.Command;
-        var access = await managerAccessService.ResolveFarmAccessAsync(
+        var access = await managerAccessService.ResolveAnyFarmOrderOrPrimaryAccessAsync(
             command.FarmId,
             cancellationToken);
 
@@ -49,6 +49,13 @@ internal sealed class ReviewBoundaryExceptionHandler(
             cancellationToken);
 
         if (exception is null || exception.FarmId != command.FarmId)
+        {
+            return Result.Failure<ReviewBoundaryExceptionResponse>(FarmError.BoundaryExceptionNotFound());
+        }
+
+        var exceptionAccess = await managerAccessService.ResolveBoundaryAccessAsync(
+            command.FarmId, exception.SurveyOrderId, exception.MissionId, cancellationToken);
+        if (!exceptionAccess.IsAllowed)
         {
             return Result.Failure<ReviewBoundaryExceptionResponse>(FarmError.BoundaryExceptionNotFound());
         }

@@ -16,10 +16,16 @@ public sealed class SurveyOrderPoleCountSnapshotConfiguration
             {
                 table.HasCheckConstraint("ck_survey_order_pole_count_snapshots_count", "verified_billable_pole_count >= 0");
                 table.HasCheckConstraint("ck_survey_order_pole_count_snapshots_rev", "revision_number >= 1");
+                table.HasCheckConstraint(
+                    "ck_survey_order_pole_count_snapshots_lineage",
+                    "(revision_number = 1 AND predecessor_snapshot_id IS NULL) OR " +
+                    "(revision_number > 1 AND predecessor_snapshot_id IS NOT NULL AND predecessor_snapshot_id <> id)");
             });
 
         builder.HasKey(s => s.Id).HasName("pk_survey_order_pole_count_snapshots");
         builder.HasAlternateKey(s => new { s.Id, s.TenantId, s.FarmId }).HasName("uq_survey_order_pole_count_snapshots_id_tenant_farm");
+        builder.HasAlternateKey(s => new { s.Id, s.SurveyOrderId, s.TenantId, s.FarmId }).HasName("uq_survey_order_pole_count_snapshots_id_order_tenant_farm");
+        builder.HasAlternateKey(s => new { s.Id, s.SurveyOrderId }).HasName("uq_survey_order_pole_count_snapshots_id_order");
 
         builder.Property(s => s.Id).HasColumnName("id").HasColumnType("uuid");
         builder.Property(s => s.SurveyOrderId).HasColumnName("survey_order_id").HasColumnType("uuid").IsRequired();
@@ -51,6 +57,17 @@ public sealed class SurveyOrderPoleCountSnapshotConfiguration
 
         builder.HasIndex(s => s.MappingCandidateBatchId)
             .HasDatabaseName("ix_survey_order_pole_count_snapshots_batch");
+
+        builder.HasIndex(s => new { s.PredecessorSnapshotId, s.SurveyOrderId })
+            .HasDatabaseName("ix_survey_order_pole_count_snapshots_predecessor_scope");
+
+        builder.HasOne<SurveyOrderPoleCountSnapshot>()
+            .WithMany()
+            .HasForeignKey(s => new { s.PredecessorSnapshotId, s.SurveyOrderId })
+            .HasPrincipalKey(p => new { p.Id, p.SurveyOrderId })
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_survey_order_pole_count_snapshots_predecessor_scope");
 
         builder.HasMany(s => s.Items)
             .WithOne()
