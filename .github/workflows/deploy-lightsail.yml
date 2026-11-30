@@ -100,5 +100,6 @@ jobs:
           host: ${{ secrets.LIGHTSAIL_HOST }}
           username: ${{ secrets.LIGHTSAIL_USER || 'ubuntu' }}
           key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          command_timeout: 20m
           script: |
             sudo /opt/agridrone/scripts/deploy.sh ${{ steps.meta.outputs.RELEASE_TAG }} ${{ steps.meta.outputs.REPO_LOWER }}
