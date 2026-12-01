@@ -1400,7 +1400,7 @@ internal sealed class MissionDiseaseJobProcessor(
             return [rawPolygon];
         }
 
-        var clipped = OverlayNGRobust.Overlay(rawPolygon, farmBoundary, SpatialFunction.Intersection);
+        var clipped = RobustIntersection(rawPolygon, farmBoundary);
         var polygons = EnumerateZonePolygons(clipped).ToList();
         if (polygons.All(farmBoundary.Covers))
         {
@@ -1410,9 +1410,14 @@ internal sealed class MissionDiseaseJobProcessor(
         // Redo the overlay from the original polygon so rounded vertices from the first cut are discarded.
         const double boundaryInsetDegrees = 1e-9;
         var interiorBoundary = farmBoundary.Buffer(-boundaryInsetDegrees);
-        var corrected = OverlayNGRobust.Overlay(rawPolygon, interiorBoundary, SpatialFunction.Intersection);
+        var corrected = RobustIntersection(rawPolygon, interiorBoundary);
         return EnumerateZonePolygons(corrected).Where(farmBoundary.Covers);
     }
+
+    // The classic overlay throws TopologyException ("found non-noded intersection") when farm boundaries carry
+    // near-coincident vertices; OverlayNGRobust falls back to snapping/snap-rounding instead of failing the job.
+    private static Geometry RobustIntersection(Geometry a, Geometry b) =>
+        OverlayNGRobust.Overlay(a, b, SpatialFunction.Intersection);
 
     private static LinearRing ProjectRingToWgs84(
         Coordinate[] metricCoords,
