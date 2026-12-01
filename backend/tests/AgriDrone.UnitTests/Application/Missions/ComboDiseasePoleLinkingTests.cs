@@ -399,4 +399,26 @@ public sealed class ComboDiseasePoleLinkingTests
         Assert.True(polygon.Covers(factory.CreatePoint(new Coordinate(finding.Lon, finding.Lat))));
         Assert.Equal(finding.FindingId, Assert.Single(zone.Memberships).FindingId);
     }
+
+    [Fact]
+    public void ClipClusterPolygonKeepsTheFindingWhenTheFirstCutRoundsOutsideTheBoundary()
+    {
+        var factory = new GeometryFactory(new PrecisionModel(), 4326);
+        var first = new Coordinate(105.6372649522439, 11.987083481036631);
+        var boundary = factory.CreatePolygon(
+        [
+            first,
+            new Coordinate(105.63745726831182, 11.987155257877385),
+            new Coordinate(105.63755476046221, 11.987665038728679),
+            first
+        ]);
+        var finding = factory.CreatePoint(new Coordinate(105.63741973220652, 11.987143248527666));
+        var rawPolygon = Assert.IsType<Polygon>(finding.Buffer(0.00003, 6));
+
+        var clipped = Assert.Single(MissionDiseaseJobProcessor.ClipClusterPolygon(rawPolygon, boundary));
+
+        Assert.True(boundary.Covers(clipped));
+        Assert.True(clipped.Covers(finding));
+        Assert.True(boundary.Boundary.Distance(clipped) >= 5e-10);
+    }
 }
