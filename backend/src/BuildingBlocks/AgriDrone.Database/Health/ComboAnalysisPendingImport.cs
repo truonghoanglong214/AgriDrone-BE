@@ -431,11 +431,15 @@ internal sealed class ComboAnalysisPendingImport(
                 Description: $"Boundary exception measured {e.MeasuredBoundaryDistanceM:F2}m (threshold: {e.BoundaryThresholdM:F2}m)."));
         }
 
+        var boundaryReviewThresholdM = source.BoundaryReviewThresholdMeters
+            ?? p.BoundaryExceptions.Select(e => (decimal?)e.BoundaryThresholdM).FirstOrDefault()
+            ?? ComboAnalysisV1Values.BoundaryReviewThresholdMeters;
+
         foreach (var f in p.Findings)
         {
             if (boundaryRows.TryGetValue(f.FindingId, out var row))
             {
-                var isNearOrOut = !row.Covered || row.Distance <= (double)ComboAnalysisV1Values.BoundaryReviewThresholdMeters;
+                var isNearOrOut = !row.Covered || row.Distance <= (double)boundaryReviewThresholdM;
                 if (isNearOrOut && !p.BoundaryExceptions.Any(e => e.SourceReferenceId == f.FindingId.ToString("D")))
                 {
                     blockingItems.Add(new(

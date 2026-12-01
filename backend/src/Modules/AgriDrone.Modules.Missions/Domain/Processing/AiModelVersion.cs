@@ -83,4 +83,30 @@ public sealed class AiModelVersion : Entity
             UpdatedAt = now
         };
     }
+
+    public void UpdateComboInferencePolicy(
+        JsonDocument updatedMetrics,
+        DateTimeOffset updatedAt)
+    {
+        if (ModelType != AiModelType.DiseaseDetection)
+        {
+            throw new InvalidOperationException("Only disease detection models support COMBO inference policy.");
+        }
+
+        if (!IsActive)
+        {
+            throw new InvalidOperationException("Cannot update COMBO inference policy on an inactive model.");
+        }
+
+        ArgumentNullException.ThrowIfNull(updatedMetrics);
+        if (updatedMetrics.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new ArgumentException("Model metrics must be a JSON object.", nameof(updatedMetrics));
+        }
+
+        DomainGuard.Utc(updatedAt);
+
+        Metrics = JsonDocument.Parse(updatedMetrics.RootElement.GetRawText());
+        UpdatedAt = updatedAt;
+    }
 }

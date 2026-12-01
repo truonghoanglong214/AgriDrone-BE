@@ -56,7 +56,10 @@ internal sealed record ComboInferencePolicy(
     double Confidence,
     double ClusterRadiusMeters,
     double BufferMeters,
-    int MinClusterTrees = MissionDiseaseJobProcessor.DefaultMinClusterTrees);
+    int MinClusterTrees = MissionDiseaseJobProcessor.DefaultMinClusterTrees,
+    double BoundaryReviewThresholdMeters = ComboInferencePolicyHelper.DefaultBoundaryReviewThresholdMeters,
+    double MaxSnapDistanceMeters = ComboInferencePolicyHelper.DefaultMaxSnapDistanceMeters,
+    double MatchingToleranceMeters = ComboInferencePolicyHelper.DefaultMatchingToleranceMeters);
 
 internal sealed record V3ComboInferenceContext(
     Guid OrderId,
@@ -643,9 +646,7 @@ internal sealed class MissionDiseaseJobProcessor(
                 trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId, input.ActorId,
                 derivedObjects, completedAt);
 
-            var matchingToleranceM = input.MatchingToleranceMeters is > 0
-                ? input.MatchingToleranceMeters.Value
-                : 2.5;
+            var matchingToleranceM = v3Context.Policy.MatchingToleranceMeters;
 
             var matched = await MatchDetectionsAsync(
                 trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources, derivedMediaIds,
@@ -760,7 +761,7 @@ internal sealed class MissionDiseaseJobProcessor(
 
             var matchingToleranceM = input.MatchingToleranceMeters is > 0
                 ? input.MatchingToleranceMeters.Value
-                : 2.5;
+                : ComboInferencePolicyHelper.DefaultMatchingToleranceMeters;
 
             var matched = await MatchDetectionsAsync(
                 trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources, derivedMediaIds,
@@ -1156,44 +1157,8 @@ internal sealed class MissionDiseaseJobProcessor(
 
     internal const int DefaultMinClusterTrees = 3;
 
-    private static ComboInferencePolicy? ReadComboPolicy(AiModelVersion model)
-    {
-        var metrics = model.Metrics.RootElement;
-        if (metrics.ValueKind != JsonValueKind.Object ||
-            !metrics.TryGetProperty("comboInferencePolicy", out var policy) ||
-            policy.ValueKind != JsonValueKind.Object ||
-            !policy.TryGetProperty("version", out var version) ||
-            version.ValueKind != JsonValueKind.String ||
-            version.GetString() is not { Length: > 0 and <= 128 } policyVersion ||
-            string.IsNullOrWhiteSpace(policyVersion) ||
-            !ReadNumber("confidence", out var confidence) || confidence is < 0 or > 1 ||
-            !ReadNumber("clusterRadiusMeters", out var radius) || radius <= 0 ||
-            !ReadNumber("bufferMeters", out var buffer) || buffer <= 0)
-        {
-            return null;
-        }
-
-        var minClusterTrees = DefaultMinClusterTrees;
-        if (policy.TryGetProperty("minClusterTrees", out var minTreesProp))
-        {
-            if (minTreesProp.ValueKind != JsonValueKind.Number ||
-                !minTreesProp.TryGetInt32(out minClusterTrees) ||
-                minClusterTrees < 1)
-            {
-                return null;
-            }
-        }
-
-        return new ComboInferencePolicy(model.Id, policyVersion, confidence, radius, buffer, minClusterTrees);
-
-        bool ReadNumber(string name, out double value)
-        {
-            value = 0;
-            return policy.TryGetProperty(name, out var property) &&
-                property.ValueKind == JsonValueKind.Number &&
-                property.TryGetDouble(out value) && double.IsFinite(value);
-        }
-    }
+    private static ComboInferencePolicy? ReadComboPolicy(AiModelVersion model) =>
+        ComboInferencePolicyHelper.Read(model);
 
     internal static List<ProposedComboDiseaseZoneV1> BuildProposedDiseaseZones(
         Guid orderId,

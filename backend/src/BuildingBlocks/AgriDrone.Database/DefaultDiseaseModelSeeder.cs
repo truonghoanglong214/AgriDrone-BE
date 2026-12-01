@@ -71,7 +71,10 @@ internal static class DefaultDiseaseModelSeeder
                 confidence = 0.25,
                 clusterRadiusMeters = 4.5,
                 bufferMeters = 1.5,
-                minClusterTrees = 3
+                minClusterTrees = 3,
+                boundaryReviewThresholdMeters = 0.3,
+                maxSnapDistanceMeters = 5.0,
+                matchingToleranceMeters = 2.5
             }
         });
 

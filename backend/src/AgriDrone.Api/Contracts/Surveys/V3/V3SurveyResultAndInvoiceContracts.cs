@@ -147,7 +147,9 @@ public sealed record V3SurveyResultReviewApiResponse(
     SurveyComboPendingReviewBatch? ComboPendingBatch,
     SurveyComboReviewSummaryDto? CurrentComboReview,
     SurveyExpectedFreezeTokensDto ExpectedFreezeTokens,
-    IReadOnlyList<ComboSnapTargetDto> ComboSnapTargets);
+    IReadOnlyList<ComboSnapTargetDto> ComboSnapTargets,
+    double MaxSnapDistanceMeters = 5.0,
+    double BoundaryReviewThresholdMeters = 0.3);
 
 public sealed record V3ComboReviewApiResponse(
     Guid OrderId,
