@@ -81,6 +81,9 @@ internal static class FinancialReportCalculator
             retentions.Where(x => period.Contains(x.Time("recorded_at"))).Sum(x => x.Money("amount")),
             outstanding, pendingPayments, period.Contains(saleAt), !cancelled && !released && unpriced, reconciles)
         {
+            FarmName = order.Text("farm_name") ?? string.Empty,
+            FarmCode = order.Text("farm_code"),
+            OrderCreatedAt = order.Time("created_at")?.ToUniversalTime(),
             OverpaymentRefunds = overpayment,
             CancellationRefunds = cancellation,
             ServiceFailureRefunds = serviceFailure,

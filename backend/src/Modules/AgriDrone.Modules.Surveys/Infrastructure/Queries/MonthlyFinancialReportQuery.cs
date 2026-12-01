@@ -29,7 +29,15 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                     WHERE scope = 'LEGACY' AND post_flight_settlement AND booked_service_type = 'PLANT_HEALTH'
                 )
                 SELECT h.sequence, h.source, h.source_id, h.order_id, h.recorded_at,
-                    (CASE WHEN legacy.is_combo THEN h.data || '{"booked_service_code":"COMBO"}'::jsonb ELSE h.data END)::text,
+                    (CASE
+                        WHEN h.source = 'survey_orders' THEN
+                            h.data
+                            || CASE WHEN legacy.is_combo THEN '{"booked_service_code":"COMBO"}'::jsonb ELSE '{}'::jsonb END
+                            || jsonb_strip_nulls(jsonb_build_object(
+                                'farm_name', f.name,
+                                'farm_code', f.code))
+                        ELSE h.data
+                    END)::text,
                     h.is_deleted, c.started_at
                 FROM survey.financial_report_coverage c
                 LEFT JOIN survey.financial_report_history h ON h.recorded_at < @cutoff OR (
@@ -39,6 +47,8 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                         h.data->>'completed_at', h.data->>'transferred_at', h.data->>'occurred_at',
                         h.data->>'recorded_at')::timestamptz < @cutoff)
                 LEFT JOIN legacy_orders legacy ON h.source = 'survey_orders' AND legacy.id = h.order_id
+                LEFT JOIN survey.survey_orders o ON h.source = 'survey_orders' AND o.id = h.order_id
+                LEFT JOIN farm.farms f ON f.id = o.farm_id AND f.tenant_id = o.tenant_id
                 WHERE c.id = 1
 
                 UNION ALL

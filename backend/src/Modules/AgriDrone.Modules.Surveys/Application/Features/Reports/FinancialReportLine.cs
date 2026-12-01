@@ -6,6 +6,9 @@ public sealed record FinancialReportLine(
     decimal RefundableExcess, decimal RefundPayable, decimal CancellationRetention,
     decimal OutstandingBalance, decimal PendingPayments, bool PublishedInPeriod, bool Unpriced, bool NeedsReconciliation)
 {
+    public string FarmName { get; init; } = string.Empty;
+    public string? FarmCode { get; init; }
+    public DateTimeOffset? OrderCreatedAt { get; init; }
     public decimal OverpaymentRefunds { get; init; }
     public decimal CancellationRefunds { get; init; }
     public decimal ServiceFailureRefunds { get; init; }

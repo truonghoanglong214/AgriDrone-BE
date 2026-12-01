@@ -124,6 +124,9 @@ public sealed class V3RoleAndTenantIsolationApiTests
                 Unpriced: false,
                 NeedsReconciliation: false)
             {
+                FarmName = "Vườn sầu riêng Bà Tư",
+                FarmCode = "F-001",
+                OrderCreatedAt = DateTimeOffset.Parse("2026-11-01T03:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
                 ComplaintRefunds = 20_000m
             }
         };
@@ -168,10 +171,16 @@ public sealed class V3RoleAndTenantIsolationApiTests
 
         // Order row present and formula string stored as inlineStr (no <f> formula element)
         Assert.Empty(doc.Descendants(ns + "f"));
+        var headerRow = rows.Single(r => r.Length >= 4 && r[0] == "OrderId");
+        Assert.Equal("Order", headerRow[1]);
+        Assert.Equal("Nông trại", headerRow[2]);
+        Assert.Equal("Service", headerRow[3]);
+
         var orderRow = rows.Single(r => r.Length >= 5 && r[0] == orderId.ToString());
         Assert.Equal("=CMD|'/C calc'!A0", orderRow[1]);
-        Assert.Equal("MAP", orderRow[2]);
-        Assert.Equal("150000", orderRow[3]);
+        Assert.Equal("Vườn sầu riêng Bà Tư", orderRow[2]);
+        Assert.Equal("MAP", orderRow[3]);
+        Assert.Equal("150000", orderRow[4]);
     }
 
     private sealed class StubReportQuery(MonthlyFinancialReport? report) : IMonthlyFinancialReportQuery
