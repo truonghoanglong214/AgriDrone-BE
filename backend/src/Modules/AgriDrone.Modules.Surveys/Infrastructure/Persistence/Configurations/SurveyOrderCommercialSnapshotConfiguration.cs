@@ -19,6 +19,7 @@ public sealed class SurveyOrderCommercialSnapshotConfiguration
                 table.HasCheckConstraint("ck_order_commercial_snapshots_deposit", "deposit_amount > 0 AND deposit_amount = FLOOR(deposit_amount)");
                 table.HasCheckConstraint("ck_order_commercial_snapshots_currency", "currency ~ '^[A-Z]{3}$'");
                 table.HasCheckConstraint("ck_order_commercial_snapshots_claim_window", "claim_window_days >= 1");
+                table.HasCheckConstraint("ck_order_commercial_snapshots_owner_cutoff_hours", "owner_cancellation_cutoff_hours BETWEEN 0 AND 168");
                 table.HasCheckConstraint("ck_order_commercial_snapshots_reschedules", "allowed_free_no_show_reschedules >= 0");
             });
 
@@ -50,6 +51,7 @@ public sealed class SurveyOrderCommercialSnapshotConfiguration
         builder.Property(s => s.RefundableBeforeCapture).HasColumnName("refundable_before_capture").HasColumnType("boolean").IsRequired();
         builder.Property(s => s.RetainDepositAfterCapture).HasColumnName("retain_deposit_after_capture").HasColumnType("boolean").IsRequired();
         builder.Property(s => s.AllowedFreeNoShowReschedules).HasColumnName("allowed_free_no_show_reschedules").HasColumnType("integer").IsRequired();
+        builder.Property(s => s.OwnerCancellationCutoffHours).HasColumnName("owner_cancellation_cutoff_hours").HasColumnType("integer").IsRequired();
         builder.Property(s => s.EvaluatedAt).HasColumnName("evaluated_at").HasColumnType("timestamp with time zone").IsRequired();
         builder.Property(s => s.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired();
 

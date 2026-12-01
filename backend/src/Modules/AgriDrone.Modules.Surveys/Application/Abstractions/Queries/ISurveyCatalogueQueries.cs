@@ -64,7 +64,8 @@ internal sealed record PublicCatalogueV3PolicySummary(
     bool ExcludeNoticeDate,
     bool RefundableBeforeCapture,
     bool RetainDepositAfterCapture,
-    int AllowedFreeNoShowReschedules);
+    int AllowedFreeNoShowReschedules,
+    int OwnerCancellationCutoffHours);
 
 internal sealed record PublicCatalogueV3SharedDeposit(
     Guid DepositPolicyId,

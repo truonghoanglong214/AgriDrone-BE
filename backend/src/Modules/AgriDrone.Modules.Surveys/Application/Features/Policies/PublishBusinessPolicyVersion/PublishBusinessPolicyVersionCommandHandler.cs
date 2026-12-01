@@ -122,19 +122,7 @@ internal sealed class PublishBusinessPolicyVersionCommandHandler(
         var nextVersionNumber = currentLatestVersion + 1;
         var predecessorId = latestBundle?.Id;
 
-        if (latestBundle is not null && !latestBundle.EffectiveTo.HasValue)
-        {
-            try
-            {
-                latestBundle.CloseAt(now);
-            }
-            catch (SurveyDomainException ex)
-            {
-                return Result.Failure<PublishBusinessPolicyVersionResponse>(
-                    BusinessPolicyError.ConcurrentUpdate(ex.Message));
-            }
-        }
-
+        // Activation selects the live bundle independently of publication order.
         BusinessPolicyVersion newBundle;
         try
         {

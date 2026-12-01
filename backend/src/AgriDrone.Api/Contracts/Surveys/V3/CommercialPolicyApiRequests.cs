@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace AgriDrone.Api.Contracts.Surveys.V3;
 
@@ -69,6 +70,9 @@ public sealed record PublishCancellationPolicyApiRequest(
     bool RetainDepositAfterCapture,
     [param: Range(0, 100)]
     int AllowedFreeNoShowReschedules,
+    [param: Required, Range(0, 168)]
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)]
+    int? OwnerCancellationCutoffHours,
     bool OperationalPostponementRefundable,
     bool ServiceFailureRefundable,
     int? ExpectedLatestVersion,

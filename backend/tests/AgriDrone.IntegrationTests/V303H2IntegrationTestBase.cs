@@ -22,7 +22,7 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         "Host=127.0.0.1;Port=55432;Database=postgres;Username=agridrone_test;Password=agridrone_test";
 
     protected static readonly string[] StartConflictCodes = ["CAPTURE_IN_FLIGHT", "CANCELLATION_VERSION_CONFLICT", "CAPTURE_START_CONFLICT", "CAPTURE_VERSION_CONFLICT", "ORDER_INVALID_STATE"];
-    protected static readonly string[] CancelConflictCodes = ["CAPTURE_VERSION_CONFLICT", "CAPTURE_GATE_CLOSED", "CAPTURE_IN_FLIGHT", "CANCELLATION_CONFLICT"];
+    protected static readonly string[] CancelConflictCodes = ["CANCELLATION_VERSION_CONFLICT", "CAPTURE_IN_FLIGHT", "CANCELLATION_CONFLICT"];
 
     protected string DatabaseName { get; }
 
@@ -55,9 +55,10 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
     protected static ISurveyCaptureExecutionCoordinator CreateCoordinator(
         AgriDroneSchemaDbContext context,
         ISurveyCaptureExecutionProbe? probe = null,
-        IObjectStorage? objectStorage = null)
+        IObjectStorage? objectStorage = null,
+        TimeProvider? timeProvider = null)
     {
-        var clock = TimeProvider.System;
+        var clock = timeProvider ?? TimeProvider.System;
         return new SurveyCaptureExecutionCoordinator(
             context,
             clock,
@@ -66,6 +67,13 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 clock),
             probe,
             objectStorage);
+    }
+
+    protected sealed class TestClock(DateTimeOffset utcNow) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     public sealed class TestExecutionContext(Guid actorId, Guid? tenantId = null) : AgriDrone.SharedKernel.Application.Abstractions.Execution.IExecutionContext
@@ -128,6 +136,12 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
     protected static string BuildConnectionString(string databaseName) =>
         $"Host=127.0.0.1;Port=55432;Database={databaseName};Username=agridrone_test;Password=agridrone_test";
 
+    protected static CancelCaptureOrderRequest CreateOwnerCancellation(V3OrderTestGraph order, uint expectedVersion) =>
+        new(order.OrderId, expectedVersion, order.OwnerUserId, order.OwnerUserId,
+            CaptureCancellationDecisionKind.CustomerBeforeCapture, 0m, null,
+            "OWNER_REQUESTED_CANCELLATION", "Owner requests cancellation", Guid.NewGuid(),
+            Guid.NewGuid(), "owner-cancellation");
+
     public sealed record V3OrderTestGraph(
         Guid TenantId,
         Guid FarmId,
@@ -188,7 +202,12 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         bool isSatisfiedDeposit = true,
         bool hasConfirmedAppointment = true,
         string serviceCode = "COMBO",
-        bool isFollowUp = false)
+        bool isFollowUp = false,
+        int ownerCancellationCutoffHours = 0,
+        DateTimeOffset? proposedCaptureStartAt = null,
+        bool hasRecordedConfirmedCaptureStart = false,
+        Guid? pinnedBundleId = null,
+        int pricePerPole = 5_000)
     {
         var tenantId = Guid.NewGuid();
         var farmId = Guid.NewGuid();
@@ -214,7 +233,11 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         var revisionId = Guid.NewGuid();
         var priceVersionId = Guid.NewGuid();
         var receiptId = Guid.NewGuid();
-        const string policyFingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var policyFingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var claimPolicyVersion = 1;
+        var claimWindowDays = 7;
+        var claimTimeZone = "Asia/Ho_Chi_Minh";
+        var excludeNoticeDateSql = "TRUE";
 
         await using var connection = new NpgsqlConnection(BuildConnectionString(databaseName));
         await connection.OpenAsync();
@@ -226,7 +249,15 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
 
         var hasExistingPolicies = false;
         using var getExistingPolicy = connection.CreateCommand();
-        getExistingPolicy.CommandText = "SELECT id, survey_deposit_policy_id, claim_policy_id, cancellation_policy_id FROM survey.business_policy_versions WHERE stream_key = 'DEFAULT' AND version_number = 1 LIMIT 1;";
+        getExistingPolicy.CommandText = """
+            SELECT b.id, b.survey_deposit_policy_id, b.claim_policy_id, b.cancellation_policy_id,
+                   b.policy_fingerprint, c.version_number, c.calendar_window_days, c.time_zone_id, c.exclude_notice_date
+            FROM survey.business_policy_versions b
+            JOIN survey.claim_policies c ON c.id = b.claim_policy_id
+            WHERE (CAST(@bundle_id AS uuid) IS NULL AND b.stream_key = 'DEFAULT' AND b.version_number = 1)
+               OR b.id = @bundle_id
+            """;
+        getExistingPolicy.Parameters.AddWithValue("bundle_id", NpgsqlTypes.NpgsqlDbType.Uuid, (object?)pinnedBundleId ?? DBNull.Value);
         await using (var reader = await getExistingPolicy.ExecuteReaderAsync())
         {
             if (await reader.ReadAsync())
@@ -236,8 +267,15 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 depositPolicyId = reader.GetGuid(1);
                 claimPolicyId = reader.GetGuid(2);
                 cancellationPolicyId = reader.GetGuid(3);
+                policyFingerprint = reader.GetString(4);
+                claimPolicyVersion = reader.GetInt32(5);
+                claimWindowDays = reader.GetInt32(6);
+                claimTimeZone = reader.GetString(7).Replace("'", "''", StringComparison.Ordinal);
+                excludeNoticeDateSql = reader.GetBoolean(8) ? "TRUE" : "FALSE";
             }
         }
+        if (pinnedBundleId.HasValue && !hasExistingPolicies)
+            throw new InvalidOperationException("The fixture bundle to pin was not found.");
 
         if (hasExistingPolicies)
         {
@@ -251,8 +289,11 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         }
 
         var now = DateTimeOffset.UtcNow;
-        var appStart = now.AddHours(-1);
-        var appEnd = now.AddHours(3);
+        var appStart = proposedCaptureStartAt ?? now.AddHours(-1);
+        var appEnd = appStart.AddHours(4);
+        var confirmedCaptureStartSql = hasConfirmedAppointment && hasRecordedConfirmedCaptureStart
+            ? $"'{appStart:O}'"
+            : "NULL";
 
         var assignedEndedAtSql = isAssignedManager ? "NULL" : "NOW()";
         var depositPaymentStatusSql = isSatisfiedDeposit ? "PAID" : "PENDING";
@@ -272,6 +313,7 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         var previousIdempotencyKey = $"IDEM-{previousRequestId:N}"[..15];
         var orderNumber = $"ORD-{orderId:N}"[..15];
         var orderStatusSql = ToDbEnumString(initialStatus);
+        var screensDiseaseSql = serviceCode == "COMBO" ? "TRUE" : "FALSE";
 
         await ExecuteAsync(connection, $$"""
             -- Users
@@ -326,15 +368,15 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 VALUES ('{{claimPolicyId}}', 1, 7, 'Asia/Ho_Chi_Minh', TRUE, NOW(), '{{adminUserId}}', NOW(), 'INIT');
 
                 -- Cancellation Policies
-                INSERT INTO survey.cancellation_policies (id, version_number, refundable_before_capture, retain_deposit_after_capture, allowed_free_no_show_reschedules, operational_postponement_refundable, service_failure_refundable, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{cancellationPolicyId}}', 1, TRUE, TRUE, 1, TRUE, TRUE, NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                INSERT INTO survey.cancellation_policies (id, version_number, refundable_before_capture, retain_deposit_after_capture, allowed_free_no_show_reschedules, owner_cancellation_cutoff_hours, operational_postponement_refundable, service_failure_refundable, effective_from, created_by, created_at, reason_code)
+                VALUES ('{{cancellationPolicyId}}', 1, TRUE, TRUE, 1, {{ownerCancellationCutoffHours}}, TRUE, TRUE, NOW(), '{{adminUserId}}', NOW(), 'INIT');
 
                 -- Service Revision & Price
                 INSERT INTO survey.survey_service_revisions (id, survey_service_id, version_number, name, description, maps_poles, screens_disease, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{revisionId}}', '{{serviceId}}', 1, 'Combo Survey Service', 'Combo mapping and disease survey', TRUE, TRUE, NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{revisionId}}', '{{serviceId}}', 1, '{{serviceCode}} Survey Service', 'Test survey service', TRUE, {{screensDiseaseSql}}, NOW(), '{{adminUserId}}', NOW(), 'INIT');
 
                 INSERT INTO survey.survey_service_prices (id, survey_service_id, version_number, price_per_pole, currency, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{priceVersionId}}', '{{serviceId}}', 1, 5000, 'VND', NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{priceVersionId}}', '{{serviceId}}', 1, {{pricePerPole}}, 'VND', NOW(), '{{adminUserId}}', NOW(), 'INIT');
 
                 -- Business Policy Versions
                 INSERT INTO survey.business_policy_versions (id, stream_key, version_number, survey_deposit_policy_id, claim_policy_id, cancellation_policy_id, service_revision_ids, pricing_currency, policy_fingerprint, effective_from, created_by, created_at, reason_code)
@@ -408,12 +450,12 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                survey_service_id, scope, requires_baseline_mapping, status,
                deposit_amount, deposit_payment_status, deposit_obligation_id,
                 business_policy_version_id, previous_compatible_order_id,
-                farm_base_map_version_id, created_at, updated_at)
+                farm_base_map_version_id, last_owner_confirmed_capture_start_at, created_at, updated_at)
             VALUES
               ('{{orderId}}', '{{orderNumber}}', '{{tenantId}}', '{{farmId}}', '{{requestId}}',
                 '{{serviceId}}', 'V3'::system.contract_scope, {{requiresBaselineMappingSql}}, '{{orderStatusSql}}'::system.survey_order_status,
                100000, '{{depositPaymentStatusSql}}'::system.survey_payment_status, '{{obligationId}}',
-                '{{policyVersionId}}', {{previousCompatibleOrderSql}}, {{farmBaseMapVersionSql}}, NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute');
+                '{{policyVersionId}}', {{previousCompatibleOrderSql}}, {{farmBaseMapVersionSql}}, {{confirmedCaptureStartSql}}, NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute');
 
             -- Commercial Snapshot
             INSERT INTO survey.order_commercial_snapshots
@@ -425,17 +467,17 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                claim_window_days, claim_time_zone_id, exclude_notice_date,
                cancellation_policy_id, cancellation_policy_version_number,
                refundable_before_capture, retain_deposit_after_capture,
-               allowed_free_no_show_reschedules, evaluated_at, created_at)
+               allowed_free_no_show_reschedules, owner_cancellation_cutoff_hours, evaluated_at, created_at)
             VALUES
               ('{{orderId}}', '{{policyVersionId}}', '{{policyFingerprint}}',
                '{{revisionId}}', 1, '{{serviceCode}}',
-               TRUE, TRUE, '{{priceVersionId}}', 1,
-               5000, 'VND', '{{depositPolicyId}}', 1,
-               100000, '{{claimPolicyId}}', 1,
-               7, 'Asia/Ho_Chi_Minh', TRUE,
+               TRUE, {{screensDiseaseSql}}, '{{priceVersionId}}', 1,
+               {{pricePerPole}}, 'VND', '{{depositPolicyId}}', 1,
+               100000, '{{claimPolicyId}}', {{claimPolicyVersion}},
+               {{claimWindowDays}}, '{{claimTimeZone}}', {{excludeNoticeDateSql}},
                '{{cancellationPolicyId}}', 1,
                TRUE, TRUE,
-               1, NOW(), NOW());
+               1, {{ownerCancellationCutoffHours}}, NOW(), NOW());
 
             -- Deposit Obligation
             INSERT INTO survey.survey_deposit_obligations

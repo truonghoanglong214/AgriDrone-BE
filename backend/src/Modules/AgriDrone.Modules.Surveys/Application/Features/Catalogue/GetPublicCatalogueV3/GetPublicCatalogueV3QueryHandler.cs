@@ -36,7 +36,8 @@ internal sealed class GetPublicCatalogueV3QueryHandler(
                 result.PolicySummary.ExcludeNoticeDate,
                 result.PolicySummary.RefundableBeforeCapture,
                 result.PolicySummary.RetainDepositAfterCapture,
-                result.PolicySummary.AllowedFreeNoShowReschedules),
+                result.PolicySummary.AllowedFreeNoShowReschedules,
+                result.PolicySummary.OwnerCancellationCutoffHours),
             SharedDeposit: new PublicSharedDepositResponse(
                 result.SharedDeposit.DepositPolicyId,
                 result.SharedDeposit.VersionNumber,

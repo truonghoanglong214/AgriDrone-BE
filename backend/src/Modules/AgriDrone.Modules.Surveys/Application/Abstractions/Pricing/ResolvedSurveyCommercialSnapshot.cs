@@ -25,6 +25,7 @@ public sealed record ResolvedSurveyCommercialSnapshot(
     bool RefundableBeforeCapture,
     bool RetainDepositAfterCapture,
     int AllowedFreeNoShowReschedules,
+    int OwnerCancellationCutoffHours,
     DateTimeOffset EvaluatedAt,
     decimal? MappingPricePerPole = null,
     decimal? PlantHealthPricePerPole = null);

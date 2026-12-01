@@ -2,7 +2,7 @@
 
 **Repository**: `D:\Project\ProjectMonHoc\DoAn\AgriDrone`  
 **Current Active Branch**: `LongTH`  
-**Last Updated**: 2026-11-25
+**Last Updated**: 2026-12-01
 **Tech Stack**: .NET 10, C# 14, Clean Architecture, Entity Framework Core, PostgreSQL 17 + PostGIS 3.5, NetTopologySuite, RabbitMQ 4.2.7, Redis 8.8.1, MinIO.
 
 ---
@@ -33,7 +33,7 @@ AgriDrone là hệ thống quản lý và điều phối dịch vụ khảo sát
 | **Identity** | Refresh token, logout và khôi phục phiên frontend | **[>] Backend code** | Đã sửa RT-03/04 sau review, build 0W/0E. Tiếp theo nối FE ở RT-06 và kiểm cookie trên domain đích. Nghiệm thu V3-T44–T48 ở V3-10. |
 | **V3-06** | Settlement, atomic release, customer notice | **[>] In Progress (A2.1 Code)** | A2.1 có checkout idempotent, reference SePay lưu trước HTTP, trigger từ invoice và funding cọc. **[→] NEXT** A2.2. |
 | **V3-07** | Owner portal, media viewer, comparison | **[ ] Planned** | Historical comparison UI |
-| **V3-08** | Claims, refund execution, post-release correction | **[ ] Planned** | Transfer proofs, complaint window |
+| **V3-08** | Claims, refund execution, post-release correction | **[>] In Progress (Admin Claim Window Code)** | Đã xong tách publish/activation `ClaimPolicy`, verify snapshot/release/deadline & docs `V3-T58`–`V3-T60`; còn transfer proofs & V3-10 |
 | **V3-09** | Financial reporting, revenue dashboard, Excel | **[>] In Progress** | Có API Admin + Excel/query tháng. Còn nối facts V3-06/08, cutoff và đối soát. |
 | **V3-10** | **Comprehensive Acceptance, Cutover & Release** | **[ ] Final Gate** | **Toàn bộ Integration Test Suite chạy tập trung tại đây** |
 
@@ -175,6 +175,16 @@ Các hạng mục cốt lõi đã hoàn thành trong V3-05A & V3-05B:
       - **Manager Reject Capture Quality Endpoint**: Bổ sung endpoint `POST /api/v3/system-manager/survey-orders/{orderId}/capture-attempts/{attemptId}/reject-quality` cho Manager từ chối chất lượng chụp sau khi ghép bản đồ (bước Ranh giới & YOLO). Chuyển `attempt.Status` sang `ReflightRequired` và `order.Status` sang `AwaitingReflightDecision` trong cùng transaction, hủy AI job queued nếu có, bảo toàn toàn bộ ảnh/telemetry/file map cũ làm bằng chứng audit trail. Cho phép FE hiển thị nút "Tạo yêu cầu bay lại" và gọi tiếp `POST /api/v3/system-manager/survey-orders/{orderId}/capture-attempts/{parentAttemptId}/quality-reflights`. Build kiểm tra 0 Warning, 0 Error.
       - **Unique Media Storage Key Isolation (`uq_media_assets_provider_storage_key` Fix)**: Cập nhật `MinioObjectStorage.CreateUploadSessionAsync` để luôn bao gồm `assets/{MediaAssetId}` khi `UploadRevisionId == Guid.Empty` (`tenants/{tenantId}/media/{missionId}/assets/{mediaAssetId}/{fileName}`). Khắc phục triệt để lỗi HTTP 500 (trùng khóa `uq_media_assets_provider_storage_key`, PostgreSQL 23505) khi xóa ảnh hoặc mở lại upload rồi tải lại tệp cùng tên. Giữ nguyên toàn bộ lịch sử bản ghi cũ (soft-deleted) và đảm bảo các tệp mới luôn có khóa lưu trữ độc lập. Build kiểm tra 0 Warning, 0 Error.
    - **Tiếp theo (A2.2 -> A2.6)**: Dùng chung cap hoàn sau reversal trong `SurveyInvoiceFunding.cs` và `SurveyCaptureExecutionCoordinator.cs` (A2.2), route/checkout/callback `FinalBalance` V3 (A2.3), schema & atomic release/notice/window/recognition (A2.4), release-proof/reporting SQL adapters (A2.5).
+13. **Cập nhật Chính sách Hủy đơn & Hạn Khiếu nại V3 (2026-12-01 — Ready for `main` / V3-10)**:
+   - **Hạn tự hủy của Owner V3 & Vá đường tự hủy sau bay** (`docs/superpowers/plans/2026-12-01-v3-owner-cancellation-cutoff.md`):
+     - **Chặn tự hủy sau khi đã bắt đầu bay**: `SurveyCaptureExecutionCoordinator.CancelOrderAsync` kiểm tra lịch sử `CaptureAttempt` có `StartedAt != null` theo `OrderId` (bao gồm COMBO đã bay bản đồ và MAP từng bay lỗi rồi lên lịch lại); trả `ADMIN_DECISION_REQUIRED` để đi luồng xem xét (`202`), giữ `CAPTURE_IN_FLIGHT` khi đang bay.
+     - **Cấu hình `OwnerCancellationCutoffHours` (0–168)**: Thêm vào `CancellationPolicy`, `SurveyOrderCommercialSnapshot`, `ResolvedSurveyCommercialSnapshot`, `SurveyCommercialSnapshotResolver`, API Admin (`POST/GET /api/v3/system-admin/commercial-policies/cancellation-policies`, bắt buộc `ownerCancellationCutoffHours` 0–168), và Catalogue V3 (`GetPublicCatalogueV3Query`).
+     - **Mốc lịch xác nhận & Tính hạn trong Transaction**: Thêm `SurveyOrder.LastOwnerConfirmedCaptureStartAt` (cập nhật trong `ConfirmSurveyAppointmentCommandHandler` khi Owner xác nhận lịch `CAPTURE` V3) và `OwnerCancellationDeadline.Calculate`. `CancelOrderAsync` trả `409 CANCELLATION_DEADLINE_PASSED` (kèm `cancellationDeadlineAt` trong ProblemDetails) hoặc `409 OWNER_CANCELLATION_SCHEDULE_INCONSISTENT`; `V3TenantOwnerSurveyOrderQueries` trả thêm `CanCancelDirectly`, `CancellationDeadlineAt`, `ProposedAppointmentCancellationDeadlineAt` ở cả danh sách và chi tiết.
+     - **Migrations & Handoff**: `20261201060000_V3OwnerCancellationCutoff` (backfill `0`, check `0..168`) và `20261201070000_V3OwnerConfirmedCaptureStart` + `AgriDroneSchemaDbContextModelSnapshot.cs`. Cập nhật `docs/contracts/survey-business-v3.md`, `docs/testing/v3-business-acceptance.md` (`V3-T55`–`V3-T57`), `docs/operations/v3-owner-cancellation-fe-handoff.md`, cùng unit/integration tests (`V3OwnerCancellationCutoffIntegrationTests.cs`, `V303H2CancellationAcceptanceTests.cs`, `V303H2AppointmentRaceTests.cs`, `V303H2CaptureTransactionRaceTests.cs`). Phần nối Web Admin / Owner App bàn giao sang repo client.
+   - **Cấu hình hạn khiếu nại hoàn tiền V3 cho System Admin** (`docs/superpowers/plans/2026-12-01-v3-admin-claim-window.md`):
+     - **Tách phát hành `ClaimPolicy` khỏi kích hoạt**: `PublishClaimPolicyCommandHandler` bỏ `latestPolicy.CloseAt(now)` khi publish bản mới để bundle đang kích hoạt vẫn tham chiếu được policy cũ trong lúc Admin chuẩn bị bundle mới; nối quy trình publish bundle + activation.
+     - **Hợp đồng tra hạn & Kiểm thử**: Cập nhật `TenantOwnerSurveyOrdersController` và `docs/operations/quality-refund-api-flow.md` (`canReport`, `deadlineExclusive`, `v3PublicationId`, quy tắc 7 ngày Legacy); bổ sung unit/architecture/integration tests (`AdminPublishCommercialPolicyTests.cs`, `PublicCatalogueV3Tests.cs`, `SurveyApprovalV3Tests.cs`, `VersionedCommercialPolicyTests.cs`, `SurveyV3ApiEndpointTests.cs`, `V3QualityRefundAndSettlementIntegrationTests.cs`) và bàn giao ca `V3-T58`–`V3-T60` trong `docs/testing/v3-business-acceptance.md`.
+   - **Kiểm chứng**: Theo ghi nhận kế hoạch, build `dotnet build backend/AgriDrone.sln --no-restore --nologo` trong image `.NET 10` đạt 0 Warning, 0 Error; toàn bộ ca tích hợp/nghiệm thu (`V3-T55`–`V3-T60`) và áp migration chạy tập trung tại **V3-10**.
 
 ---
 

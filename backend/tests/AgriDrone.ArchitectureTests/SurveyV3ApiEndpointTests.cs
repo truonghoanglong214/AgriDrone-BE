@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations;
+using System.Reflection;
+using System.Text.Json;
 using AgriDrone.Api.Contracts.Surveys.Approvals;
 using AgriDrone.Api.Contracts.Surveys.Requests;
 using AgriDrone.Api.Contracts.Surveys.V3;
@@ -30,6 +33,60 @@ namespace AgriDrone.ArchitectureTests;
 public sealed class SurveyV3ApiEndpointTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 11, 10, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(7, true)]
+    [InlineData(14, true)]
+    [InlineData(365, true)]
+    [InlineData(366, false)]
+    public void ClaimPolicyRequestValidatesCalendarWindowDays(int days, bool valid)
+    {
+        var parameter = Assert.Single(typeof(PublishClaimPolicyApiRequest).GetConstructors())
+            .GetParameters().Single(item => item.Name == nameof(PublishClaimPolicyApiRequest.CalendarWindowDays));
+        var range = Assert.IsType<RangeAttribute>(parameter.GetCustomAttribute<RangeAttribute>());
+
+        Assert.Equal(valid, range.IsValid(days));
+    }
+
+    [Fact]
+    public void ClaimPolicyRequestRejectsFractionalCalendarWindowDays()
+    {
+        const string json = """{"calendarWindowDays":14.5,"timeZoneId":"Asia/Ho_Chi_Minh","reasonCode":"CLAIM_WINDOW_UPDATED"}""";
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<PublishClaimPolicyApiRequest>(json, JsonSerializerOptions.Web));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(""","ownerCancellationCutoffHours":null""", false)]
+    [InlineData(""","ownerCancellationCutoffHours":-1""", false)]
+    [InlineData(""","ownerCancellationCutoffHours":169""", false)]
+    [InlineData(""","ownerCancellationCutoffHours":0""", true)]
+    [InlineData(""","ownerCancellationCutoffHours":24""", true)]
+    [InlineData(""","ownerCancellationCutoffHours":48""", true)]
+    [InlineData(""","ownerCancellationCutoffHours":168""", true)]
+    public void PublishCancellationPolicyRequiresOwnerCutoffWithinRange(string field, bool valid)
+    {
+        var json = $$"""{"reasonCode":"INIT"{{field}}}""";
+        var request = JsonSerializer.Deserialize<PublishCancellationPolicyApiRequest>(json, JsonSerializerOptions.Web);
+        Assert.NotNull(request);
+        var parameter = Assert.Single(typeof(PublishCancellationPolicyApiRequest).GetConstructors())
+            .GetParameters().Single(item => item.Name == nameof(request.OwnerCancellationCutoffHours));
+        var validators = parameter.GetCustomAttributes<ValidationAttribute>();
+
+        Assert.Equal(valid, validators.All(validator => validator.IsValid(request.OwnerCancellationCutoffHours)));
+    }
+
+    [Theory]
+    [InlineData("""{"ownerCancellationCutoffHours":24.5}""")]
+    [InlineData("""{"ownerCancellationCutoffHours":"24"}""")]
+    public void PublishCancellationPolicyRejectsNonIntegerOwnerCutoffJson(string json)
+    {
+        Assert.Throws<JsonException>(() =>
+            JsonSerializer.Deserialize<PublishCancellationPolicyApiRequest>(json, JsonSerializerOptions.Web));
+    }
 
     [Fact]
     public void V3AnonymousSurveyEndpointsDeclareSeparateRateLimitPolicies()
@@ -66,7 +123,8 @@ public sealed class SurveyV3ApiEndpointTests
                 ExcludeNoticeDate: true,
                 RefundableBeforeCapture: true,
                 RetainDepositAfterCapture: true,
-                AllowedFreeNoShowReschedules: 1),
+                AllowedFreeNoShowReschedules: 1,
+                OwnerCancellationCutoffHours: 24),
             SharedDeposit: new PublicSharedDepositResponse(
                 DepositPolicyId: Guid.NewGuid(),
                 VersionNumber: 1,
@@ -318,12 +376,17 @@ public sealed class SurveyV3ApiEndpointTests
                 Guid.NewGuid(), 1, null, cmd.Amount, cmd.Currency, T0, null, cmd.ReasonCode, cmd.EvidenceReference))));
 
         sender.RegisterHandler<PublishClaimPolicyCommand, Result<PublishClaimPolicyResponse>>(
-            cmd => Task.FromResult(Result.Success(new PublishClaimPolicyResponse(
-                Guid.NewGuid(), 1, null, cmd.CalendarWindowDays, cmd.TimeZoneId, cmd.ExcludeNoticeDate, T0, null, cmd.ReasonCode, cmd.EvidenceReference))));
+            cmd =>
+            {
+                Assert.Equal(1, cmd.ExpectedLatestVersion);
+                return Task.FromResult(Result.Success(new PublishClaimPolicyResponse(
+                    Guid.NewGuid(), 2, null, cmd.CalendarWindowDays, cmd.TimeZoneId, cmd.ExcludeNoticeDate,
+                    T0, null, cmd.ReasonCode, cmd.EvidenceReference)));
+            });
 
         sender.RegisterHandler<PublishCancellationPolicyCommand, Result<PublishCancellationPolicyResponse>>(
             cmd => Task.FromResult(Result.Success(new PublishCancellationPolicyResponse(
-                Guid.NewGuid(), 1, null, cmd.RefundableBeforeCapture, cmd.RetainDepositAfterCapture, cmd.AllowedFreeNoShowReschedules, cmd.OperationalPostponementRefundable, cmd.ServiceFailureRefundable, T0, null, cmd.ReasonCode, cmd.EvidenceReference))));
+                Guid.NewGuid(), 1, null, cmd.RefundableBeforeCapture, cmd.RetainDepositAfterCapture, cmd.AllowedFreeNoShowReschedules, cmd.OwnerCancellationCutoffHours, cmd.OperationalPostponementRefundable, cmd.ServiceFailureRefundable, T0, null, cmd.ReasonCode, cmd.EvidenceReference))));
 
         sender.RegisterHandler<PublishBusinessPolicyVersionCommand, Result<PublishBusinessPolicyVersionResponse>>(
             cmd => Task.FromResult(Result.Success(new PublishBusinessPolicyVersionResponse(
@@ -359,24 +422,38 @@ public sealed class SurveyV3ApiEndpointTests
         Assert.Equal(StatusCodes.Status201Created, Assert.IsType<JsonHttpResult<PublishSurveyDepositPolicyResponse>>(depResult).StatusCode);
 
         var claimResult = await controller.PublishClaimPolicy(
-            new PublishClaimPolicyApiRequest(7, "Asia/Ho_Chi_Minh", true, null, "INIT", null),
+            new PublishClaimPolicyApiRequest(14, "Asia/Ho_Chi_Minh", true, 1, "CLAIM_WINDOW_UPDATED", null),
             CancellationToken.None);
-        Assert.Equal(StatusCodes.Status201Created, Assert.IsType<JsonHttpResult<PublishClaimPolicyResponse>>(claimResult).StatusCode);
+        var publishedClaim = Assert.IsType<JsonHttpResult<PublishClaimPolicyResponse>>(claimResult);
+        Assert.Equal(StatusCodes.Status201Created, publishedClaim.StatusCode);
+        Assert.NotNull(publishedClaim.Value);
+        Assert.Equal(14, publishedClaim.Value.CalendarWindowDays);
+        Assert.Equal("Asia/Ho_Chi_Minh", publishedClaim.Value.TimeZoneId);
+        Assert.True(publishedClaim.Value.ExcludeNoticeDate);
 
         var cancelResult = await controller.PublishCancellationPolicy(
-            new PublishCancellationPolicyApiRequest(true, true, 1, true, true, null, "INIT", null),
+            new PublishCancellationPolicyApiRequest(true, true, 1, 24, true, true, null, "INIT", null),
             CancellationToken.None);
-        Assert.Equal(StatusCodes.Status201Created, Assert.IsType<JsonHttpResult<PublishCancellationPolicyResponse>>(cancelResult).StatusCode);
+        var publishedCancellation = Assert.IsType<JsonHttpResult<PublishCancellationPolicyResponse>>(cancelResult);
+        Assert.Equal(StatusCodes.Status201Created, publishedCancellation.StatusCode);
+        Assert.Equal(24, publishedCancellation.Value!.OwnerCancellationCutoffHours);
 
         var bundleResult = await controller.PublishBundleVersion(
-            new PublishBusinessPolicyVersionApiRequest("DEFAULT", [Guid.NewGuid()], Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "VND", null, "INIT", null),
+            new PublishBusinessPolicyVersionApiRequest("DEFAULT", [Guid.NewGuid()], Guid.NewGuid(),
+                publishedClaim.Value.PolicyId, Guid.NewGuid(), "VND", null, "INIT", null),
             CancellationToken.None);
-        Assert.Equal(StatusCodes.Status201Created, Assert.IsType<JsonHttpResult<PublishBusinessPolicyVersionResponse>>(bundleResult).StatusCode);
+        var publishedBundle = Assert.IsType<JsonHttpResult<PublishBusinessPolicyVersionResponse>>(bundleResult);
+        Assert.Equal(StatusCodes.Status201Created, publishedBundle.StatusCode);
+        Assert.NotNull(publishedBundle.Value);
+        Assert.Equal(publishedClaim.Value.PolicyId, publishedBundle.Value.ClaimPolicyId);
 
         var actResult = await controller.TransitionActivation(
-            new TransitionBusinessPolicyActivationApiRequest(Guid.NewGuid(), false, false, false, null, "INIT", null),
+            new TransitionBusinessPolicyActivationApiRequest(publishedBundle.Value.PolicyVersionId,
+                false, false, false, null, "INIT", null),
             CancellationToken.None);
-        Assert.IsType<Ok<TransitionBusinessPolicyActivationResponse>>(actResult);
+        var activated = Assert.IsType<Ok<TransitionBusinessPolicyActivationResponse>>(actResult);
+        Assert.NotNull(activated.Value);
+        Assert.Equal(publishedBundle.Value.PolicyVersionId, activated.Value.ActiveBusinessPolicyVersionId);
     }
 
     [Theory]

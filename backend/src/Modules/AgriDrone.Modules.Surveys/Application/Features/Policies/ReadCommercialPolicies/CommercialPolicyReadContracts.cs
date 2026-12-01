@@ -78,6 +78,7 @@ public sealed record CommercialCancellationPolicyItem(
     bool RefundableBeforeCapture,
     bool RetainDepositAfterCapture,
     int AllowedFreeNoShowReschedules,
+    int OwnerCancellationCutoffHours,
     bool OperationalPostponementRefundable,
     bool ServiceFailureRefundable,
     DateTimeOffset EffectiveFrom,

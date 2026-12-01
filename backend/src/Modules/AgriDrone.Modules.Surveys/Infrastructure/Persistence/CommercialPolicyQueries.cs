@@ -146,6 +146,7 @@ internal sealed class CommercialPolicyQueries(SurveysDbContext context)
                 x.RefundableBeforeCapture,
                 x.RetainDepositAfterCapture,
                 x.AllowedFreeNoShowReschedules,
+                x.OwnerCancellationCutoffHours,
                 x.OperationalPostponementRefundable,
                 x.ServiceFailureRefundable,
                 x.EffectiveFrom,

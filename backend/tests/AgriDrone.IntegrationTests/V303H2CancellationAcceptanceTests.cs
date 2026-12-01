@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AgriDrone.Database.Surveys;
 using AgriDrone.IntegrationContracts.Surveys;
+using AgriDrone.Modules.Missions.Domain.Drones;
 using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
 using AgriDrone.Modules.Surveys.Domain;
@@ -16,16 +17,103 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
     {
     }
 
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public async Task OwnerCancellationUsesPinnedDeadlineAndAllowsReplayAfterIt(
+        int secondsFromDeadline, bool allowed)
+    {
+        const int cutoffHours = 24;
+        var captureStart = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddDays(3);
+        var deadline = captureStart.AddHours(-cutoffHours);
+        var seeded = await SeedV3OrderGraphAsync(
+            DatabaseName, ownerCancellationCutoffHours: cutoffHours,
+            proposedCaptureStartAt: captureStart, hasRecordedConfirmedCaptureStart: true);
+        await using var context = CreateContext(DatabaseName);
+        var clock = new TestClock(deadline.AddSeconds(secondsFromDeadline));
+        var coordinator = CreateCoordinator(context, timeProvider: clock);
+        var request = CreateOwnerCancellation(seeded, await GetOrderVersionAsync(DatabaseName, seeded.OrderId));
+
+        // The client can read an eligible Order, then send the same version after time has passed.
+        clock.UtcNow = deadline.AddSeconds(-1);
+        var queries = new V3TenantOwnerSurveyOrderQueries(context, clock);
+        var clientOrder = await queries.GetByIdAsync(seeded.TenantId, seeded.OrderId, CancellationToken.None);
+        Assert.NotNull(clientOrder);
+        Assert.True(clientOrder.CanCancelDirectly);
+        Assert.Equal(request.ExpectedOrderVersion, clientOrder.OrderVersion);
+        Assert.Equal(deadline, clientOrder.CancellationDeadlineAt);
+
+        clock.UtcNow = deadline.AddSeconds(secondsFromDeadline);
+        var result = await coordinator.CancelOrderAsync(request);
+        Assert.Equal(allowed, result.Success);
+        if (allowed)
+        {
+            clock.UtcNow = deadline.AddSeconds(1);
+            Assert.Equal(result, await coordinator.CancelOrderAsync(request));
+            Assert.Equal(100_000m, result.RefundAmount);
+        }
+        else
+        {
+            Assert.Equal(CancellationDomainErrorCodes.OwnerCancellationDeadlinePassed, result.ErrorCode);
+            Assert.Equal(deadline, result.CancellationDeadlineAt);
+        }
+
+        var order = await context.Set<SurveyOrder>().AsNoTracking().SingleAsync(row => row.Id == seeded.OrderId);
+        var appointment = await context.Set<SurveyAppointment>().AsNoTracking()
+            .SingleAsync(row => row.SurveyOrderId == seeded.OrderId);
+        var deposit = await context.Set<SurveyDepositObligation>().AsNoTracking()
+            .SingleAsync(row => row.Id == seeded.ObligationId);
+        Assert.Equal(captureStart, order.LastOwnerConfirmedCaptureStartAt);
+        Assert.Equal(allowed ? SurveyOrderStatus.Cancelled : SurveyOrderStatus.ReadyForCapture, order.Status);
+        Assert.Equal(allowed ? SurveyAppointmentStatus.Cancelled : SurveyAppointmentStatus.Confirmed, appointment.Status);
+        Assert.Equal(!allowed, deposit.IsSatisfied);
+        if (!allowed)
+            Assert.Equal(request.ExpectedOrderVersion, order.Version);
+        await AssertCancellationFactsAsync(seeded.OrderId, allowed ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(false, 24, true)]
+    [InlineData(true, 24, false)]
+    [InlineData(true, 0, true)]
+    public async Task OwnerCancellationWithNoRecordedStartChecksConfirmedCaptureOnlyWhenCutoffEnabled(
+        bool confirmed, int cutoffHours, bool allowed)
+    {
+        var seeded = await SeedV3OrderGraphAsync(
+            DatabaseName,
+            initialStatus: confirmed ? SurveyOrderStatus.ReadyForCapture : SurveyOrderStatus.AwaitingAppointment,
+            hasConfirmedAppointment: confirmed, ownerCancellationCutoffHours: cutoffHours);
+        await using var context = CreateContext(DatabaseName);
+        var coordinator = CreateCoordinator(context);
+        var request = CreateOwnerCancellation(seeded, await GetOrderVersionAsync(DatabaseName, seeded.OrderId));
+
+        var result = await coordinator.CancelOrderAsync(request);
+        Assert.Equal(allowed, result.Success);
+        if (!allowed)
+        {
+            Assert.Equal(CancellationDomainErrorCodes.OwnerCancellationScheduleInconsistent, result.ErrorCode);
+            Assert.Null(result.CancellationDeadlineAt);
+        }
+
+        var order = await context.Set<SurveyOrder>().AsNoTracking().SingleAsync(row => row.Id == seeded.OrderId);
+        Assert.Null(order.LastOwnerConfirmedCaptureStartAt);
+        Assert.Equal(allowed ? SurveyOrderStatus.Cancelled : SurveyOrderStatus.ReadyForCapture, order.Status);
+        await AssertCancellationFactsAsync(seeded.OrderId, allowed ? 1 : 0);
+    }
+
     [Fact]
     public async Task Scenario03T10CustomerBeforeCaptureAndOperationalPostponementRefundFullDeposit()
     {
         // 1. Customer before capture cancellation
-        var seeded = await SeedV3OrderGraphAsync(DatabaseName, isSatisfiedDeposit: true, hasConfirmedAppointment: true);
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName, serviceCode: "MAP");
         await using var context = CreateContext(DatabaseName);
         var coordinator = CreateCoordinator(context);
+        var prepared = await PrepareCaptureAsync(seeded, coordinator);
+        Assert.Equal(CaptureAttemptStatus.Planned.ToString(), prepared.Status);
 
         var ownerCancelVer = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
-        var ownerCancelRes = await coordinator.CancelOrderAsync(new CancelCaptureOrderRequest(
+        var request = new CancelCaptureOrderRequest(
             seeded.OrderId,
             ownerCancelVer,
             seeded.OwnerUserId,
@@ -37,11 +125,23 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
             "Owner cancelled before flight",
             Guid.NewGuid(),
             Guid.NewGuid(),
-            "owner-cancel-fp"));
+            "owner-cancel-fp");
+        var ownerCancelRes = await coordinator.CancelOrderAsync(request);
 
         Assert.True(ownerCancelRes.Success, ownerCancelRes.ErrorMessage);
+        Assert.Equal(ownerCancelRes, await coordinator.CancelOrderAsync(request));
+        var newOperation = await coordinator.CancelOrderAsync(request with
+        {
+            OperationId = Guid.NewGuid(),
+            ExpectedOrderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId)
+        });
+        Assert.False(newOperation.Success);
+        Assert.Equal("CANCELLATION_VERSION_CONFLICT", newOperation.ErrorCode);
 
         await using var verifyCtx = CreateContext(DatabaseName);
+        var attempt = await verifyCtx.Set<CaptureAttempt>().SingleAsync(item => item.Id == prepared.AttemptId);
+        Assert.Equal(CaptureAttemptStatus.Cancelled, attempt.Status);
+        Assert.Null(attempt.StartedAt);
         var decision = await verifyCtx.Set<SurveyCancellationDecision>()
             .SingleAsync(d => d.SurveyOrderId == seeded.OrderId);
 
@@ -53,6 +153,131 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
 
         Assert.Equal(100000m, refundObligation.Amount);
         Assert.Equal(SurveyRefundObligationStatus.Pending, refundObligation.Status);
+    }
+
+    [Theory]
+    [InlineData("COMBO", SurveyOrderStatus.ReadyForCapture)]
+    [InlineData("MAP", SurveyOrderStatus.AwaitingAppointment)]
+    public async Task OwnerCancellationAfterHistoricFlightRequiresReview(
+        string serviceCode, SurveyOrderStatus expectedStatus)
+    {
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName, serviceCode: serviceCode);
+        await using var context = CreateContext(DatabaseName);
+        var coordinator = CreateCoordinator(context);
+        var prepared = await PrepareCaptureAsync(seeded, coordinator);
+        var mission = await context.Set<DroneMission>().SingleAsync(item => item.Id == prepared.MissionId);
+        using var checklist = JsonDocument.Parse("{}");
+        mission.CompletePreflight(Guid.NewGuid(), "1.0", checklist, true,
+            "Preflight pass", seeded.ManagerUserId, DateTimeOffset.UtcNow);
+        await context.SaveChangesAsync();
+
+        var started = await coordinator.StartFlightAsync(new StartCaptureFlightRequest(
+            seeded.OrderId, await GetOrderVersionAsync(DatabaseName, seeded.OrderId),
+            prepared.AttemptId, prepared.Version, prepared.MissionId,
+            seeded.ManagerUserId, Guid.NewGuid(), Guid.NewGuid(), "start-fp"));
+        Assert.True(started.Success, started.ErrorMessage);
+
+        if (serviceCode == "COMBO")
+        {
+            var ended = await coordinator.EndFlightAsync(new EndCaptureFlightRequest(
+                seeded.OrderId, await GetOrderVersionAsync(DatabaseName, seeded.OrderId),
+                prepared.AttemptId, started.Version, seeded.ManagerUserId, Guid.NewGuid(),
+                DateTimeOffset.UtcNow, "mapping-flight-receipt", Guid.NewGuid(), "end-fp"));
+            Assert.True(ended.Success, ended.ErrorMessage);
+
+            // Seed the persisted cancellation inputs after mapping acceptance and disease scheduling.
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE survey.capture_attempts SET status = 'ACCEPTED' WHERE id = {prepared.AttemptId};
+                UPDATE survey.survey_orders SET status = 'READY_FOR_CAPTURE' WHERE id = {seeded.OrderId};
+                """);
+        }
+        else
+        {
+            var failed = await coordinator.RecordFlightFailureAsync(new RecordFlightFailureRequest(
+                seeded.OrderId, await GetOrderVersionAsync(DatabaseName, seeded.OrderId),
+                prepared.AttemptId, started.Version, seeded.ManagerUserId, Guid.NewGuid(), DateTimeOffset.UtcNow,
+                "Flight stopped due to weather", "Incident report", Guid.NewGuid(), "failure-fp"));
+            Assert.True(failed.Success, failed.ErrorMessage);
+
+            var now = DateTimeOffset.UtcNow;
+            var drone = await context.Set<Drone>().SingleAsync(item => item.Id == seeded.DroneId);
+            drone.CompleteMaintenance(now, nextMaintenanceAt: null);
+            await context.SaveChangesAsync();
+
+            var reflight = await coordinator.CreateQualityReflightAsync(new CreateQualityReflightRequest(
+                seeded.OrderId, await GetOrderVersionAsync(DatabaseName, seeded.OrderId),
+                prepared.AttemptId, failed.Version, seeded.DroneId, now.AddHours(4), now.AddHours(6),
+                seeded.ManagerUserId, Guid.NewGuid(), "Weather requires a replacement flight",
+                "Incident report", Guid.NewGuid(), "reflight-fp"));
+            Assert.True(reflight.Success, reflight.ErrorMessage);
+            var successor = await context.Set<CaptureAttempt>().AsNoTracking()
+                .SingleAsync(item => item.Id == reflight.SuccessorAttemptId);
+            Assert.Equal(CaptureAttemptStatus.Planned, successor.Status);
+            Assert.Null(successor.StartedAt);
+        }
+
+        var owner = new TestExecutionContext(seeded.OwnerUserId, seeded.TenantId);
+        var orderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
+        var request = new CancelCaptureOrderRequest(
+            seeded.OrderId, orderVersion, seeded.OwnerUserId, seeded.OwnerUserId,
+            CaptureCancellationDecisionKind.CustomerBeforeCapture, 0m, null,
+            "OWNER_REQUESTED_CANCELLATION", "Owner requests review", owner.CorrelationId,
+            Guid.NewGuid(), "owner-cancel-fp");
+        var cancellation = await coordinator.CancelOrderAsync(request);
+        Assert.False(cancellation.Success);
+        Assert.Equal("ADMIN_DECISION_REQUIRED", cancellation.ErrorCode);
+
+        // The controller uses this lifecycle action to return 202 for ADMIN_DECISION_REQUIRED.
+        var actions = new V3OrderLifecycleActions(context, owner, TimeProvider.System);
+        var queued = await actions.RequestCancellationAsync(
+            request.OrderId, orderVersion, request.OperationId, request.ReasonCode, request.ReasonDescription,
+            CancellationToken.None);
+        Assert.True(queued.IsSuccess, queued.IsFailure ? queued.Error.Description : null);
+        Assert.Equal(request.OperationId, queued.Value.RequestId);
+        var replay = await actions.RequestCancellationAsync(
+            request.OrderId, orderVersion, request.OperationId, request.ReasonCode, request.ReasonDescription,
+            CancellationToken.None);
+        Assert.True(replay.IsSuccess);
+        Assert.Equal(queued.Value.RequestId, replay.Value.RequestId);
+        var duplicate = await actions.RequestCancellationAsync(
+            request.OrderId, orderVersion, Guid.NewGuid(), request.ReasonCode, request.ReasonDescription,
+            CancellationToken.None);
+        Assert.True(duplicate.IsFailure);
+        Assert.Equal("SurveyLifecycle.Conflict", duplicate.Error.Code);
+
+        var order = await context.Set<SurveyOrder>().AsNoTracking().SingleAsync(item => item.Id == seeded.OrderId);
+        Assert.Equal(expectedStatus, order.Status);
+        Assert.Equal(orderVersion, order.Version);
+        var historicalAttempt = await context.Set<CaptureAttempt>().AsNoTracking()
+            .SingleAsync(item => item.Id == prepared.AttemptId);
+        Assert.NotNull(historicalAttempt.StartedAt);
+        Assert.Equal(serviceCode == "COMBO" ? CaptureAttemptStatus.Accepted : CaptureAttemptStatus.FlightFailed,
+            historicalAttempt.Status);
+        var ownerOrder = await new V3TenantOwnerSurveyOrderQueries(context, TimeProvider.System)
+            .GetByIdAsync(seeded.TenantId, seeded.OrderId, CancellationToken.None);
+        Assert.NotNull(ownerOrder);
+        Assert.False(ownerOrder.CanCancelDirectly);
+        Assert.False(await context.Set<SurveyCancellationDecision>().AnyAsync(item => item.SurveyOrderId == order.Id));
+        Assert.False(await context.Set<SurveyRefundObligation>().AnyAsync(item => item.SurveyOrderId == order.Id));
+        var requestCount = await context.Database.SqlQuery<int>($"""
+            SELECT COUNT(*)::integer AS "Value" FROM survey.v3_cancellation_requests WHERE order_id = {order.Id}
+            """).SingleAsync();
+        Assert.Equal(1, requestCount);
+    }
+
+    [Fact]
+    public async Task CompletedOrderRejectsNewCancellation()
+    {
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName, initialStatus: SurveyOrderStatus.Completed);
+        await using var context = CreateContext(DatabaseName);
+        var result = await CreateCoordinator(context).CancelOrderAsync(new CancelCaptureOrderRequest(
+            seeded.OrderId, await GetOrderVersionAsync(DatabaseName, seeded.OrderId),
+            seeded.OwnerUserId, seeded.OwnerUserId, CaptureCancellationDecisionKind.CustomerBeforeCapture,
+            0m, null, "OWNER_REQUESTED_CANCELLATION", "Owner requests cancellation", Guid.NewGuid(),
+            Guid.NewGuid(), "cancel-fp"));
+
+        Assert.False(result.Success);
+        Assert.Equal("CANCELLATION_VERSION_CONFLICT", result.ErrorCode);
     }
 
     [Fact]
@@ -462,5 +687,26 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
 
         Assert.False(cancelRes.Success);
         Assert.Equal("INPUT_APPROVAL_NOT_FOUND", cancelRes.ErrorCode);
+    }
+
+    private async Task<PrepareCaptureAttemptResult> PrepareCaptureAsync(
+        V3OrderTestGraph seeded, ISurveyCaptureExecutionCoordinator coordinator)
+    {
+        var prepared = await coordinator.PrepareAttemptAsync(new PrepareCaptureAttemptRequest(
+            seeded.OrderId, await GetOrderVersionAsync(DatabaseName, seeded.OrderId),
+            seeded.ManagerUserId, seeded.DroneId, "Prepare capture",
+            Guid.NewGuid(), Guid.NewGuid(), "prepare-fp"));
+        Assert.True(prepared.Success, prepared.ErrorMessage);
+        return prepared;
+    }
+
+    private async Task AssertCancellationFactsAsync(Guid orderId, int count)
+    {
+        await using var context = CreateContext(DatabaseName);
+        Assert.Equal(count, await context.Set<SurveyCancellationDecision>().CountAsync(row => row.SurveyOrderId == orderId));
+        Assert.Equal(count, await context.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == orderId));
+        Assert.False(await context.Database.SqlQuery<Guid>($"""
+            SELECT request_id AS "Value" FROM survey.v3_cancellation_requests WHERE order_id = {orderId}
+            """).AnyAsync());
     }
 }

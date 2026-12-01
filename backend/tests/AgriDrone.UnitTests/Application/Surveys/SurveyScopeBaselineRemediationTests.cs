@@ -89,7 +89,7 @@ public sealed class SurveyScopeBaselineRemediationTests
         policyRepo.AddClaimPolicy(claim);
 
         var cancellation = CancellationPolicy.Create(
-            Guid.NewGuid(), 1, null, true, true, 1, true, true, T0, null, AdminActorId, T0, "INIT");
+            Guid.NewGuid(), 1, null, true, true, 1, 0, true, true, T0, null, AdminActorId, T0, "INIT");
         policyRepo.AddCancellationPolicy(cancellation);
 
         var bundle = BusinessPolicyVersion.Create(
@@ -729,6 +729,7 @@ public sealed class SurveyScopeBaselineRemediationTests
                 RefundableBeforeCapture: true,
                 RetainDepositAfterCapture: true,
                 AllowedFreeNoShowReschedules: 1,
+                OwnerCancellationCutoffHours: 0,
                 EvaluatedAt: T0);
             SnapshotResolver.Snapshot = snapshot;
 

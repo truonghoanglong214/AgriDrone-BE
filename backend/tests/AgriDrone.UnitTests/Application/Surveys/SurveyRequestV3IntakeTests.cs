@@ -71,7 +71,7 @@ public sealed class SurveyRequestV3IntakeTests
         policyRepo.AddClaimPolicy(claim);
 
         var cancellation = CancellationPolicy.Create(
-            Guid.NewGuid(), 1, null, true, true, 1, true, true, T0, null, ActorId, T0, "INIT");
+            Guid.NewGuid(), 1, null, true, true, 1, 0, true, true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddCancellationPolicy(cancellation);
 
         var bundle = BusinessPolicyVersion.Create(

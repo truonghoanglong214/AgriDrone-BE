@@ -74,19 +74,7 @@ internal sealed class PublishClaimPolicyCommandHandler(
         var nextVersionNumber = currentLatestVersion + 1;
         var predecessorId = latestPolicy?.Id;
 
-        if (latestPolicy is not null && !latestPolicy.EffectiveTo.HasValue)
-        {
-            try
-            {
-                latestPolicy.CloseAt(now);
-            }
-            catch (SurveyDomainException ex)
-            {
-                return Result.Failure<PublishClaimPolicyResponse>(
-                    BusinessPolicyError.ConcurrentUpdate(ex.Message));
-            }
-        }
-
+        // The active bundle can still reference the predecessor after publication.
         ClaimPolicy newPolicy;
         try
         {

@@ -311,8 +311,10 @@ public sealed class VersionedCommercialPolicyTests
                 reasonCode: "USD_REJECTED"));
     }
 
-    [Fact]
-    public void ClaimPolicyBrClm02AndBrClm03CalculatesExclusiveDeadlineCorrectly()
+    [Theory]
+    [InlineData(7, 17)]
+    [InlineData(14, 24)]
+    public void ClaimPolicyBrClm02AndBrClm03CalculatesExclusiveDeadlineCorrectly(int days, int expectedUtcDay)
     {
         // Notice issued at 14:00 on 10/11/2026 UTC+7 (which is 07:00:00Z on 2026-11-10)
         var noticeUtc = new DateTimeOffset(2026, 11, 10, 7, 0, 0, TimeSpan.Zero);
@@ -321,7 +323,7 @@ public sealed class VersionedCommercialPolicyTests
             id: Guid.NewGuid(),
             versionNumber: 1,
             predecessorVersionId: null,
-            calendarWindowDays: 7,
+            calendarWindowDays: days,
             timeZoneId: "Asia/Ho_Chi_Minh",
             excludeNoticeDate: true,
             effectiveFrom: BaseUtc,
@@ -330,13 +332,9 @@ public sealed class VersionedCommercialPolicyTests
             createdAt: BaseUtc,
             reasonCode: "CLAIM_POLICY_V1");
 
-        // BR-CLM-02 & BR-CLM-03:
-        // Notice on calendar date D = 10/11/2026 in Asia/Ho_Chi_Minh.
-        // Window is 7 calendar days, accepted through end of 17/11/2026.
-        // Exclusive deadline is 00:00:00 on 18/11/2026 UTC+7, which is 17:00:00Z on 17/11/2026.
         var deadlineUtc = policy.CalculateExclusiveDeadline(noticeUtc);
 
-        var expectedDeadlineUtc = new DateTimeOffset(2026, 11, 17, 17, 0, 0, TimeSpan.Zero);
+        var expectedDeadlineUtc = new DateTimeOffset(2026, 11, expectedUtcDay, 17, 0, 0, TimeSpan.Zero);
         Assert.Equal(expectedDeadlineUtc, deadlineUtc);
 
         // Verification of eligibility:
@@ -423,6 +421,7 @@ public sealed class VersionedCommercialPolicyTests
             refundableBeforeCapture: true,
             retainDepositAfterCapture: true,
             allowedFreeNoShowReschedules: 1,
+            ownerCancellationCutoffHours: 0,
             operationalPostponementRefundable: true,
             serviceFailureRefundable: true,
             effectiveFrom: BaseUtc,
@@ -446,6 +445,7 @@ public sealed class VersionedCommercialPolicyTests
                 refundableBeforeCapture: true,
                 retainDepositAfterCapture: true,
                 allowedFreeNoShowReschedules: -1,
+                ownerCancellationCutoffHours: 0,
                 operationalPostponementRefundable: true,
                 serviceFailureRefundable: true,
                 effectiveFrom: BaseUtc,
@@ -454,6 +454,33 @@ public sealed class VersionedCommercialPolicyTests
                 createdAt: BaseUtc,
                 reasonCode: "NEGATIVE_RESCHEDULE"));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(24)]
+    [InlineData(48)]
+    [InlineData(168)]
+    public void CancellationPolicyStoresValidOwnerCutoffHours(int hours)
+    {
+        var policy = CreateCancellationPolicyWithOwnerCutoff(hours);
+
+        Assert.Equal(hours, policy.OwnerCancellationCutoffHours);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(169)]
+    public void CancellationPolicyRejectsInvalidOwnerCutoffHours(int hours)
+    {
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => CreateCancellationPolicyWithOwnerCutoff(hours));
+
+        Assert.Equal("ownerCancellationCutoffHours", error.ParamName);
+    }
+
+    private static CancellationPolicy CreateCancellationPolicyWithOwnerCutoff(int hours) =>
+        CancellationPolicy.Create(
+            Guid.NewGuid(), 1, null, true, true, 1, hours, true, true,
+            BaseUtc, null, ActorId, BaseUtc, "CANCELLATION_V1");
 
     [Fact]
     public void BusinessPolicyVersionDeterministicFingerprintAndBundleIntegrity()

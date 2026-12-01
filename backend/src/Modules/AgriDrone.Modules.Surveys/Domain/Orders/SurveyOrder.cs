@@ -212,6 +212,7 @@ public sealed class SurveyOrder : AggregateRoot
     public Guid? DepositPaymentId { get; private set; }
     public Guid? DepositObligationId { get; private set; }
     public DateTimeOffset? DepositConfirmedAt { get; private set; }
+    public DateTimeOffset? LastOwnerConfirmedCaptureStartAt { get; private set; }
     public Guid? ScopeConfirmedBy { get; private set; }
     public DateTimeOffset? ScopeConfirmedAt { get; private set; }
     public SurveyScopeType ScopeType { get; private set; } = SurveyScopeType.FarmWide;
@@ -581,6 +582,17 @@ public sealed class SurveyOrder : AggregateRoot
 
     public void TransitionToReadyForCaptureV3(DateTimeOffset occurredAt) =>
         ApplyV3Transition(SurveyOrderStatus.ReadyForCapture, occurredAt);
+
+    public void RecordOwnerConfirmedCaptureStart(DateTimeOffset captureStartAt)
+    {
+        EnsureV3Scope();
+        LastOwnerConfirmedCaptureStartAt = DomainGuard.Utc(captureStartAt);
+    }
+
+    public static bool IsDirectOwnerCancellationStatus(SurveyOrderStatus status) =>
+        status is SurveyOrderStatus.AwaitingAppointment or
+            SurveyOrderStatus.AwaitingDeposit or
+            SurveyOrderStatus.ReadyForCapture;
 
     public void RecordDiseaseCaptureSchedule(DateTimeOffset occurredAt)
     {

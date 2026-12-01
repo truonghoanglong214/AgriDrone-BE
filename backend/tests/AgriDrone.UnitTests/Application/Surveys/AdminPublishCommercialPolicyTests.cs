@@ -7,6 +7,7 @@ using AgriDrone.Modules.Surveys.Application.Features.Policies.PublishCancellatio
 using AgriDrone.Modules.Surveys.Application.Features.Policies.PublishClaimPolicy;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.PublishSurveyDepositPolicy;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.PublishBusinessPolicyVersion;
+using AgriDrone.Modules.Surveys.Application.Features.Policies.ReadCommercialPolicies;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.TransitionBusinessPolicyActivation;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
@@ -323,33 +324,75 @@ public sealed class AdminPublishCommercialPolicyTests
     }
 
     [Fact]
-    public async Task PublishClaimPolicyValidatesWindowAndCreatesNewVersion()
+    public async Task PublishClaimPolicyCreatesNewVersionAndKeepsTheActiveBundlePolicyEffective()
     {
         using var context = CreateContext();
         var policyRepo = new BusinessPolicyRepository(context);
         var auditWriter = new FakeAuditWriter();
+        var execution = new FakeExecutionContext(ActorId);
+
+        var initialHandler = new PublishClaimPolicyCommandHandler(
+            policyRepo, context, auditWriter, execution, new FixedTimeProvider(T0));
+        var initial = await initialHandler.Handle(
+            new PublishClaimPolicyCommand(7, "Asia/Ho_Chi_Minh", true, 0, "CLAIM_V1"), CancellationToken.None);
+        Assert.True(initial.IsSuccess);
+        var previous = initial.Value;
+        Assert.Equal(1, previous.VersionNumber);
+
+        var bundle = BusinessPolicyVersion.Create(
+            Guid.NewGuid(), "DEFAULT", 1, null, Guid.NewGuid(), previous.PolicyId, Guid.NewGuid(),
+            [Guid.NewGuid()], CurrencyCode.Vnd, T0, null, ActorId, T0, "INIT");
+        var (activation, decision) = BusinessPolicyActivation.CreateInitial(bundle.Id, Guid.NewGuid(), ActorId, T0, "INIT");
+        policyRepo.AddBundleVersion(bundle);
+        policyRepo.AddActivation(activation);
+        policyRepo.AddActivationDecision(decision);
+        await context.SaveChangesAsync();
 
         var handler = new PublishClaimPolicyCommandHandler(
             policyRepo,
             context,
             auditWriter,
-            new FakeExecutionContext(ActorId),
+            execution,
             new FixedTimeProvider(T1));
 
-        var res = await handler.Handle(
-            new PublishClaimPolicyCommand(
-                CalendarWindowDays: 14,
-                TimeZoneId: "Asia/Ho_Chi_Minh",
-                ExcludeNoticeDate: true,
-                ExpectedLatestVersion: 0,
-                ReasonCode: "CLAIM_V1"),
-            CancellationToken.None);
+        var command = new PublishClaimPolicyCommand(
+            CalendarWindowDays: 14,
+            TimeZoneId: "Asia/Ho_Chi_Minh",
+            ExcludeNoticeDate: true,
+            ExpectedLatestVersion: 1,
+            ReasonCode: "CLAIM_V2");
+        var res = await handler.Handle(command, CancellationToken.None);
 
         Assert.True(res.IsSuccess);
-        Assert.Equal(1, res.Value.VersionNumber);
+        Assert.Equal(2, res.Value.VersionNumber);
+        Assert.Equal(previous.PolicyId, res.Value.PredecessorVersionId);
         Assert.Equal(14, res.Value.CalendarWindowDays);
         Assert.Equal("Asia/Ho_Chi_Minh", res.Value.TimeZoneId);
         Assert.True(res.Value.ExcludeNoticeDate);
+        Assert.Equal(14, auditWriter.LastNewData!.Value.GetProperty("CalendarWindowDays").GetInt32());
+
+        var stale = await handler.Handle(command, CancellationToken.None);
+        Assert.True(stale.IsFailure);
+        Assert.Equal("BusinessPolicy.PredecessorMismatch", stale.Error.Code);
+
+        context.ChangeTracker.Clear();
+        var active = await policyRepo.GetActivationAsync();
+        Assert.NotNull(active);
+        Assert.Equal(bundle.Id, active.ActiveBusinessPolicyVersionId);
+        var policies = await new CommercialPolicyQueries(context).Handle(
+            new GetCommercialClaimPoliciesQuery(0, 10), CancellationToken.None);
+        Assert.Collection(policies,
+            latest =>
+            {
+                Assert.Equal(res.Value.PolicyId, latest.Id);
+                Assert.Equal(14, latest.CalendarWindowDays);
+            },
+            prior =>
+            {
+                Assert.Equal(previous.PolicyId, prior.Id);
+                Assert.Equal(7, prior.CalendarWindowDays);
+                Assert.Equal(previous.EffectiveTo, prior.EffectiveTo);
+            });
     }
 
     [Fact]
@@ -366,22 +409,60 @@ public sealed class AdminPublishCommercialPolicyTests
             new FakeExecutionContext(ActorId),
             new FixedTimeProvider(T1));
 
-        var res = await handler.Handle(
-            new PublishCancellationPolicyCommand(
-                RefundableBeforeCapture: true,
-                RetainDepositAfterCapture: true,
-                AllowedFreeNoShowReschedules: 1,
-                OperationalPostponementRefundable: true,
-                ServiceFailureRefundable: true,
-                ExpectedLatestVersion: 0,
-                ReasonCode: "CANCELLATION_V1"),
-            CancellationToken.None);
+        var command = new PublishCancellationPolicyCommand(
+            RefundableBeforeCapture: true,
+            RetainDepositAfterCapture: true,
+            AllowedFreeNoShowReschedules: 1,
+            OwnerCancellationCutoffHours: 24,
+            OperationalPostponementRefundable: true,
+            ServiceFailureRefundable: true,
+            ExpectedLatestVersion: 0,
+            ReasonCode: "CANCELLATION_V1");
+        var res = await handler.Handle(command, CancellationToken.None);
 
         Assert.True(res.IsSuccess);
         Assert.Equal(1, res.Value.VersionNumber);
         Assert.True(res.Value.RefundableBeforeCapture);
         Assert.True(res.Value.RetainDepositAfterCapture);
         Assert.Equal(1, res.Value.AllowedFreeNoShowReschedules);
+        Assert.Equal(24, res.Value.OwnerCancellationCutoffHours);
+        Assert.Equal(24, auditWriter.LastNewData!.Value.GetProperty("OwnerCancellationCutoffHours").GetInt32());
+
+        var successorHandler = new PublishCancellationPolicyCommandHandler(
+            policyRepo, context, auditWriter, new FakeExecutionContext(ActorId), new FixedTimeProvider(T2));
+        var conflict = await successorHandler.Handle(command, CancellationToken.None);
+        Assert.Equal("BusinessPolicy.PredecessorMismatch", conflict.Error.Code);
+
+        var successor = await successorHandler.Handle(command with
+        {
+            ExpectedLatestVersion = 1,
+            OwnerCancellationCutoffHours = 48,
+            ReasonCode = "CANCELLATION_V2"
+        }, CancellationToken.None);
+        Assert.True(successor.IsSuccess);
+        Assert.Equal(res.Value.PolicyId, successor.Value.PredecessorVersionId);
+        Assert.Equal(48, successor.Value.OwnerCancellationCutoffHours);
+
+        var policies = await new CommercialPolicyQueries(context).Handle(
+            new GetCommercialCancellationPoliciesQuery(0, 10), CancellationToken.None);
+        Assert.Collection(policies,
+            latest => Assert.Equal(48, latest.OwnerCancellationCutoffHours),
+            previous =>
+            {
+                Assert.Equal(24, previous.OwnerCancellationCutoffHours);
+                Assert.Null(previous.EffectiveTo);
+            });
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(169)]
+    public void PublishCancellationPolicyValidatorRejectsInvalidOwnerCutoff(int hours)
+    {
+        var command = new PublishCancellationPolicyCommand(true, true, 1, hours, true, true, 0, "INIT");
+        var result = new PublishCancellationPolicyCommandValidator().Validate(command);
+
+        Assert.Contains(result.Errors, error => error.PropertyName == nameof(command.OwnerCancellationCutoffHours));
     }
 
     [Fact]
@@ -407,7 +488,7 @@ public sealed class AdminPublishCommercialPolicyTests
         policyRepo.AddClaimPolicy(claim);
 
         var cancellation = CancellationPolicy.Create(
-            Guid.NewGuid(), 1, null, true, true, 1, true, true, T0, null, ActorId, T0, "INIT");
+            Guid.NewGuid(), 1, null, true, true, 1, 0, true, true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddCancellationPolicy(cancellation);
         await context.SaveChangesAsync();
 
@@ -434,6 +515,33 @@ public sealed class AdminPublishCommercialPolicyTests
         Assert.Equal(1, res.Value.VersionNumber);
         Assert.False(string.IsNullOrWhiteSpace(res.Value.PolicyFingerprint));
         Assert.Contains(rev.Id, res.Value.ServiceRevisionIds);
+
+        var (activation, initialDecision) = BusinessPolicyActivation.CreateInitial(
+            res.Value.PolicyVersionId, Guid.NewGuid(), ActorId, T1, "ACTIVATE_V1");
+        policyRepo.AddActivation(activation);
+        policyRepo.AddActivationDecision(initialDecision);
+        await context.SaveChangesAsync();
+
+        var nextHandler = new PublishBusinessPolicyVersionCommandHandler(
+            policyRepo, context, auditWriter, new FakeExecutionContext(ActorId), new FixedTimeProvider(T2));
+        var next = await nextHandler.Handle(new PublishBusinessPolicyVersionCommand(
+            StreamKey: "DEFAULT_BUNDLE",
+            SurveyDepositPolicyId: dep.Id,
+            ClaimPolicyId: claim.Id,
+            CancellationPolicyId: cancellation.Id,
+            ServiceRevisionIds: [rev.Id],
+            PricingCurrency: "VND",
+            ExpectedLatestVersion: 1,
+            ReasonCode: "BUNDLE_V2"), CancellationToken.None);
+
+        Assert.True(next.IsSuccess);
+        Assert.Equal(res.Value.PolicyVersionId, next.Value.PredecessorVersionId);
+        var active = await policyRepo.GetActivationAsync();
+        Assert.NotNull(active);
+        Assert.Equal(res.Value.PolicyVersionId, active.ActiveBusinessPolicyVersionId);
+        var previous = await policyRepo.GetBundleVersionByIdAsync(active.ActiveBusinessPolicyVersionId);
+        Assert.NotNull(previous);
+        Assert.True(previous.IsEffectiveAt(T2));
     }
 
     [Fact]
@@ -572,6 +680,8 @@ public sealed class AdminPublishCommercialPolicyTests
 
     private sealed class FakeAuditWriter : IAuditWriter
     {
+        public JsonElement? LastNewData { get; private set; }
+
         public void AddSystemAdminAction(
             IAuditLogSink sink,
             Guid actorId,
@@ -583,6 +693,7 @@ public sealed class AdminPublishCommercialPolicyTests
             JsonDocument? newData,
             DateTimeOffset createdAt)
         {
+            LastNewData = newData?.RootElement.Clone();
         }
 
         public void AddUserAction(

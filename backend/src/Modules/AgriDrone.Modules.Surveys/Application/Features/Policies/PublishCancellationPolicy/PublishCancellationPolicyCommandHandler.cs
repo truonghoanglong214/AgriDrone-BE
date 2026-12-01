@@ -74,19 +74,7 @@ internal sealed class PublishCancellationPolicyCommandHandler(
         var nextVersionNumber = currentLatestVersion + 1;
         var predecessorId = latestPolicy?.Id;
 
-        if (latestPolicy is not null && !latestPolicy.EffectiveTo.HasValue)
-        {
-            try
-            {
-                latestPolicy.CloseAt(now);
-            }
-            catch (SurveyDomainException ex)
-            {
-                return Result.Failure<PublishCancellationPolicyResponse>(
-                    BusinessPolicyError.ConcurrentUpdate(ex.Message));
-            }
-        }
-
+        // An active bundle can still reference the predecessor after publication.
         CancellationPolicy newPolicy;
         try
         {
@@ -97,6 +85,7 @@ internal sealed class PublishCancellationPolicyCommandHandler(
                 refundableBeforeCapture: request.RefundableBeforeCapture,
                 retainDepositAfterCapture: request.RetainDepositAfterCapture,
                 allowedFreeNoShowReschedules: request.AllowedFreeNoShowReschedules,
+                ownerCancellationCutoffHours: request.OwnerCancellationCutoffHours,
                 operationalPostponementRefundable: request.OperationalPostponementRefundable,
                 serviceFailureRefundable: request.ServiceFailureRefundable,
                 effectiveFrom: now,
@@ -125,6 +114,7 @@ internal sealed class PublishCancellationPolicyCommandHandler(
             newPolicy.RefundableBeforeCapture,
             newPolicy.RetainDepositAfterCapture,
             newPolicy.AllowedFreeNoShowReschedules,
+            newPolicy.OwnerCancellationCutoffHours,
             newPolicy.EffectiveFrom,
             newPolicy.ReasonCode
         });
@@ -151,6 +141,7 @@ internal sealed class PublishCancellationPolicyCommandHandler(
             newPolicy.RefundableBeforeCapture,
             newPolicy.RetainDepositAfterCapture,
             newPolicy.AllowedFreeNoShowReschedules,
+            newPolicy.OwnerCancellationCutoffHours,
             newPolicy.OperationalPostponementRefundable,
             newPolicy.ServiceFailureRefundable,
             newPolicy.EffectiveFrom,

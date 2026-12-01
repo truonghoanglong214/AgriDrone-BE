@@ -66,6 +66,7 @@ public sealed class SurveyApprovalV3Tests
         Assert.Equal(harness.Snapshot.DepositAmount, commercialSnapshot.DepositAmount);
         Assert.Equal(harness.Snapshot.ClaimWindowDays, commercialSnapshot.ClaimWindowDays);
         Assert.Equal(harness.Snapshot.AllowedFreeNoShowReschedules, commercialSnapshot.AllowedFreeNoShowReschedules);
+        Assert.Equal(24, commercialSnapshot.OwnerCancellationCutoffHours);
 
         // Verify Order State History
         var history = harness.OrderRepository.SavedStateHistory;
@@ -115,7 +116,7 @@ public sealed class SurveyApprovalV3Tests
         var order = harness.OrderRepository.SavedOrder;
         Assert.NotNull(order);
         Assert.Equal(ContractScope.V3, order.Scope);
-        Assert.NotNull(harness.OrderRepository.SavedCommercialSnapshot);
+        Assert.Equal(24, harness.OrderRepository.SavedCommercialSnapshot?.OwnerCancellationCutoffHours);
         Assert.NotNull(harness.OrderRepository.SavedDepositObligation);
         Assert.NotNull(harness.OrderRepository.SavedStateHistory);
     }
@@ -155,9 +156,91 @@ public sealed class SurveyApprovalV3Tests
         Assert.Equal(SurveyPaymentStatus.Pending, order.DepositPaymentStatus);
         Assert.Equal(harness.Snapshot.DepositAmount, order.DepositAmount);
 
-        Assert.NotNull(harness.OrderRepository.SavedCommercialSnapshot);
+        Assert.Equal(24, harness.OrderRepository.SavedCommercialSnapshot?.OwnerCancellationCutoffHours);
         Assert.NotNull(harness.OrderRepository.SavedDepositObligation);
         Assert.NotNull(harness.OrderRepository.SavedStateHistory);
+    }
+
+    [Fact]
+    public async Task ApprovalsPinOwnerCutoffFromTheirResolvedPolicyVersion()
+    {
+        var harness = new ApprovalTestHarness();
+        var firstRequest = harness.CreateNewCustomerRequest(ContractScope.V3);
+        harness.RequestRepository.Request = firstRequest;
+        var first = await harness.Handler.Handle(
+            ApprovalTestHarness.CreateValidCommand(firstRequest.Id, firstRequest.Version), CancellationToken.None);
+        Assert.True(first.IsSuccess);
+        var firstSnapshot = Assert.IsType<SurveyOrderCommercialSnapshot>(harness.OrderRepository.SavedCommercialSnapshot);
+
+        var nextResolution = harness.Snapshot with
+        {
+            BusinessPolicyVersionId = Guid.NewGuid(),
+            CancellationPolicyId = Guid.NewGuid(),
+            CancellationPolicyVersionNumber = 2,
+            OwnerCancellationCutoffHours = 48
+        };
+        harness.SnapshotResolver.Snapshot = nextResolution;
+        var nextRequest = harness.CreateNewCustomerRequest(ContractScope.V3);
+        harness.RequestRepository.Request = nextRequest;
+        var next = await harness.Handler.Handle(
+            ApprovalTestHarness.CreateValidCommand(nextRequest.Id, nextRequest.Version), CancellationToken.None);
+        Assert.True(next.IsSuccess);
+        var nextSnapshot = Assert.IsType<SurveyOrderCommercialSnapshot>(harness.OrderRepository.SavedCommercialSnapshot);
+
+        Assert.Equal(24, firstSnapshot.OwnerCancellationCutoffHours);
+        Assert.Equal(harness.Snapshot.CancellationPolicyId, firstSnapshot.CancellationPolicyId);
+        Assert.Equal(48, nextSnapshot.OwnerCancellationCutoffHours);
+        Assert.Equal(nextResolution.CancellationPolicyId, nextSnapshot.CancellationPolicyId);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(169)]
+    public void CommercialSnapshotRejectsInvalidOwnerCutoff(int hours)
+    {
+        var resolved = new ApprovalTestHarness().Snapshot with { OwnerCancellationCutoffHours = hours };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SurveyOrderCommercialSnapshot.Create(Guid.NewGuid(), resolved, T0));
+    }
+
+    [Fact]
+    public async Task ApprovalsKeepTheClaimTermsResolvedForEachOrder()
+    {
+        var harness = new ApprovalTestHarness();
+        var firstSnapshot = await ApproveAsync(harness.Snapshot);
+        var next = harness.Snapshot with
+        {
+            BusinessPolicyVersionId = Guid.NewGuid(),
+            ClaimPolicyId = Guid.NewGuid(),
+            ClaimPolicyVersionNumber = 2,
+            ClaimWindowDays = 14,
+            ClaimTimeZoneId = "UTC",
+            ExcludeNoticeDate = false
+        };
+        var secondSnapshot = await ApproveAsync(next);
+
+        Assert.Equal(harness.Snapshot.ClaimPolicyId, firstSnapshot.ClaimPolicyId);
+        Assert.Equal(1, firstSnapshot.ClaimPolicyVersionNumber);
+        Assert.Equal(7, firstSnapshot.ClaimWindowDays);
+        Assert.Equal("Asia/Ho_Chi_Minh", firstSnapshot.ClaimTimeZoneId);
+        Assert.True(firstSnapshot.ExcludeNoticeDate);
+        Assert.Equal(next.ClaimPolicyId, secondSnapshot.ClaimPolicyId);
+        Assert.Equal(2, secondSnapshot.ClaimPolicyVersionNumber);
+        Assert.Equal(14, secondSnapshot.ClaimWindowDays);
+        Assert.Equal("UTC", secondSnapshot.ClaimTimeZoneId);
+        Assert.False(secondSnapshot.ExcludeNoticeDate);
+
+        async Task<SurveyOrderCommercialSnapshot> ApproveAsync(ResolvedSurveyCommercialSnapshot terms)
+        {
+            harness.SnapshotResolver.Snapshot = terms;
+            var request = harness.CreateNewCustomerRequest(ContractScope.V3);
+            harness.RequestRepository.Request = request;
+            var result = await harness.Handler.Handle(
+                ApprovalTestHarness.CreateValidCommand(request.Id, request.Version), CancellationToken.None);
+            Assert.True(result.IsSuccess, result.Error.Description);
+            return Assert.IsType<SurveyOrderCommercialSnapshot>(harness.OrderRepository.SavedCommercialSnapshot);
+        }
     }
 
     [Fact]
@@ -367,6 +450,7 @@ public sealed class SurveyApprovalV3Tests
                 RefundableBeforeCapture: true,
                 RetainDepositAfterCapture: true,
                 AllowedFreeNoShowReschedules: 1,
+                OwnerCancellationCutoffHours: 24,
                 EvaluatedAt: T0);
 
             SnapshotResolver.Snapshot = Snapshot;
@@ -686,6 +770,7 @@ public sealed class SurveyApprovalV3Tests
                 RefundableBeforeCapture: true,
                 RetainDepositAfterCapture: true,
                 AllowedFreeNoShowReschedules: 1,
+                OwnerCancellationCutoffHours: 0,
                 EvaluatedAt: evaluatedAt)));
         }
     }

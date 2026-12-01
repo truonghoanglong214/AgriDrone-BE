@@ -241,6 +241,9 @@ public sealed class SurveyOrderConfiguration : IEntityTypeConfiguration<SurveyOr
             .HasDatabaseName("ix_survey_orders_assigned_manager");
         builder.Property(order => order.Version).IsRowVersion();
         builder.Property(order => order.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").HasDefaultValueSql("NOW()").IsRequired();
+        builder.Property(order => order.LastOwnerConfirmedCaptureStartAt)
+            .HasColumnName("last_owner_confirmed_capture_start_at")
+            .HasColumnType("timestamp with time zone");
         builder.Property(order => order.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone").HasDefaultValueSql("NOW()").IsRequired();
 
         builder.HasIndex(order => order.OrderNumber).HasDatabaseName("uq_survey_orders_number").IsUnique();

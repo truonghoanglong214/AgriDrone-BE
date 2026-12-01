@@ -28,8 +28,10 @@ public sealed class V303H2CaptureTransactionRaceTests : V303H2IntegrationTestBas
     {
     }
 
-    [Fact]
-    public async Task Scenario03T04StartCaptureVsCancellationDeterministicBarrierRace()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Scenario03T04StartCaptureVsCancellationDeterministicBarrierRace(bool startCommitsFirst)
     {
         var seeded = await SeedV3OrderGraphAsync(DatabaseName);
         await using var context = CreateContext(DatabaseName);
@@ -86,44 +88,76 @@ public sealed class V303H2CaptureTransactionRaceTests : V303H2IntegrationTestBas
             Guid.NewGuid(),
             "cancel-fp");
 
-        // Use BarrierCaptureProbe to force both transactions to meet at BeforeOrderLock before racing on row lock
-        var barrierProbe = new BarrierCaptureProbe(2);
-
-        var startTask = Task.Run(async () =>
+        var commitGate = new CaptureCommitGate();
+        using var orderLockBarrier = new BarrierCaptureProbe(2);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        ISurveyCaptureExecutionProbe startProbe = startCommitsFirst ? commitGate : orderLockBarrier;
+        ISurveyCaptureExecutionProbe cancelProbe = startCommitsFirst ? orderLockBarrier : commitGate;
+        Task<StartCaptureFlightResult> StartAsync() => Task.Run(async () =>
         {
             await using var ctx = CreateContext(DatabaseName);
-            var coord = CreateCoordinator(ctx, barrierProbe);
-            return await coord.StartFlightAsync(startReq);
+            return await CreateCoordinator(ctx, startProbe).StartFlightAsync(startReq, timeout.Token);
         });
 
-        var cancelTask = Task.Run(async () =>
+        Task<CancelCaptureOrderResult> CancelAsync() => Task.Run(async () =>
         {
             await using var ctx = CreateContext(DatabaseName);
-            var coord = CreateCoordinator(ctx, barrierProbe);
-            return await coord.CancelOrderAsync(cancelReq);
+            return await CreateCoordinator(ctx, cancelProbe).CancelOrderAsync(cancelReq, timeout.Token);
         });
+
+        // The first transaction holds the Order lock at the commit checkpoint while the competitor arrives.
+        var startTask = startCommitsFirst ? StartAsync() : null;
+        var cancelTask = startCommitsFirst ? null : CancelAsync();
+        try
+        {
+            await commitGate.Reached.WaitAsync(timeout.Token);
+            startTask ??= StartAsync();
+            cancelTask ??= CancelAsync();
+            orderLockBarrier.SignalAndWait(timeout.Token);
+        }
+        finally
+        {
+            commitGate.Release();
+        }
 
         await Task.WhenAll(startTask, cancelTask);
         var startResult = await startTask;
         var cancelResult = await cancelTask;
 
-        // In serializable isolation with row-level locks, exactly one can succeed
-        Assert.False(startResult.Success && cancelResult.Success, "Both Start and Cancel succeeded simultaneously!");
-
         await using var verifyContext = CreateContext(DatabaseName);
         var finalOrder = await verifyContext.Set<SurveyOrder>().AsNoTracking().SingleAsync(o => o.Id == seeded.OrderId);
+        var finalAttempt = await verifyContext.Set<CaptureAttempt>().AsNoTracking()
+            .SingleAsync(attempt => attempt.Id == prepRes.AttemptId);
+        var decisionCount = await verifyContext.Set<SurveyCancellationDecision>()
+            .CountAsync(decision => decision.SurveyOrderId == seeded.OrderId);
 
-        if (startResult.Success)
+        if (startCommitsFirst)
         {
+            Assert.True(startResult.Success, startResult.ErrorMessage);
             Assert.False(cancelResult.Success);
             Assert.Contains(cancelResult.ErrorCode, CancelConflictCodes);
             Assert.Equal(SurveyOrderStatus.Capturing, finalOrder.Status);
+            Assert.Equal(CaptureAttemptStatus.InFlight, finalAttempt.Status);
+            Assert.NotNull(finalAttempt.StartedAt);
+            Assert.Equal(0, decisionCount);
+
+            var freshCancellation = await CreateCoordinator(verifyContext).CancelOrderAsync(cancelReq with
+            {
+                ExpectedOrderVersion = finalOrder.Version,
+                OperationId = Guid.NewGuid()
+            });
+            Assert.False(freshCancellation.Success);
+            Assert.Equal("CAPTURE_IN_FLIGHT", freshCancellation.ErrorCode);
         }
         else
         {
             Assert.True(cancelResult.Success, $"Cancel failed: {cancelResult.ErrorCode}: {cancelResult.ErrorMessage}; Start result: {startResult.ErrorCode}: {startResult.ErrorMessage}");
+            Assert.False(startResult.Success);
             Assert.Contains(startResult.ErrorCode, StartConflictCodes);
             Assert.Equal(SurveyOrderStatus.Cancelled, finalOrder.Status);
+            Assert.Equal(CaptureAttemptStatus.Cancelled, finalAttempt.Status);
+            Assert.Null(finalAttempt.StartedAt);
+            Assert.Equal(1, decisionCount);
         }
     }
 
@@ -530,6 +564,25 @@ public sealed class V303H2CaptureTransactionRaceTests : V303H2IntegrationTestBas
         Assert.Equal(successor.Id, replay.SuccessorAttemptId);
         Assert.Equal(2, await replayContext.Set<CaptureAttempt>()
             .CountAsync(value => value.OrderId == seeded.OrderId));
+    }
+
+    private sealed class CaptureCommitGate : ISurveyCaptureExecutionProbe
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Reached => _reached.Task;
+
+        public void Release() => _release.TrySetResult();
+
+        public ValueTask HitAsync(SurveyCaptureCheckpoint checkpoint, CancellationToken cancellationToken = default)
+        {
+            if (checkpoint != SurveyCaptureCheckpoint.AfterSaveBeforeCommit)
+                return ValueTask.CompletedTask;
+
+            _reached.TrySetResult();
+            return new ValueTask(_release.Task.WaitAsync(cancellationToken));
+        }
     }
 
     private sealed class BarrierAssignmentRepository(

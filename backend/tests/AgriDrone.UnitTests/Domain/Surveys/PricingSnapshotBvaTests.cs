@@ -165,5 +165,6 @@ public sealed class PricingSnapshotBvaTests
             RefundableBeforeCapture: true,
             RetainDepositAfterCapture: true,
             AllowedFreeNoShowReschedules: 1,
+            OwnerCancellationCutoffHours: 0,
             EvaluatedAt: evaluatedAt);
 }
