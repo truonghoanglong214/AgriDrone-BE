@@ -100,5 +100,7 @@ jobs:
           host: ${{ secrets.LIGHTSAIL_HOST }}
           username: ${{ secrets.LIGHTSAIL_USER || 'ubuntu' }}
           key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          # deploy.sh pulls 2 images x up to 3 attempts x 10m, plus backup/migrate/smoke test
+          command_timeout: 75m
           script: |
             sudo /opt/agridrone/scripts/deploy.sh ${{ steps.meta.outputs.RELEASE_TAG }} ${{ steps.meta.outputs.REPO_LOWER }}

@@ -17,6 +17,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO;
+using NetTopologySuite.Operation.Overlay;
+using NetTopologySuite.Operation.OverlayNG;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Processing;
 
@@ -1356,35 +1358,31 @@ internal sealed class MissionDiseaseJobProcessor(
         }
     }
 
-    private static IEnumerable<Polygon> ClipClusterPolygon(Polygon rawPolygon, Geometry? farmBoundary)
+    internal static IEnumerable<Polygon> ClipClusterPolygon(Polygon rawPolygon, Geometry? farmBoundary)
     {
         if (farmBoundary is null || farmBoundary.Covers(rawPolygon))
         {
-            yield return rawPolygon;
-            yield break;
+            return [rawPolygon];
         }
 
-        const double overlayPrecisionDegrees = 1e-12;
-        Geometry? interiorBoundary = null;
-        foreach (var polygon in EnumerateZonePolygons(rawPolygon.Intersection(farmBoundary)))
+        var clipped = RobustIntersection(rawPolygon, farmBoundary);
+        var polygons = EnumerateZonePolygons(clipped).ToList();
+        if (polygons.All(farmBoundary.Covers))
         {
-            if (farmBoundary.Covers(polygon))
-            {
-                yield return polygon;
-                continue;
-            }
-
-            // A floating-point intersection can put a vertex just outside a diagonal farm edge.
-            interiorBoundary ??= farmBoundary.Buffer(-overlayPrecisionDegrees);
-            foreach (var corrected in EnumerateZonePolygons(polygon.Intersection(interiorBoundary)))
-            {
-                if (farmBoundary.Covers(corrected))
-                {
-                    yield return corrected;
-                }
-            }
+            return polygons;
         }
+
+        // Redo the overlay from the original polygon so rounded vertices from the first cut are discarded.
+        const double boundaryInsetDegrees = 1e-9;
+        var interiorBoundary = farmBoundary.Buffer(-boundaryInsetDegrees);
+        var corrected = RobustIntersection(rawPolygon, interiorBoundary);
+        return EnumerateZonePolygons(corrected).Where(farmBoundary.Covers);
     }
+
+    // The classic overlay throws TopologyException ("found non-noded intersection") when farm boundaries carry
+    // near-coincident vertices; OverlayNGRobust falls back to snapping/snap-rounding instead of failing the job.
+    private static Geometry RobustIntersection(Geometry a, Geometry b) =>
+        OverlayNGRobust.Overlay(a, b, SpatialFunction.Intersection);
 
     private static LinearRing ProjectRingToWgs84(
         Coordinate[] metricCoords,

@@ -399,4 +399,53 @@ public sealed class ComboDiseasePoleLinkingTests
         Assert.True(polygon.Covers(factory.CreatePoint(new Coordinate(finding.Lon, finding.Lat))));
         Assert.Equal(finding.FindingId, Assert.Single(zone.Memberships).FindingId);
     }
+
+    [Fact]
+    public void ClipClusterPolygonKeepsTheFindingWhenTheFirstCutRoundsOutsideTheBoundary()
+    {
+        var factory = new GeometryFactory(new PrecisionModel(), 4326);
+        var first = new Coordinate(105.6372649522439, 11.987083481036631);
+        var boundary = factory.CreatePolygon(
+        [
+            first,
+            new Coordinate(105.63745726831182, 11.987155257877385),
+            new Coordinate(105.63755476046221, 11.987665038728679),
+            first
+        ]);
+        var finding = factory.CreatePoint(new Coordinate(105.63741973220652, 11.987143248527666));
+        var rawPolygon = Assert.IsType<Polygon>(finding.Buffer(0.00003, 6));
+
+        var clipped = Assert.Single(MissionDiseaseJobProcessor.ClipClusterPolygon(rawPolygon, boundary));
+
+        Assert.True(boundary.Covers(clipped));
+        Assert.True(clipped.Covers(finding));
+        Assert.True(boundary.Boundary.Distance(clipped) >= 5e-10);
+    }
+
+    [Theory]
+    // Ring pairs sharing a ~4e-18 degree edge, like the production farm boundary at lon 106.49409932661834.
+    // The classic NTS overlay threw "found non-noded intersection" / "no outgoing dirEdge found" on these.
+    [InlineData(
+        "POLYGON ((106.49409932661834 10.461789904004398, 106.49409932661834 10.461789904004394, 106.49408924018819 10.461781860721924, 106.49411452462506 10.461788467818607, 106.49409932661834 10.461789904004398))",
+        "POLYGON ((106.49409932661834 10.461789904004398, 106.49409932661834 10.461789904004393, 106.49408782953287 10.461784564361363, 106.49410851620596 10.46180781892235, 106.49409932661834 10.461789904004398))")]
+    [InlineData(
+        "POLYGON ((106.49409932661834 10.461789904004398, 106.49409932661834 10.461789904004394, 106.4941104017731 10.461778631367824, 106.49411622478404 10.461775579731547, 106.49409932661834 10.461789904004398))",
+        "POLYGON ((106.49409932661834 10.461789904004398, 106.49409932661834 10.461789904004393, 106.49411866804473 10.461805532579856, 106.49409025661133 10.461782029680604, 106.49409932661834 10.461789904004398))")]
+    [InlineData(
+        "POLYGON ((106.49409932661834 10.461789904004398, 106.49409932661834 10.461789904004394, 106.49411330786344 10.461798524642345, 106.49408378506689 10.461770478198982, 106.49409932661834 10.461789904004398))",
+        "POLYGON ((106.49409932661834 10.461789904004398, 106.49409932661834 10.461789904004393, 106.49409016707641 10.461770249031323, 106.49411487251365 10.461776217360097, 106.49409932661834 10.461789904004398))")]
+    public void ClipClusterPolygonSurvivesNearCoincidentBoundaryEdges(string rawWkt, string boundaryWkt)
+    {
+        var reader = new NetTopologySuite.IO.WKTReader(new NetTopologySuite.NtsGeometryServices(new PrecisionModel(), 4326));
+        var raw = (Polygon)reader.Read(rawWkt);
+        var boundary = (Polygon)reader.Read(boundaryWkt);
+
+        var pieces = MissionDiseaseJobProcessor.ClipClusterPolygon(raw, boundary).ToList();
+
+        Assert.All(pieces, piece =>
+        {
+            Assert.True(piece.IsValid);
+            Assert.True(boundary.Covers(piece));
+        });
+    }
 }

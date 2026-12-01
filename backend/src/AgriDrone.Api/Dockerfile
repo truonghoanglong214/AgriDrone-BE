@@ -38,7 +38,7 @@ RUN dotnet publish src/AgriDrone.Api/AgriDrone.Api.csproj \
     -o /app/publish \
     --no-restore
 
-# Build self-contained EF migration bundle for Linux x64
+# Build framework-dependent EF migration bundle (uses shared aspnet:10.0 runtime)
 RUN Jwt__Secret="BuildTimePlaceholderSecretKeyDoNotUseInProd1234567890!" \
     dotnet ef migrations bundle \
     --project src/BuildingBlocks/AgriDrone.Database/AgriDrone.Database.csproj \
@@ -46,8 +46,6 @@ RUN Jwt__Secret="BuildTimePlaceholderSecretKeyDoNotUseInProd1234567890!" \
     --context AgriDroneSchemaDbContext \
     --output /app/publish-migrator/efbundle \
     --configuration Release \
-    --self-contained \
-    -r linux-x64 \
     --no-build
 
 # Install the official INAV decoder for the target architecture.
@@ -123,8 +121,8 @@ ENTRYPOINT ["env", \
     "Telemetry__BlackboxDecoder__ExecutablePath=/usr/local/bin/blackbox_decode", \
     "dotnet", "AgriDrone.Api.dll"]
 
-# Stage 3: One-shot Database Migrator
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS migrator
+# Stage 3: One-shot Database Migrator (Shares aspnet:10.0 base layers with API)
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS migrator
 WORKDIR /app
 
 USER $APP_UID
