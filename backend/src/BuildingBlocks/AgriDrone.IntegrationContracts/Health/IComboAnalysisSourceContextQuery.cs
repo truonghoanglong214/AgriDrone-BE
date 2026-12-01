@@ -26,7 +26,8 @@ public sealed record ComboAnalysisSourceContext(
     string? LimitationNotice,
     IReadOnlyList<Guid> EvidenceMediaIds,
     IReadOnlyList<Guid>? InputMediaIds = null,
-    Guid? ApprovedJobReference = null);
+    Guid? ApprovedJobReference = null,
+    decimal? BoundaryReviewThresholdMeters = null);
 
 public interface IComboAnalysisSourceContextQuery
 {

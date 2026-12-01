@@ -7,6 +7,7 @@ using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.IntegrationContracts.Messaging.Validation;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
+using AgriDrone.Modules.Missions.Application.Features.Processing;
 using AgriDrone.Modules.Missions.Domain.Missions;
 using AgriDrone.Modules.Missions.Domain.Processing;
 using AgriDrone.SharedInfrastructure.Messaging.Outbox;
@@ -346,6 +347,9 @@ internal sealed class MissionComboAnalysisPublisher(
             plantIdToProfileMap = rows.ToDictionary(r => r.PlantId, r => r.PlantProfileId);
         }
 
+        var boundaryReviewThresholdM = ComboInferencePolicyHelper.TryReadJobBoundaryReviewThresholdMeters(job.InputManifest)
+            ?? ComboAnalysisV1Values.BoundaryReviewThresholdMeters;
+
         List<ComboFindingV1> findings = [];
         List<ComboBoundaryExceptionV1> exceptions = [];
         foreach (var observation in observations)
@@ -389,7 +393,7 @@ internal sealed class MissionComboAnalysisPublisher(
 
             var uncertain = (plantProfileId is null && mappingCandidateId is null) ||
                             !boundary.Covered ||
-                            boundary.Distance <= (double)ComboAnalysisV1Values.BoundaryReviewThresholdMeters;
+                            boundary.Distance <= (double)boundaryReviewThresholdM;
 
             findings.Add(new(
                 findingId,
@@ -405,14 +409,14 @@ internal sealed class MissionComboAnalysisPublisher(
                 ["DRONE_AERIAL_VIEW_ONLY"],
                 media));
 
-            if (!boundary.Covered || boundary.Distance <= (double)ComboAnalysisV1Values.BoundaryReviewThresholdMeters)
+            if (!boundary.Covered || boundary.Distance <= (double)boundaryReviewThresholdM)
             {
                 exceptions.Add(new(
                     findingId.ToString("D"),
                     point,
                     boundary.Covered ? "NEEDS_REVIEW" : "OUT_OF_BOUNDARY",
                     (decimal)boundary.Distance,
-                    ComboAnalysisV1Values.BoundaryReviewThresholdMeters,
+                    boundaryReviewThresholdM,
                     media));
             }
         }

@@ -176,7 +176,9 @@ internal static class V3SurveyResultAndInvoiceMapper
             response.ComboPendingBatch,
             response.CurrentComboReview,
             response.ExpectedFreezeTokens,
-            response.ComboSnapTargets ?? []);
+            response.ComboSnapTargets ?? [],
+            response.MaxSnapDistanceMeters,
+            response.BoundaryReviewThresholdMeters);
 
     public static V3ComboReviewApiResponse ToResponse(
         RecordSurveyComboReviewResponse response) => new(

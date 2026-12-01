@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Health;
+using AgriDrone.Modules.Missions.Application.Features.Processing;
 using AgriDrone.Modules.Missions.Domain.Missions;
 using AgriDrone.Modules.Missions.Domain.Processing;
 using AgriDrone.Modules.Missions.Infrastructure.Persistence;
@@ -86,6 +87,7 @@ internal sealed class ComboAnalysisSourceContextQuery(MissionsDbContext db) : IC
             comboSnapshot.LimitationNotice,
             mediaIds,
             inputMediaIds,
-            comboSnapshot.ApprovedJobReference);
+            comboSnapshot.ApprovedJobReference,
+            ComboInferencePolicyHelper.TryReadJobBoundaryReviewThresholdMeters(job.InputManifest));
     }
 }

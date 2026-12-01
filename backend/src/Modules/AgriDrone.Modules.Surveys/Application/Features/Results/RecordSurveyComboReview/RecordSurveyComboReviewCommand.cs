@@ -58,4 +58,5 @@ public sealed record RecordSurveyComboReviewResponse(
     int UnresolvedBlockersCount,
     IReadOnlyList<string> UnresolvedBlockers,
     DateTimeOffset ReviewedAt,
-    bool IsReplay = false);
+    bool IsReplay = false,
+    double? AppliedMaxSnapDistanceMeters = null);

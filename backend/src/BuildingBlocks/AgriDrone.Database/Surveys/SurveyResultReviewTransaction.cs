@@ -240,6 +240,9 @@ internal sealed class SurveyResultReviewTransaction(
                     ExpectedComboReviewFingerprint: null);
             }
 
+            var (boundaryReviewThresholdMeters, maxSnapDistanceMeters) =
+                await ReadActiveComboThresholdsAsync(cancellationToken);
+
             await tx.CommitAsync(cancellationToken);
 
             return Result.Success(new SurveyResultReviewResponse(
@@ -268,7 +271,9 @@ internal sealed class SurveyResultReviewTransaction(
                 CurrentComboReview: reviewSummary,
                 ExpectedFreezeTokens: expectedTokens,
                 CurrentApprovedResultFingerprint: currentApproval?.EvidenceFingerprint,
-                ComboSnapTargets: comboSnapTargets));
+                ComboSnapTargets: comboSnapTargets,
+                MaxSnapDistanceMeters: maxSnapDistanceMeters,
+                BoundaryReviewThresholdMeters: boundaryReviewThresholdMeters));
         }
         catch (Fault f)
         {
@@ -453,10 +458,12 @@ internal sealed class SurveyResultReviewTransaction(
 
             // Validate allowed source media, findings, zones, guidance, bounds, blockers
             var allowedMedia = await LoadAllowedComboEvidenceAsync(batch, payload, cancellationToken);
+            var (_, activeMaxSnapDistanceMeters) = await ReadActiveComboThresholdsAsync(cancellationToken);
             var reviewValidation = await ValidateComboReviewDecisionsAsync(
                 order, batch, payload, persistedBlockers, normalizedDecisions,
                 allowedMedia, job, command.ConfirmNoDiseaseObserved, command.NegativeResultConfirmationEvidence,
-                SurveyComboReviewRevision.CanonicalizeOutcome(command.Outcome), now, cancellationToken);
+                SurveyComboReviewRevision.CanonicalizeOutcome(command.Outcome), now, cancellationToken,
+                activeMaxSnapDistanceMeters);
 
             if (reviewValidation.IsFailure)
                 return Result.Failure<RecordSurveyComboReviewResponse>(reviewValidation.Error);
@@ -522,7 +529,8 @@ internal sealed class SurveyResultReviewTransaction(
                 UnresolvedBlockersCount: newReview.UnresolvedBlockersCount,
                 UnresolvedBlockers: unresolvedBlockers,
                 ReviewedAt: newReview.ReviewedAt,
-                IsReplay: false);
+                IsReplay: false,
+                AppliedMaxSnapDistanceMeters: activeMaxSnapDistanceMeters);
 
             var outcomeDoc = JsonSerializer.SerializeToDocument(response, CanonicalJsonOptions);
             var opResult = SurveyResultReviewOperation.Create(
@@ -965,11 +973,13 @@ internal sealed class SurveyResultReviewTransaction(
 
                 var freezeEvaluationTime = ComputeNormalizedUtcTimestamp(order.UpdatedAt, attempt.UpdatedAt, approvedComboReview.ReviewedAt);
                 var allowedMedia = await LoadAllowedComboEvidenceAsync(batch, payload, cancellationToken);
+                var pinnedMaxSnapDistanceMeters = await ResolveSnapLimitForReviewAsync(approvedComboReview.Id, cancellationToken);
                 var recheckValidation = await ValidateComboReviewDecisionsAsync(
                     order, batch, payload, persistedBlockers, decisionsResult.Value,
                     allowedMedia, comboJob, approvedComboReview.ConfirmNoDiseaseObserved,
                     approvedComboReview.NegativeResultConfirmationEvidence,
-                    approvedComboReview.Outcome, freezeEvaluationTime, cancellationToken);
+                    approvedComboReview.Outcome, freezeEvaluationTime, cancellationToken,
+                    pinnedMaxSnapDistanceMeters);
 
                 if (recheckValidation.IsFailure)
                     return Result.Failure<FreezeSurveyInternalResultResponse>(recheckValidation.Error);
@@ -1425,9 +1435,11 @@ internal sealed class SurveyResultReviewTransaction(
         }
 
         var allowedMedia = await LoadAllowedComboEvidenceAsync(batch, payload, cancellationToken);
+        var (_, activeMaxSnapDistanceMeters) = await ReadActiveComboThresholdsAsync(cancellationToken);
         return await ValidateComboReviewDecisionsAsync(
             order, batch, payload, blockers, decisions, allowedMedia, job, confirmNoDiseaseObserved,
-            negativeConfirmationEvidence, SurveyComboReviewRevision.OutcomeApproved, evaluatedAt, cancellationToken);
+            negativeConfirmationEvidence, SurveyComboReviewRevision.OutcomeApproved, evaluatedAt, cancellationToken,
+            activeMaxSnapDistanceMeters);
     }
 
     private async Task<Result> ValidateComboReviewDecisionsAsync(
@@ -1442,7 +1454,8 @@ internal sealed class SurveyResultReviewTransaction(
         string? negativeConfirmationEvidence,
         string outcome,
         DateTimeOffset evaluatedAt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        double maxSnapDistanceMeters = ComboSnapReviewValidator.MaxSnapDistanceMeters)
     {
         // 1. Findings: exact 1-to-1 coverage with batch findings
         var findingsById = payload.Findings.ToDictionary(f => f.FindingId);
@@ -1503,7 +1516,8 @@ internal sealed class SurveyResultReviewTransaction(
                 outsideBoundaryFindingIds,
                 decisions.FindingDecisions,
                 snapTargetsByProfile,
-                allowedMedia);
+                allowedMedia,
+                maxSnapDistanceMeters);
             if (snapValidation.IsFailure)
             {
                 return snapValidation;
@@ -2217,6 +2231,75 @@ internal sealed class SurveyResultReviewTransaction(
                     g.Code,
                     g.SourceReference)).ToList(),
                 z.EvidenceMedia.Select(m => m.MediaAssetId).ToList())).ToList());
+
+    private async Task<(double BoundaryReviewThresholdMeters, double MaxSnapDistanceMeters)> ReadActiveComboThresholdsAsync(
+        CancellationToken cancellationToken)
+    {
+        const double defaultBoundary = (double)ComboAnalysisV1Values.BoundaryReviewThresholdMeters;
+        const double defaultSnap = ComboSnapReviewValidator.MaxSnapDistanceMeters;
+
+        var models = await db.Set<AiModelVersion>()
+            .AsNoTracking()
+            .Where(m => m.IsActive && m.ModelType == AiModelType.DiseaseDetection)
+            .OrderBy(m => m.CreatedAt)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        if (models.Count != 1 || models[0].Metrics.RootElement.ValueKind != JsonValueKind.Object ||
+            !models[0].Metrics.RootElement.TryGetProperty("comboInferencePolicy", out var policy) ||
+            policy.ValueKind != JsonValueKind.Object)
+        {
+            return (defaultBoundary, defaultSnap);
+        }
+
+        return (
+            ReadThreshold(policy, "boundaryReviewThresholdMeters", defaultBoundary),
+            ReadThreshold(policy, "maxSnapDistanceMeters", defaultSnap));
+
+        static double ReadThreshold(JsonElement policyElement, string propertyName, double fallback) =>
+            policyElement.TryGetProperty(propertyName, out var prop) &&
+            prop.ValueKind == JsonValueKind.Number &&
+            prop.TryGetDouble(out var value) &&
+            double.IsFinite(value) &&
+            value is > 0 and <= 1000
+                ? value
+                : fallback;
+    }
+
+    private async Task<double> ResolveSnapLimitForReviewAsync(
+        Guid reviewRevisionId,
+        CancellationToken cancellationToken)
+    {
+        var outcomeDoc = await db.Set<SurveyResultReviewOperation>()
+            .AsNoTracking()
+            .Where(op => op.ReviewRevisionId == reviewRevisionId &&
+                         op.Action == SurveyResultReviewOperation.ActionRecordComboReview &&
+                         op.ApiVersion == SurveyResultReviewOperation.ApiVersionV3)
+            .OrderByDescending(op => op.CreatedAt)
+            .Select(op => op.Outcome)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (outcomeDoc is not null)
+        {
+            try
+            {
+                var recorded = outcomeDoc.Deserialize<RecordSurveyComboReviewResponse>(PayloadJsonOptions);
+                if (recorded?.AppliedMaxSnapDistanceMeters is double applied &&
+                    double.IsFinite(applied) &&
+                    applied is > 0 and <= 1000)
+                {
+                    return applied;
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to active policy if legacy operation receipt lacks AppliedMaxSnapDistanceMeters.
+            }
+        }
+
+        var (_, activeSnap) = await ReadActiveComboThresholdsAsync(cancellationToken);
+        return activeSnap;
+    }
 
     private static AppError MapPersistenceException(string operation, Exception ex)
     {

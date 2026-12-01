@@ -33,4 +33,6 @@ public sealed record SurveyResultReviewResponse(
     SurveyComboReviewSummaryDto? CurrentComboReview,
     SurveyExpectedFreezeTokensDto ExpectedFreezeTokens,
     string? CurrentApprovedResultFingerprint = null,
-    IReadOnlyList<ComboSnapTargetDto>? ComboSnapTargets = null);
+    IReadOnlyList<ComboSnapTargetDto>? ComboSnapTargets = null,
+    double MaxSnapDistanceMeters = 5.0,
+    double BoundaryReviewThresholdMeters = 0.3);
