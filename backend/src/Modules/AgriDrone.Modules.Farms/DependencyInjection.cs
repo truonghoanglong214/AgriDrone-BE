@@ -1,5 +1,6 @@
 using AgriDrone.IntegrationContracts.Farms;
 using AgriDrone.Modules.Farms.Application.Abstractions.Boundaries;
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.Modules.Farms.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Farms.Application.Abstractions.Queries;
 using AgriDrone.Modules.Farms.Application.Policies;
@@ -52,7 +53,13 @@ public static class DependencyInjection
         services.AddScoped<IFarmUnitOfWork>(serviceProvider =>
             serviceProvider.GetRequiredService<FarmsDbContext>());
         services.AddScoped<IFarmRepository, FarmRepository>();
+        services.AddScoped<IMappingCandidateReviewRepository, MappingCandidateReviewRepository>();
+        services.AddScoped<IPublishedMapPlantEdits, PublishedMapPlantEdits>();
         services.AddScoped<FarmBaseMapReadAccess>();
+        services.AddScoped<IFarmBaseMapQueries, FarmBaseMapQueries>();
+        services.AddScoped<IFarmBaseMapDetailQueries, FarmBaseMapDetailQueries>();
+        services.AddScoped<IFarmBaseMapComparisonQueries, FarmBaseMapComparisonQueries>();
+        services.AddScoped<IFarmBaseMapPlantQueries, FarmBaseMapPlantQueries>();
         services.AddScoped<IFarmBoundaryRepository, FarmBoundaryRepository>();
         services.AddScoped<IBoundaryExceptionRepository, BoundaryExceptionRepository>();
         services.AddScoped<IFarmQueries, FarmQueries>();

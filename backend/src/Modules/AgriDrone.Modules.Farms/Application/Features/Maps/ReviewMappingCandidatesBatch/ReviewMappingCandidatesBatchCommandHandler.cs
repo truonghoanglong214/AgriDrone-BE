@@ -1,17 +1,17 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
+using AgriDrone.Modules.Farms.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Farms.Application.Errors;
-using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.ReviewMappingCandidatesBatch;
 
 internal sealed class ReviewMappingCandidatesBatchCommandHandler(
-    FarmsDbContext dbContext,
+    IMappingCandidateReviewRepository repository,
+    IFarmUnitOfWork unitOfWork,
     ISystemManagerAccessService managerAccessService,
     IExecutionContext executionContext,
     TimeProvider timeProvider)
@@ -36,7 +36,7 @@ internal sealed class ReviewMappingCandidatesBatchCommandHandler(
             return Result.Failure<BatchReviewSummaryResponse>(FarmError.NotFound());
         }
 
-        return await dbContext.ExecuteInTransactionAsync(
+        return await unitOfWork.ExecuteInTransactionAsync(
             token => ReviewAsync(command, actorId, tenantId, token), cancellationToken);
     }
 
@@ -46,25 +46,21 @@ internal sealed class ReviewMappingCandidatesBatchCommandHandler(
         Guid tenantId,
         CancellationToken cancellationToken)
     {
-        if (await dbContext.LockFarmForMappingReviewAsync(tenantId, command.FarmId, cancellationToken) is null)
+        if (!await repository.LockFarmAsync(tenantId, command.FarmId, cancellationToken))
         {
             return Result.Failure<BatchReviewSummaryResponse>(FarmError.NotFound());
         }
 
-        var alreadyApproved = await dbContext.FarmBaseMapVersions.AnyAsync(
-            map => map.Id == command.DraftId && map.FarmId == command.FarmId && map.TenantId == tenantId &&
-                   map.Status == FarmBaseMapStatus.InternalApproved, cancellationToken);
+        var alreadyApproved = await repository.IsMapInternallyApprovedAsync(
+            tenantId, command.FarmId, command.DraftId, cancellationToken);
         if (alreadyApproved)
         {
             return Result.Failure<BatchReviewSummaryResponse>(
                 AppError.Conflict("FarmBaseMapDraft.AlreadyApproved", "This base map has already been internally approved."));
         }
 
-        var batch = await dbContext.MappingCandidateBatches
-            .Include(b => b.Candidates)
-            .SingleOrDefaultAsync(
-                b => b.FarmBaseMapVersionId == command.DraftId && b.FarmId == command.FarmId && b.TenantId == tenantId,
-                cancellationToken);
+        var batch = await repository.FindBatchAsync(
+            tenantId, command.FarmId, command.DraftId, includeCandidates: true, cancellationToken);
 
         if (batch is null)
         {
@@ -103,7 +99,7 @@ internal sealed class ReviewMappingCandidatesBatchCommandHandler(
             }
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var totalReviewed = reviewedCount;
         var accepted = batch.Candidates.Count(c => c.ReviewDecision is MappingCandidateReviewDecision.CreateNew or MappingCandidateReviewDecision.MatchExisting);

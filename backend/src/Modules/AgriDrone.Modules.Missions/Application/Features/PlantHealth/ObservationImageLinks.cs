@@ -1,8 +1,5 @@
 using System.Text.Json;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
-using AgriDrone.Modules.Missions.Domain.Media;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
@@ -43,7 +40,7 @@ internal static class ObservationImageLinks
 
     /// <summary>Ký link cho các media còn Active và thuộc đúng Farm. Media không tìm thấy hoặc ký lỗi thì bỏ qua.</summary>
     internal static async Task<IReadOnlyDictionary<Guid, string>> CreateAsync(
-        MissionsDbContext dbContext,
+        IMissionMediaQueries mediaQueries,
         IObjectStorage storage,
         Guid farmId,
         IEnumerable<ObservationImageIds> images,
@@ -57,12 +54,7 @@ internal static class ObservationImageLinks
             .ToList();
         if (wanted.Count == 0) return new Dictionary<Guid, string>();
 
-        var sources = await dbContext.MediaAssets.AsNoTracking()
-            .Where(media => wanted.Contains(media.Id)
-                && media.FarmId == farmId
-                && media.StorageStatus == MediaStorageStatus.Active)
-            .Select(media => new { media.Id, media.Url })
-            .ToDictionaryAsync(media => media.Id, media => media.Url, cancellationToken);
+        var sources = await mediaQueries.GetActiveFarmMediaSourcesAsync(farmId, wanted, cancellationToken);
 
         return await SignAsync(sources, storage, logger, cancellationToken);
     }

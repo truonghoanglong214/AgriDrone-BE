@@ -56,6 +56,33 @@ internal sealed class MissionMediaQueries(MissionsDbContext dbContext) : IMissio
         ScopedMedia(tenantId, farmId, missionId).Where(item => item.MediaId == mediaId)
             .Select(item => (string?)item.Media.Url).SingleOrDefaultAsync(cancellationToken);
 
+    public Task<Dictionary<Guid, string>> GetActiveFarmMediaSourcesAsync(
+        Guid farmId, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken) =>
+        dbContext.MediaAssets.AsNoTracking()
+            .Where(media => mediaIds.Contains(media.Id)
+                && media.FarmId == farmId
+                && media.StorageStatus == MediaStorageStatus.Active)
+            .Select(media => new { media.Id, media.Url })
+            .ToDictionaryAsync(media => media.Id, media => media.Url, cancellationToken);
+
+    public Task<List<MissionMedia>> ListRawImagesForProcessingAsync(Guid missionId, CancellationToken cancellationToken) =>
+        dbContext.MissionMedia
+            .Include(link => link.Media)
+            .AsNoTracking()
+            .Where(link => link.MissionId == missionId && link.MediaRole == MissionMediaRole.RawImage)
+            .OrderBy(link => link.CapturedAt)
+            .ThenBy(link => link.Media.StorageKey)
+            .ThenBy(link => link.CreatedAt)
+            .ThenBy(link => link.MediaId)
+            .ToListAsync(cancellationToken);
+
+    public Task<MissionMedia?> FindProcessedImageAsync(Guid missionId, string mimeType, CancellationToken cancellationToken) =>
+        dbContext.MissionMedia
+            .Include(link => link.Media)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(link => link.MissionId == missionId &&
+                link.MediaRole == MissionMediaRole.ProcessedImage && link.Media.MimeType == mimeType, cancellationToken);
+
     private IQueryable<MissionMedia> ScopedMedia(Guid tenantId, Guid farmId, Guid missionId) =>
         VisibleMedia(dbContext.MissionMedia.AsNoTracking(), tenantId, farmId, missionId);
 

@@ -1,25 +1,18 @@
-using AgriDrone.Modules.Missions.Domain.Processing;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
+using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.SharedKernel.Application;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Processing;
 
 internal sealed class GetActiveComboInferencePolicyQueryHandler(
-    MissionsDbContext dbContext)
+    IComboInferencePolicyQueries policyQueries)
     : IRequestHandler<GetActiveComboInferencePolicyQuery, Result<ComboInferencePolicyResponse>>
 {
     public async Task<Result<ComboInferencePolicyResponse>> Handle(
         GetActiveComboInferencePolicyQuery request,
         CancellationToken cancellationToken)
     {
-        var activeModels = await dbContext.AiModelVersions
-            .AsNoTracking()
-            .Where(model => model.IsActive && model.ModelType == AiModelType.DiseaseDetection)
-            .OrderBy(model => model.CreatedAt)
-            .Take(2)
-            .ToListAsync(cancellationToken);
+        var activeModels = await policyQueries.ListActiveDiseaseDetectionModelsAsync(cancellationToken);
 
         if (activeModels.Count == 0)
         {

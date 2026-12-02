@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
@@ -6,12 +5,10 @@ using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Processing;
@@ -19,7 +16,8 @@ namespace AgriDrone.Modules.Missions.Application.Features.Processing;
 internal sealed partial class GetMissionOrthophotoStatusQueryHandler(
     IDroneMissionRepository missionRepository,
     IMissionsUnitOfWork unitOfWork,
-    MissionsDbContext dbContext,
+    IMissionMediaQueries mediaQueries,
+    IMissionMediaRepository mediaRepository,
     IObjectStorage objectStorage,
     IMetashapeService metashapeService,
     ISystemManagerAccessService managerAccessService,
@@ -53,23 +51,11 @@ internal sealed partial class GetMissionOrthophotoStatusQueryHandler(
         }
 
         // 1. Kiểm tra xem đã có preview media asset trong database chưa
-        var existingPreview = await dbContext.MissionMedia
-            .Include(mm => mm.Media)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(
-                mm => mm.MissionId == request.MissionId &&
-                      mm.MediaRole == MissionMediaRole.ProcessedImage &&
-                      mm.Media.MimeType == "image/jpeg",
-                cancellationToken);
+        var existingPreview = await mediaQueries.FindProcessedImageAsync(
+            request.MissionId, "image/jpeg", cancellationToken);
 
-        var existingTif = await dbContext.MissionMedia
-            .Include(mm => mm.Media)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(
-                mm => mm.MissionId == request.MissionId &&
-                      mm.MediaRole == MissionMediaRole.ProcessedImage &&
-                      mm.Media.MimeType == "image/tiff",
-                cancellationToken);
+        var existingTif = await mediaQueries.FindProcessedImageAsync(
+            request.MissionId, "image/tiff", cancellationToken);
 
         if (existingPreview is not null)
         {
@@ -138,23 +124,11 @@ internal sealed partial class GetMissionOrthophotoStatusQueryHandler(
             if (processSuccess)
             {
                 // Re-query saved assets
-                var newlySavedPreview = await dbContext.MissionMedia
-                    .Include(mm => mm.Media)
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(
-                        mm => mm.MissionId == request.MissionId &&
-                              mm.MediaRole == MissionMediaRole.ProcessedImage &&
-                              mm.Media.MimeType == "image/jpeg",
-                        cancellationToken);
+                var newlySavedPreview = await mediaQueries.FindProcessedImageAsync(
+                    request.MissionId, "image/jpeg", cancellationToken);
 
-                var newlySavedTif = await dbContext.MissionMedia
-                    .Include(mm => mm.Media)
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(
-                        mm => mm.MissionId == request.MissionId &&
-                              mm.MediaRole == MissionMediaRole.ProcessedImage &&
-                              mm.Media.MimeType == "image/tiff",
-                        cancellationToken);
+                var newlySavedTif = await mediaQueries.FindProcessedImageAsync(
+                    request.MissionId, "image/tiff", cancellationToken);
 
                 if (newlySavedPreview is not null)
                 {
@@ -272,17 +246,13 @@ internal sealed partial class GetMissionOrthophotoStatusQueryHandler(
                 heightProp?.SetValue(jpgAsset, output.OriginalHeight.Value);
             }
 
-            // Lưu vào Database
-            dbContext.MediaAssets.Add(tifAsset);
-            dbContext.MediaAssets.Add(jpgAsset);
-
             var tifMissionMedia = MissionMedia.Create(
                 mission.Id, tifAsset.Id, MissionMediaRole.ProcessedImage, now);
             var jpgMissionMedia = MissionMedia.Create(
                 mission.Id, jpgAsset.Id, MissionMediaRole.ProcessedImage, now);
 
-            dbContext.MissionMedia.Add(tifMissionMedia);
-            dbContext.MissionMedia.Add(jpgMissionMedia);
+            mediaRepository.Add(tifAsset, tifMissionMedia);
+            mediaRepository.Add(jpgAsset, jpgMissionMedia);
 
             mission.MarkAwaitingReview(now);
             await unitOfWork.SaveChangesAsync(cancellationToken);

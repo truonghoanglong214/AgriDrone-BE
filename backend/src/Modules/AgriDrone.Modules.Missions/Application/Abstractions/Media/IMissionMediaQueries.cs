@@ -15,4 +15,11 @@ internal interface IMissionMediaQueries
         Guid tenantId, Guid farmId, Guid missionId, Guid mediaId, CancellationToken cancellationToken);
     Task<string?> GetDownloadSourceAsync(
         Guid tenantId, Guid farmId, Guid missionId, Guid mediaId, CancellationToken cancellationToken);
+
+    Task<Dictionary<Guid, string>> GetActiveFarmMediaSourcesAsync(
+        Guid farmId, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken);
+
+    Task<List<MissionMedia>> ListRawImagesForProcessingAsync(Guid missionId, CancellationToken cancellationToken);
+
+    Task<MissionMedia?> FindProcessedImageAsync(Guid missionId, string mimeType, CancellationToken cancellationToken);
 }

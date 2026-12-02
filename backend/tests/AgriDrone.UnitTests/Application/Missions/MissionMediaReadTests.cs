@@ -269,6 +269,16 @@ public sealed class MissionMediaReadTests
             Task.FromResult(Scope(tenantId, farmId, missionId).Where(item => item.MediaId == mediaId)
                 .Select(item => (string?)item.Media.Url).SingleOrDefault());
 
+        public Task<Dictionary<Guid, string>> GetActiveFarmMediaSourcesAsync(
+            Guid farmId, IReadOnlyCollection<Guid> mediaIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<List<MissionMedia>> ListRawImagesForProcessingAsync(Guid missionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<MissionMedia?> FindProcessedImageAsync(Guid missionId, string mimeType, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<StoredObjectInfo?> GetInfoAsync(string storageUri, CancellationToken cancellationToken = default)
         {
             InfoCalls++;

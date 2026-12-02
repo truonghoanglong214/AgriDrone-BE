@@ -1,34 +1,13 @@
-using System.Text.Json;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
-using AgriDrone.Modules.Missions.Application.Features.Processing;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Missions.Infrastructure.Persistence;
 
-internal sealed class MissionImageJobStore(MissionsDbContext db)
+internal sealed class MissionImageJobStore(MissionsDbContext db) : IMissionImageJobStore
 {
-    public const string Tiling = "TILING";
-    public const string Yolo = "YOLO";
-    public const string Disease = "DISEASE";
-
-    internal sealed record Job(
-        Guid Id, Guid MissionId, Guid TenantId, Guid FarmId, string Kind, string Status, string Input, string? Output,
-        string? Error, DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt)
-    {
-        public T ReadInput<T>() where T : class => JsonSerializer.Deserialize<T>(Input)!;
-
-        public MissionYoloJobResponse ToYoloResponse() => new(
-            Id, MissionId, ReadInput<MissionYoloInput>().TilingJobId, Status, CreatedAt, StartedAt, CompletedAt,
-            Output is null ? null : JsonSerializer.Deserialize<DetectMissionTreesResult>(Output), Error);
-
-        public MissionDiseaseJobResponse ToDiseaseResponse() => new(
-            Id, MissionId, Status, CreatedAt, StartedAt, CompletedAt,
-            Output is null ? null : JsonSerializer.Deserialize<DetectMissionDiseasesResult>(Output), Error);
-
-        public MissionTilingJobResponse ToResponse() => new(
-            Id, MissionId, Status, CreatedAt, StartedAt, CompletedAt, ReadInput<MissionTilingInput>().PolygonGeoJson,
-            Output is null ? null : JsonSerializer.Deserialize<SliceTilesResult>(Output), Error);
-    }
+    public const string Tiling = MissionImageJobKinds.Tiling;
+    public const string Yolo = MissionImageJobKinds.Yolo;
+    public const string Disease = MissionImageJobKinds.Disease;
 
     private const string Projection = """
         SELECT id AS "Id", mission_id AS "MissionId", tenant_id AS "TenantId", farm_id AS "FarmId",
@@ -37,14 +16,14 @@ internal sealed class MissionImageJobStore(MissionsDbContext db)
         FROM mission.tiling_jobs
         """;
 
-    public Task<Job?> FindAsync(Guid tenantId, Guid farmId, Guid missionId, string kind, Guid? jobId, CancellationToken token) =>
-        db.Database.SqlQueryRaw<Job>(Projection)
+    public Task<MissionImageJob?> FindAsync(Guid tenantId, Guid farmId, Guid missionId, string kind, Guid? jobId, CancellationToken token) =>
+        db.Database.SqlQueryRaw<MissionImageJob>(Projection)
             .Where(job => job.TenantId == tenantId && job.FarmId == farmId && job.MissionId == missionId &&
                           job.Kind == kind && (jobId == null || job.Id == jobId))
             .OrderByDescending(job => job.CreatedAt).ThenByDescending(job => job.Id).FirstOrDefaultAsync(token);
 
-    public Task<Job?> FindActiveAsync(Guid missionId, string kind, CancellationToken token) =>
-        db.Database.SqlQueryRaw<Job>(Projection)
+    public Task<MissionImageJob?> FindActiveAsync(Guid missionId, string kind, CancellationToken token) =>
+        db.Database.SqlQueryRaw<MissionImageJob>(Projection)
             .SingleOrDefaultAsync(job => job.MissionId == missionId && job.Kind == kind &&
                 (job.Status == "QUEUED" || job.Status == "RUNNING"), token);
 
@@ -60,8 +39,8 @@ internal sealed class MissionImageJobStore(MissionsDbContext db)
             VALUES ({id}, {tenantId}, {farmId}, {missionId}, {kind}, 'QUEUED', CAST({input} AS jsonb), {now})
             """, token);
 
-    public Task<List<Job>> ReadPendingAsync(CancellationToken token) =>
-        db.Database.SqlQueryRaw<Job>(Projection)
+    public Task<List<MissionImageJob>> ReadPendingAsync(CancellationToken token) =>
+        db.Database.SqlQueryRaw<MissionImageJob>(Projection)
             .Where(job => job.Status == "QUEUED" || job.Status == "RUNNING")
             .OrderBy(job => job.Status).ThenBy(job => job.CreatedAt).ThenBy(job => job.Id).ToListAsync(token);
 

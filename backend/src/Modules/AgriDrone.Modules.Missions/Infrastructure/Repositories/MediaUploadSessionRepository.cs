@@ -43,12 +43,27 @@ internal sealed class MediaUploadSessionRepository(
                 cancellationToken);
     }
 
+    public Task<List<MediaUploadSession>> ListForMissionAsync(
+        Guid missionId, IReadOnlyCollection<Guid>? mediaIds, CancellationToken cancellationToken)
+    {
+        var sessions = dbContext.MediaUploadSessions.Where(session => session.MissionId == missionId);
+        if (mediaIds is not null)
+        {
+            sessions = sessions.Where(session => mediaIds.Contains(session.MediaAssetId));
+        }
+
+        return sessions.ToListAsync(cancellationToken);
+    }
+
     public void Add(MediaUploadSession session)
     {
         ArgumentNullException.ThrowIfNull(session);
 
         dbContext.MediaUploadSessions.Add(session);
     }
+
+    public void RemoveRange(IReadOnlyCollection<MediaUploadSession> sessions) =>
+        dbContext.MediaUploadSessions.RemoveRange(sessions);
 
     public Task<MediaUploadSession?> GetActiveByChecksumAsync(
         Guid tenantId,

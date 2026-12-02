@@ -120,6 +120,8 @@ public sealed class V303H2MediaSecurityAcceptanceTests : V303H2IntegrationTestBa
             null!,
             null!,
             null!,
+            null!,
+            null!,
             execContext,
             accessService,
             TimeProvider.System,

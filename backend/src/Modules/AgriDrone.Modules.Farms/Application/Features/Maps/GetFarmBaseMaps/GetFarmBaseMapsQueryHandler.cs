@@ -1,28 +1,23 @@
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.Modules.Farms.Application.Services;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.GetFarmBaseMaps;
 
 internal sealed class GetFarmBaseMapsQueryHandler(
-    FarmsDbContext dbContext,
+    IFarmBaseMapQueries mapQueries,
     FarmBaseMapReadAccess readAccess,
-    IFarmBaseMapPreviewReader previewReader)
+    IFarmBaseMapPreviewReader previewReader,
+    IFarmBaseMapPlantQueries plantQueries)
     : IRequestHandler<GetFarmBaseMapsQuery, Result<IReadOnlyList<FarmBaseMapSummaryResponse>>>
 {
-    private sealed record PoleCountRow(Guid VersionId, int Count);
-    private sealed record MissionInfoRow(Guid Id, string MissionCode, DateTimeOffset? StartedAt, DateTimeOffset? ScheduledAt);
-
     public async Task<Result<IReadOnlyList<FarmBaseMapSummaryResponse>>> Handle(
         GetFarmBaseMapsQuery request,
         CancellationToken cancellationToken)
     {
-        var farm = await dbContext.Farms.AsNoTracking()
-            .SingleOrDefaultAsync(f => f.Id == request.FarmId, cancellationToken);
+        var farm = await mapQueries.FindFarmAsync(request.FarmId, cancellationToken);
 
         if (farm is null)
         {
@@ -37,18 +32,9 @@ internal sealed class GetFarmBaseMapsQueryHandler(
                 AppError.NotFound("Farm.NotFound", "Farm was not found."));
         }
 
-        var query = FarmBaseMapReadAccess.FilterUnpublishedMaps(
-            dbContext.FarmBaseMapVersions.AsNoTracking().Where(v => v.FarmId == request.FarmId),
-            access.OtherManagerOrderIds);
-
-        if (!request.IncludeDraft || !access.CanReadDraft)
-        {
-            query = query.Where(v => v.Status != FarmBaseMapStatus.Draft);
-        }
-
-        var versions = await query
-            .OrderByDescending(v => v.VersionNumber)
-            .ToListAsync(cancellationToken);
+        var versions = await mapQueries.ListVersionsAsync(
+            request.FarmId, access.OtherManagerOrderIds, request.IncludeDraft && access.CanReadDraft,
+            newestFirst: true, cancellationToken);
 
         if (!access.CanReadDraft)
         {
@@ -68,24 +54,13 @@ internal sealed class GetFarmBaseMapsQueryHandler(
         }
 
         // 1. Thống kê số lượng cây đang hoạt động (không tính cây đã xóa) cho từng version
-        var countByVersion = await FarmBaseMapPlantQueries.GetActivePoleCountsByVersionAsync(
-            dbContext, request.FarmId, cancellationToken);
+        var countByVersion = await plantQueries.GetActivePoleCountsByVersionAsync(request.FarmId, cancellationToken);
 
         // 2. Thống kê số lượng biến động thủ công từ bảng phụ plant_change_events cho từng version
-        var manualChangesByVersion = await FarmBaseMapPlantQueries.GetManualChangeCountsByVersionAsync(
-            dbContext, request.FarmId, cancellationToken);
+        var manualChangesByVersion = await plantQueries.GetManualChangeCountsByVersionAsync(request.FarmId, cancellationToken);
 
         // 3. Với các bản nháp (Draft), lấy số lượng candidate đã map trong batch
-        var draftPoleCounts = await dbContext.Database.SqlQueryRaw<PoleCountRow>(
-            @"SELECT b.farm_base_map_version_id AS ""VersionId"", COUNT(c.candidate_id)::int AS ""Count""
-              FROM farm.mapping_candidate_batches b
-              JOIN farm.mapping_candidate_batches b2 ON b2.id = b.id
-              JOIN farm.mapping_candidates c ON c.batch_id = b.id
-              WHERE b.farm_id = {0} AND b.farm_base_map_version_id IS NOT NULL
-                AND c.review_decision != 'Reject'
-              GROUP BY b.farm_base_map_version_id",
-            request.FarmId)
-            .ToListAsync(cancellationToken);
+        var draftPoleCounts = await mapQueries.GetDraftCandidateCountsAsync(request.FarmId, cancellationToken);
 
         foreach (var row in draftPoleCounts)
         {
@@ -105,12 +80,7 @@ internal sealed class GetFarmBaseMapsQueryHandler(
         var missionInfoMap = new Dictionary<Guid, MissionInfoRow>();
         if (missionIds.Count > 0)
         {
-            var missions = await dbContext.Database.SqlQueryRaw<MissionInfoRow>(
-                @"SELECT id AS ""Id"", mission_code AS ""MissionCode"", started_at AS ""StartedAt"", scheduled_at AS ""ScheduledAt""
-                  FROM mission.drone_missions
-                  WHERE farm_id = {0}",
-                request.FarmId)
-                .ToListAsync(cancellationToken);
+            var missions = await mapQueries.GetFarmMissionsAsync(request.FarmId, cancellationToken);
 
             missionInfoMap = missions.ToDictionary(m => m.Id, m => m);
         }

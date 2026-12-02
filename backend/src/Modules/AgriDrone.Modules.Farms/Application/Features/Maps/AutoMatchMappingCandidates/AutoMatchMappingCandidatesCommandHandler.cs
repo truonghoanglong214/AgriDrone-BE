@@ -1,21 +1,23 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
+using AgriDrone.Modules.Farms.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Farms.Application.Errors;
 using AgriDrone.Modules.Farms.Application.Features.Maps.ExistingPlantMatching;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.AutoMatchMappingCandidates;
 
 internal sealed class AutoMatchMappingCandidatesCommandHandler(
-    FarmsDbContext dbContext,
+    IMappingCandidateReviewRepository repository,
+    IFarmUnitOfWork unitOfWork,
     ISystemManagerAccessService managerAccessService,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IFarmBaseMapPlantQueries plantQueries)
     : IRequestHandler<AutoMatchMappingCandidatesCommand, Result<AutoMatchSummaryResponse>>
 {
     public async Task<Result<AutoMatchSummaryResponse>> Handle(
@@ -33,7 +35,7 @@ internal sealed class AutoMatchMappingCandidatesCommandHandler(
             return Result.Failure<AutoMatchSummaryResponse>(FarmError.NotFound());
         }
 
-        return await dbContext.ExecuteInTransactionAsync(
+        return await unitOfWork.ExecuteInTransactionAsync(
             token => AutoMatchAsync(command, actorId, tenantId, token), cancellationToken);
     }
 
@@ -43,14 +45,13 @@ internal sealed class AutoMatchMappingCandidatesCommandHandler(
         Guid tenantId,
         CancellationToken cancellationToken)
     {
-        if (await dbContext.LockFarmForMappingReviewAsync(tenantId, command.FarmId, cancellationToken) is null)
+        if (!await repository.LockFarmAsync(tenantId, command.FarmId, cancellationToken))
         {
             return Result.Failure<AutoMatchSummaryResponse>(FarmError.NotFound());
         }
 
-        var draft = await dbContext.FarmBaseMapVersions.SingleOrDefaultAsync(
-            m => m.Id == command.DraftId && m.FarmId == command.FarmId && m.TenantId == tenantId,
-            cancellationToken);
+        var draft = await repository.FindMapAsync(
+            tenantId, command.FarmId, command.DraftId, trackChanges: true, cancellationToken);
 
         if (draft is null)
         {
@@ -70,11 +71,8 @@ internal sealed class AutoMatchMappingCandidatesCommandHandler(
                 AppError.Conflict("FarmBaseMapDraft.NotEditable", $"Base map version in status '{draft.Status}' can no longer be reviewed."));
         }
 
-        var batch = await dbContext.MappingCandidateBatches
-            .Include(b => b.Candidates)
-            .SingleOrDefaultAsync(
-                b => b.FarmBaseMapVersionId == command.DraftId && b.FarmId == command.FarmId && b.TenantId == tenantId,
-                cancellationToken);
+        var batch = await repository.FindBatchAsync(
+            tenantId, command.FarmId, command.DraftId, includeCandidates: true, cancellationToken);
 
         if (batch is null)
         {
@@ -94,8 +92,7 @@ internal sealed class AutoMatchMappingCandidatesCommandHandler(
             batch.StartReview(actorId, now);
         }
 
-        var existingPlants = await ExistingPlantMatcher.LoadMatchablePlantsAsync(
-            dbContext, tenantId, command.FarmId, cancellationToken);
+        var existingPlants = await plantQueries.LoadMatchablePlantsAsync(tenantId, command.FarmId, cancellationToken);
 
         // Không vượt ngưỡng của lô: bước duyệt nội bộ chặn mọi điểm lệch hơn ngưỡng lô.
         var thresholdM = ExistingPlantMatcher.EffectiveThresholdM(batch.MatchingDistanceThresholdM, command.DistanceThresholdM);
@@ -144,7 +141,7 @@ internal sealed class AutoMatchMappingCandidatesCommandHandler(
                 DistanceM: match.DistanceM));
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var total = batch.Candidates.Count;
         var matched = batch.Candidates.Count(c => c.ReviewDecision == MappingCandidateReviewDecision.MatchExisting && c.CorrectedMatchedPlantId.HasValue);

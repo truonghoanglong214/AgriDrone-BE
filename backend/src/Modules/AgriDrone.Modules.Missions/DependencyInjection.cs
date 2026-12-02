@@ -7,6 +7,7 @@ using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Missions.Application.Abstractions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Modules.Missions.Application.Abstractions.MissionPlanning;
+using AgriDrone.Modules.Missions.Application.Abstractions.PlantHealth;
 using AgriDrone.Modules.Missions.Application.Abstractions.Telemetry;
 using AgriDrone.Modules.Missions.Domain.Drones;
 using AgriDrone.Modules.Missions.Domain.Media;
@@ -89,6 +90,12 @@ public static class DependencyInjection
         services.AddScoped<IMissionPlantHealthPublisher, MissionPlantHealthPublisher>();
         services.AddScoped<IMissionComboAnalysisPublisher, MissionComboAnalysisPublisher>();
         services.AddScoped<IPlantHealthSourceContextQuery, PlantHealthSourceContextQuery>();
+        services.AddScoped<IPlantHealthReadQueries, PlantHealthReadQueries>();
+        services.AddScoped<ILegacyPlantHealthObservationStore, LegacyPlantHealthObservationStore>();
+        services.AddScoped<ILegacyPlantHealthPlantStore, LegacyPlantHealthPlantStore>();
+        services.AddScoped<ILegacyPlantHealthZoneStore, LegacyPlantHealthZoneStore>();
+        services.AddScoped<IComboInferencePolicyQueries, ComboInferencePolicyQueries>();
+        services.AddScoped<IComboInferencePolicyPersistence, ComboInferencePolicyPersistence>();
         services.AddScoped<IComboAnalysisSourceContextQuery, ComboAnalysisSourceContextQuery>();
         services.AddScoped<IMissionStartedOutbox, MissionStartedOutbox>();
 
@@ -188,6 +195,10 @@ public static class DependencyInjection
         services.AddScoped<IMissionProcessor, MissionProcessor>();
         services.AddHostedService<MissionProcessingBackgroundService>();
         services.AddScoped<MissionImageJobStore>();
+        services.AddScoped<IMissionImageJobStore>(serviceProvider =>
+            serviceProvider.GetRequiredService<MissionImageJobStore>());
+        services.AddScoped<IMissionImageJobTransaction, MissionImageJobTransaction>();
+        services.AddScoped<IMissionDiseaseJobDataAccess, MissionDiseaseJobDataAccess>();
         services.AddScoped<IMissionDiseaseJobProcessor, MissionDiseaseJobProcessor>();
         services.AddHostedService<MissionImageJobWorker>();
 

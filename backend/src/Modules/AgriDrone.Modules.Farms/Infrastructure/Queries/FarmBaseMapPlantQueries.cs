@@ -1,9 +1,10 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace AgriDrone.Modules.Farms.Application.Features.Maps;
+namespace AgriDrone.Modules.Farms.Infrastructure.Queries;
 
-internal static class FarmBaseMapPlantQueries
+internal sealed class FarmBaseMapPlantQueries(FarmsDbContext dbContext) : IFarmBaseMapPlantQueries
 {
     internal sealed record VersionCountRow(Guid VersionId, int Count);
 
@@ -12,8 +13,7 @@ internal static class FarmBaseMapPlantQueries
     /// bao gồm cả các trụ MatchExisting từ phiên bản trước (plant_profile_observations)
     /// và các trụ có biến động AI gắn với phiên bản đó (plant_change_events).
     /// </summary>
-    public static async Task<Dictionary<Guid, int>> GetActivePoleCountsByVersionAsync(
-        FarmsDbContext dbContext,
+    public async Task<Dictionary<Guid, int>> GetActivePoleCountsByVersionAsync(
         Guid farmId,
         CancellationToken cancellationToken)
     {
@@ -77,8 +77,7 @@ internal static class FarmBaseMapPlantQueries
     /// <summary>
     /// Đếm số lượng sự kiện chỉnh sửa thủ công (source = MANUAL) theo từng phiên bản bản đồ.
     /// </summary>
-    public static async Task<Dictionary<Guid, int>> GetManualChangeCountsByVersionAsync(
-        FarmsDbContext dbContext,
+    public async Task<Dictionary<Guid, int>> GetManualChangeCountsByVersionAsync(
         Guid farmId,
         CancellationToken cancellationToken)
     {
@@ -94,4 +93,30 @@ internal static class FarmBaseMapPlantQueries
 
         return rows.ToDictionary(r => r.VersionId, r => r.Count);
     }
+
+    /// <summary>
+    /// Cây có thể ghép: plant ACTIVE của farm, có plant profile Active cùng tenant. Vị trí lấy theo
+    /// plant_profiles.current_location, đúng vị trí bước duyệt nội bộ dùng để kiểm tra ngưỡng khoảng cách.
+    /// </summary>
+    public Task<List<ExistingPlantRow>> LoadMatchablePlantsAsync(
+        Guid tenantId,
+        Guid farmId,
+        CancellationToken cancellationToken) =>
+        dbContext.Database.SqlQueryRaw<ExistingPlantRow>(
+            @"SELECT p.id AS ""Id"",
+                     p.plant_code AS ""PlantCode"",
+                     p.row_index AS ""RowIndex"",
+                     p.column_index AS ""ColumnIndex"",
+                     ST_Y(pp.current_location::geometry) AS ""Latitude"",
+                     ST_X(pp.current_location::geometry) AS ""Longitude""
+              FROM plant.plants p
+              JOIN plant.plant_profiles pp
+                ON pp.id = p.plant_profile_id
+               AND pp.farm_id = p.farm_id
+               AND pp.tenant_id = {1}
+               AND pp.status = 'Active'
+              WHERE p.farm_id = {0} AND p.lifecycle_status::text = 'ACTIVE'",
+            farmId,
+            tenantId)
+            .ToListAsync(cancellationToken);
 }

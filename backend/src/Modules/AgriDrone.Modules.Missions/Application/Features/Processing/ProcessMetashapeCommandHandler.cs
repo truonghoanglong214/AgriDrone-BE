@@ -1,13 +1,11 @@
+using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
-using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Processing;
@@ -15,7 +13,7 @@ namespace AgriDrone.Modules.Missions.Application.Features.Processing;
 internal sealed class ProcessMetashapeCommandHandler(
     IDroneMissionRepository missionRepository,
     IMissionsUnitOfWork unitOfWork,
-    MissionsDbContext dbContext,
+    IMissionMediaQueries mediaQueries,
     IMetashapeService metashapeService,
     ISystemManagerAccessService managerAccessService,
     IExecutionContext executionContext,
@@ -90,17 +88,7 @@ internal sealed class ProcessMetashapeCommandHandler(
                     $"Nhiệm vụ ở trạng thái '{mission.Status}' không thể bắt đầu ghép ảnh."));
         }
 
-        var mediaList = await dbContext.MissionMedia
-            .Include(mm => mm.Media)
-            .AsNoTracking()
-            .Where(mm =>
-                mm.MissionId == request.MissionId &&
-                mm.MediaRole == MissionMediaRole.RawImage)
-            .OrderBy(mm => mm.CapturedAt)
-            .ThenBy(mm => mm.Media.StorageKey)
-            .ThenBy(mm => mm.CreatedAt)
-            .ThenBy(mm => mm.MediaId)
-            .ToListAsync(cancellationToken);
+        var mediaList = await mediaQueries.ListRawImagesForProcessingAsync(request.MissionId, cancellationToken);
 
         if (mediaList.Count == 0)
         {

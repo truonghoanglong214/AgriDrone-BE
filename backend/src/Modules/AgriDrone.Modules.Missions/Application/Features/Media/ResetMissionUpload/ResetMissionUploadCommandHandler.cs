@@ -1,21 +1,23 @@
 using System.Text.Json;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
+using AgriDrone.Modules.Missions.Application.Abstractions.Telemetry;
+using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Media.ResetMissionUpload;
 
 internal sealed class ResetMissionUploadCommandHandler(
     IDroneMissionRepository missionRepository,
-    MissionsDbContext dbContext,
+    IMissionMediaRepository mediaRepository,
+    IMediaUploadSessionRepository uploadSessionRepository,
+    IMissionTelemetryRepository telemetryRepository,
     IObjectStorage objectStorage,
     IMissionsUnitOfWork unitOfWork,
     IAuditWriter auditWriter,
@@ -95,14 +97,11 @@ internal sealed class ResetMissionUploadCommandHandler(
         var now = timeProvider.GetUtcNow();
 
         // 1. Quét danh sách media và upload sessions để dọn MinIO
-        var mediaLinks = await dbContext.MissionMedia
-            .Include(mm => mm.Media)
-            .Where(mm => mm.MissionId == request.MissionId)
-            .ToListAsync(cancellationToken);
+        var mediaLinks = await mediaRepository.ListTrackedLinksAsync(
+            request.MissionId, mediaIds: null, cancellationToken);
 
-        var uploadSessions = await dbContext.MediaUploadSessions
-            .Where(s => s.MissionId == request.MissionId)
-            .ToListAsync(cancellationToken);
+        var uploadSessions = await uploadSessionRepository.ListForMissionAsync(
+            request.MissionId, mediaIds: null, cancellationToken);
 
         var storageUris = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -142,46 +141,30 @@ internal sealed class ResetMissionUploadCommandHandler(
         // 3. Xóa dữ liệu Media và Upload Session trong DB
         var mediaAssets = mediaLinks
             .Select(l => l.Media)
-            .Where(m => m is not null)
+            .OfType<MediaAsset>()
             .Distinct()
             .ToList();
 
         if (mediaLinks.Count > 0)
         {
-            dbContext.MissionMedia.RemoveRange(mediaLinks);
+            mediaRepository.RemoveLinks(mediaLinks);
         }
 
         if (mediaAssets.Count > 0)
         {
-            dbContext.MediaAssets.RemoveRange(mediaAssets!);
+            mediaRepository.RemoveAssets(mediaAssets);
         }
 
         if (uploadSessions.Count > 0)
         {
-            dbContext.MediaUploadSessions.RemoveRange(uploadSessions);
+            uploadSessionRepository.RemoveRange(uploadSessions);
         }
 
         // 4. Reset Telemetry nếu được yêu cầu
         var telemetryReset = false;
         if (request.ResetTelemetry)
         {
-            var points = await dbContext.MissionTelemetryPoints
-                .Where(p => p.MissionId == request.MissionId)
-                .ToListAsync(cancellationToken);
-
-            var imports = await dbContext.MissionTelemetryImports
-                .Where(i => i.MissionId == request.MissionId)
-                .ToListAsync(cancellationToken);
-
-            if (points.Count > 0)
-            {
-                dbContext.MissionTelemetryPoints.RemoveRange(points);
-            }
-
-            if (imports.Count > 0)
-            {
-                dbContext.MissionTelemetryImports.RemoveRange(imports);
-            }
+            await telemetryRepository.RemoveForUploadResetAsync(request.MissionId, cancellationToken);
 
             mission.ClearFlightRoute(now);
             telemetryReset = true;

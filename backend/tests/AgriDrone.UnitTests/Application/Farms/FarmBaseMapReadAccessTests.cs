@@ -5,6 +5,7 @@ using AgriDrone.Modules.Farms.Application.Features.Maps.GetFarmBaseMaps;
 using AgriDrone.Modules.Farms.Domain.Farms;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Infrastructure.Persistence;
+using AgriDrone.Modules.Farms.Infrastructure.Queries;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using AgriDrone.SharedKernel.Domain;
@@ -40,7 +41,8 @@ public sealed class FarmBaseMapReadAccessTests
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId),
             new EffectiveAccess(ownerDraft), new ManagerAccess());
         var preview = new UnusedPreview();
-        var handler = new GetFarmBaseMapDetailQueryHandler(context, access, preview);
+        var handler = new GetFarmBaseMapDetailQueryHandler(
+            new FarmBaseMapQueries(context), access, preview, new FarmBaseMapDetailQueries(context));
 
         var result = await handler.Handle(new GetFarmBaseMapDetailQuery(FarmId, map.Id), CancellationToken.None);
 
@@ -62,7 +64,8 @@ public sealed class FarmBaseMapReadAccessTests
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId), new EffectiveAccess(true), new ManagerAccess());
         var preview = new UnusedPreview();
 
-        var result = await new GetFarmBaseMapsQueryHandler(context, access, preview)
+        var result = await new GetFarmBaseMapsQueryHandler(
+            new FarmBaseMapQueries(context), access, preview, new FarmBaseMapPlantQueries(context))
             .Handle(new GetFarmBaseMapsQuery(farm.Id, IncludeDraft: true), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
@@ -85,7 +88,8 @@ public sealed class FarmBaseMapReadAccessTests
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId), new EffectiveAccess(true), new ManagerAccess());
         var preview = new UnusedPreview();
 
-        var result = await new GetFarmBaseMapDetailQueryHandler(context, access, preview)
+        var result = await new GetFarmBaseMapDetailQueryHandler(
+            new FarmBaseMapQueries(context), access, preview, new FarmBaseMapDetailQueries(context))
             .Handle(new GetFarmBaseMapDetailQuery(FarmId, map.Id), CancellationToken.None);
 
         Assert.True(result.IsFailure);
@@ -111,7 +115,8 @@ public sealed class FarmBaseMapReadAccessTests
         var access = new FarmBaseMapReadAccess(new Context(TenantId, ActorId), new EffectiveAccess(true), new ManagerAccess());
         var preview = new UnusedPreview();
 
-        var result = await new GetFarmBaseMapsQueryHandler(context, access, preview)
+        var result = await new GetFarmBaseMapsQueryHandler(
+            new FarmBaseMapQueries(context), access, preview, new FarmBaseMapPlantQueries(context))
             .Handle(new GetFarmBaseMapsQuery(farm.Id), CancellationToken.None);
 
         Assert.True(result.IsSuccess);

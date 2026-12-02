@@ -11,9 +11,7 @@ using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
 using AgriDrone.Modules.Missions.Domain.Observations;
 using AgriDrone.Modules.Missions.Domain.Processing;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.IO;
@@ -31,7 +29,7 @@ internal interface IMissionDiseaseJobProcessor
         CancellationToken cancellationToken);
 
     Task<(bool Handled, string? Error)> ExecuteJobAsync(
-        MissionImageJobStore.Job job,
+        MissionImageJob job,
         Guid runId,
         CancellationToken cancellationToken);
 }
@@ -75,8 +73,7 @@ internal sealed record V3ComboInferenceContext(
 
 internal sealed class MissionDiseaseJobProcessor(
     IDroneMissionRepository missionRepository,
-    MissionsDbContext dbContext,
-    MissionImageJobStore jobStore,
+    IMissionDiseaseJobDataAccess dataAccess,
     IMetashapeService metashapeService,
     IObjectStorage objectStorage,
     TimeProvider timeProvider,
@@ -105,42 +102,7 @@ internal sealed class MissionDiseaseJobProcessor(
         double? DistanceM,
         decimal? MatchConf);
 
-    private sealed record OrderLockRow(Guid Id, string Status, Guid? BaselineMapVersionId);
-    private sealed record CommercialPolicyRow(Guid PolicyVersionId);
-    private sealed record CommercialSnapshotRow(string ServiceCode, bool ScreensDisease, Guid BusinessPolicyVersionId);
-    private sealed record AttemptRow(Guid Id, string? InputApprovalReference, Guid? MappingSourceAttemptId);
-    private sealed record AttemptLockRow(
-        Guid Id, string Status, string? InputApprovalReference, string? ProcessingJobReference, Guid? MappingSourceAttemptId);
-    private sealed record SnapshotRow(Guid Id, Guid MappingCandidateBatchId);
-    private sealed record MappingBatchRow(Guid Id, string MappingKind, string Status);
-
     private static readonly Guid ComboAnalysisNamespace = new("e2c56a81-79b8-4e1b-93f4-3d0cf3b12345");
-
-    private Task<SnapshotRow?> ReadVerifiedMappingSnapshotAsync(
-        Guid orderId, Guid tenantId, Guid farmId, Guid missionId, Guid attemptId,
-        Guid? mappingSourceAttemptId, CaptureMapRef map, CancellationToken cancellationToken) =>
-        dbContext.Database.SqlQuery<SnapshotRow>($"""
-            SELECT snapshot.id AS "Id", snapshot.mapping_candidate_batch_id AS "MappingCandidateBatchId"
-            FROM survey.survey_orders AS orders
-            JOIN survey.survey_order_pole_count_snapshots AS snapshot
-                ON snapshot.id = orders.verified_pole_count_snapshot_id AND snapshot.survey_order_id = orders.id
-            JOIN survey.capture_attempts AS source
-                ON source.id = snapshot.capture_attempt_id AND source.order_id = orders.id
-                AND source.tenant_id = snapshot.tenant_id AND source.farm_id = snapshot.farm_id
-            JOIN mission.drone_missions AS map_mission
-                ON map_mission.id = snapshot.mission_id AND map_mission.capture_attempt_id = source.id
-                AND map_mission.survey_order_id = orders.id
-                AND map_mission.tenant_id = snapshot.tenant_id AND map_mission.farm_id = snapshot.farm_id
-            WHERE orders.id = {orderId}
-              AND snapshot.tenant_id = {tenantId} AND snapshot.farm_id = {farmId}
-              AND snapshot.capture_attempt_id = {mappingSourceAttemptId ?? attemptId}
-              AND snapshot.farm_base_map_version_id = {map.BaseMapId}
-              AND snapshot.farm_boundary_version_id = {map.BoundaryId}
-              AND (({mappingSourceAttemptId == null} AND snapshot.mission_id = {missionId})
-                 OR ({mappingSourceAttemptId != null} AND snapshot.mission_id <> {missionId}
-                     AND source.status = 'ACCEPTED' AND source.mapping_source_attempt_id IS NULL
-                     AND source.processing_acceptance_receipt = snapshot.id::text))
-            """).SingleOrDefaultAsync(cancellationToken);
 
     public async Task<Result<PreparedDiseaseDetectionContext>> PrepareContextAsync(
         Guid tenantId,
@@ -177,15 +139,8 @@ internal sealed class MissionDiseaseJobProcessor(
         }
         else if (mission.Purpose == MissionPurpose.PlantHealth)
         {
-            captureMap = await dbContext.Database.SqlQuery<CaptureMapRef>($"""
-                SELECT bm.farm_boundary_version_id AS "BoundaryId", bm.id AS "BaseMapId"
-                FROM farm.farm_base_map_versions bm
-                WHERE bm.farm_id = {farmId} AND bm.tenant_id = {tenantId}
-                  AND bm.farm_boundary_version_id = {mission.FarmBoundaryVersionId}
-                  AND bm.published_at IS NOT NULL
-                  AND (bm.id = {mission.SourceMapVersionId} OR EXISTS
-                    (SELECT 1 FROM farm.zone_map_versions zm WHERE zm.id = {mission.SourceMapVersionId} AND zm.farm_base_map_version_id = bm.id))
-                """).SingleOrDefaultAsync(cancellationToken);
+            captureMap = await dataAccess.GetPlantHealthCaptureMapAsync(
+                tenantId, farmId, mission.FarmBoundaryVersionId, mission.SourceMapVersionId, cancellationToken);
 
             if (captureMap is null)
             {
@@ -206,17 +161,7 @@ internal sealed class MissionDiseaseJobProcessor(
         {
             var frozenAssetIds = v3Context.FrozenFiles.Select(f => f.MediaAssetId).ToHashSet();
 
-            mediaList = await dbContext.MissionMedia
-                .Include(mm => mm.Media)
-                .AsNoTracking()
-                .Where(mm =>
-                    mm.MissionId == missionId &&
-                    frozenAssetIds.Contains(mm.MediaId) &&
-                    mm.Media.StorageStatus == MediaStorageStatus.Active &&
-                    mm.Media.DeletedAt == null)
-                .OrderBy(mm => mm.CapturedAt)
-                .ThenBy(mm => mm.Media.StorageKey)
-                .ToListAsync(cancellationToken);
+            mediaList = await dataAccess.ListActiveMissionMediaAsync(missionId, frozenAssetIds, cancellationToken);
 
             if (mediaList.Count != v3Context.FrozenFiles.Count)
             {
@@ -256,17 +201,7 @@ internal sealed class MissionDiseaseJobProcessor(
         }
         else
         {
-            mediaList = await dbContext.MissionMedia
-                .Include(mm => mm.Media)
-                .AsNoTracking()
-                .Where(mm =>
-                    mm.MissionId == missionId &&
-                    mm.MediaRole == MissionMediaRole.RawImage &&
-                    mm.Media.StorageStatus == MediaStorageStatus.Active &&
-                    mm.Media.DeletedAt == null)
-                .OrderBy(mm => mm.CapturedAt)
-                .ThenBy(mm => mm.Media.StorageKey)
-                .ToListAsync(cancellationToken);
+            mediaList = await dataAccess.ListActiveMissionMediaAsync(missionId, frozenAssetIds: null, cancellationToken);
         }
 
         List<MetashapeTaskImageItem>? imageItems = null;
@@ -284,7 +219,7 @@ internal sealed class MissionDiseaseJobProcessor(
     }
 
     public async Task<(bool Handled, string? Error)> ExecuteJobAsync(
-        MissionImageJobStore.Job job,
+        MissionImageJob job,
         Guid runId,
         CancellationToken cancellationToken)
     {
@@ -367,11 +302,7 @@ internal sealed class MissionDiseaseJobProcessor(
         Guid orderId,
         CancellationToken cancellationToken)
     {
-        var commercial = await dbContext.Database.SqlQuery<CommercialSnapshotRow>($"""
-            SELECT service_code AS "ServiceCode", screens_disease AS "ScreensDisease", business_policy_version_id AS "BusinessPolicyVersionId"
-            FROM survey.order_commercial_snapshots
-            WHERE survey_order_id = {orderId}
-            """).SingleOrDefaultAsync(cancellationToken);
+        var commercial = await dataAccess.GetCommercialSnapshotAsync(orderId, cancellationToken);
 
         if (commercial is null || commercial.ServiceCode != "COMBO" || !commercial.ScreensDisease)
         {
@@ -386,14 +317,8 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.CaptureMapRequired", "A referenced capture map is required."));
         }
 
-        var captureMap = await dbContext.Database.SqlQuery<CaptureMapRef>($"""
-            SELECT bm.farm_boundary_version_id AS "BoundaryId", bm.id AS "BaseMapId"
-            FROM farm.farm_base_map_versions bm
-            WHERE bm.farm_id = {farmId} AND bm.tenant_id = {tenantId}
-              AND bm.farm_boundary_version_id = {mission.FarmBoundaryVersionId}
-              AND bm.status IN ('INTERNAL_APPROVED', 'PUBLISHED')
-              AND bm.id = {mapId}
-            """).SingleOrDefaultAsync(cancellationToken);
+        var captureMap = await dataAccess.GetV3CaptureMapAsync(
+            tenantId, farmId, mission.FarmBoundaryVersionId, mapId.Value, cancellationToken);
 
         if (captureMap is null)
         {
@@ -401,13 +326,8 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.CaptureMapRequired", "A valid internally approved or published capture map and boundary are required."));
         }
 
-        var attemptRow = await dbContext.Database.SqlQuery<AttemptRow>($"""
-            SELECT id AS "Id", input_approval_reference AS "InputApprovalReference",
-                   mapping_source_attempt_id AS "MappingSourceAttemptId"
-            FROM survey.capture_attempts
-            WHERE id = {mission.CaptureAttemptId} AND order_id = {orderId}
-              AND tenant_id = {tenantId} AND farm_id = {farmId} AND status = 'PROCESSING'
-            """).SingleOrDefaultAsync(cancellationToken);
+        var attemptRow = await dataAccess.GetProcessingCaptureAttemptAsync(
+            tenantId, farmId, orderId, mission.CaptureAttemptId, cancellationToken);
 
         if (attemptRow is null || string.IsNullOrWhiteSpace(attemptRow.InputApprovalReference))
         {
@@ -421,11 +341,8 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.ApprovalInvalid", "Capture attempt input approval reference is not a valid GUID."));
         }
 
-        var preApproval = await dbContext.Database.SqlQuery<ComboApprovalRow>($"""
-            SELECT id AS "Id", input_manifest_id AS "ManifestId", manifest_fingerprint AS "ManifestHash", processing_job_id AS "ProcessingJobId"
-            FROM survey.capture_input_approvals
-            WHERE id = {approvalId} AND capture_attempt_id = {mission.CaptureAttemptId}
-            """).SingleOrDefaultAsync(cancellationToken);
+        var preApproval = await dataAccess.GetCaptureInputApprovalAsync(
+            approvalId, mission.CaptureAttemptId, cancellationToken);
 
         if (preApproval is null)
         {
@@ -433,11 +350,7 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.ApprovalRequired", "Approved capture input record was not found for this attempt."));
         }
 
-        var frozenFiles = await dbContext.Database.SqlQuery<FrozenManifestFileRow>($"""
-            SELECT media_asset_id AS "MediaAssetId", sha256 AS "Sha256", size_bytes AS "SizeBytes", media_role AS "MediaRole"
-            FROM survey.capture_input_manifest_files
-            WHERE manifest_id = {preApproval.ManifestId} AND media_role IN ('RawImage', 'RAW_IMAGE')
-            """).ToListAsync(cancellationToken);
+        var frozenFiles = await dataAccess.ListFrozenRawManifestFilesAsync(preApproval.ManifestId, cancellationToken);
 
         if (frozenFiles.Count == 0)
         {
@@ -445,7 +358,7 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.FrozenFilesMissing", "No frozen raw images found in approved capture manifest."));
         }
 
-        var approvedSnapshot = await ReadVerifiedMappingSnapshotAsync(
+        var approvedSnapshot = await dataAccess.GetVerifiedMappingSnapshotAsync(
             orderId, tenantId, farmId, mission.Id, attemptRow.Id,
             attemptRow.MappingSourceAttemptId, captureMap, cancellationToken);
 
@@ -455,11 +368,8 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.PoleCountSnapshotRequired", "An approved pole count snapshot matching order, attempt, mission, base map and boundary is required."));
         }
 
-        var mappingBatchRow = await dbContext.Database.SqlQuery<MappingBatchRow>($"""
-            SELECT id AS "Id", mapping_kind AS "MappingKind", status AS "Status"
-            FROM farm.mapping_candidate_batches
-            WHERE id = {approvedSnapshot.MappingCandidateBatchId} AND tenant_id = {tenantId} AND farm_id = {farmId}
-            """).SingleOrDefaultAsync(cancellationToken);
+        var mappingBatchRow = await dataAccess.GetMappingCandidateBatchAsync(
+            tenantId, farmId, approvedSnapshot.MappingCandidateBatchId, cancellationToken);
 
         if (mappingBatchRow is null || mappingBatchRow.Status is not ("Approved" or "Applied"))
         {
@@ -473,10 +383,7 @@ internal sealed class MissionDiseaseJobProcessor(
                 "DetectDiseases.InvalidMappingKind", $"Mapping candidate batch has unrecognized MappingKind '{mappingBatchRow.MappingKind}'."));
         }
 
-        var activeModels = await dbContext.AiModelVersions.AsNoTracking()
-            .Where(model => model.IsActive && model.ModelType == AiModelType.DiseaseDetection)
-            .Take(2)
-            .ToListAsync(cancellationToken);
+        var activeModels = await dataAccess.ListActiveDiseaseDetectionModelsAsync(cancellationToken);
         var policy = activeModels.Count == 1 ? ReadComboPolicy(activeModels[0]) : null;
         if (policy is null)
         {
@@ -499,7 +406,7 @@ internal sealed class MissionDiseaseJobProcessor(
     }
 
     private async Task SaveAndCompleteAsync(
-        MissionImageJobStore.Job trackingJob,
+        MissionImageJob trackingJob,
         Guid trackingRunId,
         MissionDiseaseInput input,
         PreparedDiseaseDetectionContext ctx,
@@ -516,12 +423,10 @@ internal sealed class MissionDiseaseJobProcessor(
         }
 
         var v3Context = ctx.V3Context;
-        var modelQuery = dbContext.AiModelVersions.AsNoTracking().Where(model =>
-            model.ModelType == AiModelType.DiseaseDetection && model.ModelName == result.ModelName);
-        var model = await (v3Context is null
-                ? modelQuery.Where(model => model.IsActive)
-                : modelQuery.Where(model => model.Id == v3Context.Policy.ModelVersionId))
-            .SingleOrDefaultAsync(cancellationToken)
+        var model = await dataAccess.FindDiseaseModelAsync(
+                result.ModelName,
+                v3Context?.Policy.ModelVersionId,
+                cancellationToken)
             ?? throw new InvalidOperationException("Register the exact model name returned by the detector before publishing Plant Health output.");
 
         if (v3Context is not null && ReadComboPolicy(model) != v3Context.Policy)
@@ -547,267 +452,216 @@ internal sealed class MissionDiseaseJobProcessor(
         var derivedObjects = await InspectDerivedImagesAsync(
             trackingJob.TenantId, trackingJob.MissionId, result, sources, cancellationToken);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-        DroneMission mission;
-        AiProcessingJob aiJob;
-        int version;
-        var completedAt = timeProvider.GetUtcNow();
-        var missionObservedAt = ctx.Mission.EndedAt ?? ctx.Mission.StartedAt;
-
-        if (v3Context is not null)
+        await dataAccess.ExecuteInSaveTransactionAsync(async (session, ct) =>
         {
-            var orderRow = await dbContext.Database.SqlQuery<OrderLockRow>($"""
-                SELECT id AS "Id", status::text AS "Status", baseline_map_version_id AS "BaselineMapVersionId"
-                FROM survey.survey_orders
-                WHERE id = {v3Context.OrderId}
-                FOR UPDATE
-                """).SingleOrDefaultAsync(cancellationToken);
+            var completedAt = timeProvider.GetUtcNow();
+            var missionObservedAt = ctx.Mission.EndedAt ?? ctx.Mission.StartedAt;
 
-            if (orderRow is null || !string.Equals(orderRow.Status, "Processing", StringComparison.OrdinalIgnoreCase))
+            if (v3Context is not null)
             {
-                throw new InvalidOperationException($"Survey order {v3Context.OrderId} is no longer in Processing status at commit time.");
-            }
+                var orderRow = await session.LockOrderForUpdateAsync(v3Context.OrderId, ct);
 
-            var attemptRow = await dbContext.Database.SqlQuery<AttemptLockRow>($"""
-                SELECT id AS "Id", status::text AS "Status", input_approval_reference AS "InputApprovalReference",
-                       processing_job_reference AS "ProcessingJobReference", mapping_source_attempt_id AS "MappingSourceAttemptId"
-                FROM survey.capture_attempts
-                WHERE id = {v3Context.AttemptId} AND order_id = {v3Context.OrderId}
-                  AND tenant_id = {trackingJob.TenantId} AND farm_id = {trackingJob.FarmId}
-                FOR UPDATE
-                """).SingleOrDefaultAsync(cancellationToken);
-
-            if (attemptRow is null || !string.Equals(attemptRow.Status, "PROCESSING", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException($"Capture attempt {v3Context.AttemptId} is no longer in PROCESSING status at commit time.");
-            }
-
-            if (!Guid.TryParse(attemptRow.InputApprovalReference, out var commitApprovalId) ||
-                commitApprovalId != v3Context.Approval.Id ||
-                !Guid.TryParse(attemptRow.ProcessingJobReference, out var commitJobRef) ||
-                commitJobRef != v3Context.Approval.ProcessingJobId ||
-                attemptRow.MappingSourceAttemptId != v3Context.MappingSourceAttemptId)
-            {
-                throw new InvalidOperationException("Capture input approval, processing job or mapping source changed during inference.");
-            }
-
-            mission = await dbContext.DroneMissions
-                .FromSqlInterpolated($"SELECT *, xmin FROM mission.drone_missions WHERE id = {trackingJob.MissionId} FOR UPDATE")
-                .SingleAsync(cancellationToken);
-
-            version = (await dbContext.AiProcessingJobs
-                .Where(j => j.MissionId == trackingJob.MissionId && j.JobType == AiJobType.DiseaseDetection)
-                .Select(j => (int?)j.AttemptNumber)
-                .MaxAsync(cancellationToken) ?? 0) + 1;
-
-            var approval = await dbContext.Database.SqlQuery<ComboApprovalRow>($"""
-                SELECT id AS "Id", input_manifest_id AS "ManifestId", manifest_fingerprint AS "ManifestHash", processing_job_id AS "ProcessingJobId"
-                FROM survey.capture_input_approvals
-                WHERE id = {v3Context.Approval.Id} AND capture_attempt_id = {v3Context.AttemptId}
-                """).SingleOrDefaultAsync(cancellationToken)
-                ?? throw new InvalidOperationException("Approved capture input record not found at commit time.");
-
-            if (approval.ManifestId != v3Context.Approval.ManifestId ||
-                approval.ManifestHash != v3Context.Approval.ManifestHash ||
-                approval.ProcessingJobId != v3Context.Approval.ProcessingJobId)
-            {
-                throw new InvalidOperationException("Approved capture input record was altered at commit time.");
-            }
-
-            var recheckSnapshot = await ReadVerifiedMappingSnapshotAsync(
-                v3Context.OrderId, trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId,
-                v3Context.AttemptId, v3Context.MappingSourceAttemptId, v3Context.CaptureMap, cancellationToken)
-                ?? throw new InvalidOperationException("Approved pole count snapshot was missing or revoked at commit time.");
-
-            if (recheckSnapshot.Id != v3Context.SnapshotId || recheckSnapshot.MappingCandidateBatchId != v3Context.MappingBatchId)
-            {
-                throw new InvalidOperationException("Approved pole count snapshot or candidate batch changed during inference.");
-            }
-
-            var baselineMapId = orderRow.BaselineMapVersionId ?? v3Context.CaptureMap.BaseMapId;
-            var commercialPolicyRow = await dbContext.Database.SqlQuery<CommercialPolicyRow>($"""
-                SELECT business_policy_version_id AS "PolicyVersionId"
-                FROM survey.order_commercial_snapshots
-                WHERE survey_order_id = {v3Context.OrderId}
-                """).SingleOrDefaultAsync(cancellationToken);
-            var policyVersionId = commercialPolicyRow?.PolicyVersionId ?? Guid.Empty;
-
-            var comboProvenance = new ComboAnalysisProvenanceV1(
-                RequiredMetadata("datasetId"),
-                RequiredMetadata("datasetVersion"),
-                RequiredMetadata("annotationRuleVersion"),
-                model.Id,
-                model.Version,
-                v3Context.Policy.Version,
-                RequiredMetadata("boundaryPolicyVersion"));
-
-            var derivedMediaIds = RegisterDerivedImages(
-                trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId, input.ActorId,
-                derivedObjects, completedAt);
-
-            var matchingToleranceM = v3Context.Policy.MatchingToleranceMeters;
-
-            var matched = await MatchDetectionsAsync(
-                trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources, derivedMediaIds,
-                matchingToleranceM, v3Context, cancellationToken);
-
-            var boundaryWkb = await dbContext.Database.SqlQuery<byte[]?>($"""
-                SELECT ST_AsEWKB(geometry) AS "Value"
-                FROM farm.farm_boundaries
-                WHERE id = {v3Context.CaptureMap.BoundaryId}
-                  AND farm_id = {trackingJob.FarmId}
-                  AND tenant_id = {trackingJob.TenantId}
-                """).SingleOrDefaultAsync(cancellationToken);
-
-            var farmBoundary = boundaryWkb is { Length: > 0 }
-                ? new WKBReader().Read(boundaryWkb)
-                : null;
-
-            List<ProposedComboDiseaseZoneV1> proposedZones =
-                farmBoundary is { IsEmpty: false, IsValid: true }
-                    ? BuildProposedDiseaseZones(
-                        v3Context.OrderId, v3Context.AttemptId, version, v3Context.Policy, matched.ZoneFindings, farmBoundary)
-                    : [];
-
-            var comboSnapshot = new ComboAnalysisProcessingSnapshot(
-                SourceRevision: version,
-                CaptureAttemptId: v3Context.AttemptId,
-                FarmBoundaryVersionId: v3Context.CaptureMap.BoundaryId,
-                FarmBaseMapVersionId: v3Context.CaptureMap.BaseMapId,
-                BaselineMapVersionId: baselineMapId,
-                MappingCandidateBatchId: v3Context.MappingBatchId,
-                MappingKind: v3Context.MappingKind,
-                BusinessPolicyVersionId: policyVersionId,
-                InputApprovalId: approval.Id,
-                InputManifestId: approval.ManifestId,
-                InputManifestHash: approval.ManifestHash,
-                SupersedesHandoffId: null,
-                LimitationNotice: RequiredMetadata("teamLabelLimitation"),
-                Provenance: comboProvenance,
-                ApprovedJobReference: approval.ProcessingJobId,
-                DiseaseZones: proposedZones);
-
-            aiJob = AiProcessingJob.RecordCompletedComboRun(
-                trackingJob.MissionId,
-                model.Id,
-                comboSnapshot,
-                JsonSerializer.SerializeToDocument(new
+                if (orderRow is null || !string.Equals(orderRow.Status, "Processing", StringComparison.OrdinalIgnoreCase))
                 {
-                    InferencePolicy = v3Context.Policy,
-                    captureMap = v3Context.CaptureMap,
-                    MediaIds = ctx.MediaList.Select(m => m.MediaId).ToArray(),
-                    mapping_candidate_batch_id = v3Context.MappingBatchId,
-                    InputStorageKeys = ctx.MediaList.Select(m => m.Media.StorageKey).ToArray(),
-                    image_outcomes = result.ImageOutcomes
-                }),
-                JsonSerializer.SerializeToDocument(result),
-                startedAt,
-                completedAt);
+                    throw new InvalidOperationException($"Survey order {v3Context.OrderId} is no longer in Processing status at commit time.");
+                }
 
-            dbContext.AiProcessingJobs.Add(aiJob);
+                var attemptRow = await session.LockAttemptForUpdateAsync(
+                    trackingJob.TenantId, trackingJob.FarmId, v3Context.OrderId, v3Context.AttemptId, ct);
 
-            var observations = BuildObservations(
-                trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
-                missionObservedAt, matched.Prepared);
-
-            await dbContext.MissionPlantObservations.AddRangeAsync(observations, cancellationToken);
-
-            var finalResult = result with { JobId = aiJob.Id, SourceRevision = version };
-            await CommitWithCompletedTrackingJobAsync(
-                trackingJob.Id, trackingRunId, finalResult, completedAt, cancellationToken);
-
-            if (observations.Count > 0)
-            {
-                logger.LogInformation(
-                    "Successfully saved {Count} disease observations and {ZoneCount} proposed zones for Mission {MissionId} ({Infected} plants infected).",
-                    observations.Count, proposedZones.Count, trackingJob.MissionId, matched.InfectedPlantCount);
-            }
-        }
-        else
-        {
-            mission = await dbContext.DroneMissions
-                .FromSqlInterpolated($"SELECT *, xmin FROM mission.drone_missions WHERE id = {trackingJob.MissionId} FOR UPDATE")
-                .SingleAsync(cancellationToken);
-
-            version = (await dbContext.AiProcessingJobs
-                .Where(j => j.MissionId == trackingJob.MissionId && j.JobType == AiJobType.DiseaseDetection)
-                .Select(j => (int?)j.AttemptNumber)
-                .MaxAsync(cancellationToken) ?? 0) + 1;
-
-            var snapshot = new PlantHealthProcessingSnapshot(
-                version, ctx.CaptureMap.BoundaryId, ctx.CaptureMap.BaseMapId,
-                provenance, RequiredMetadata("teamLabelLimitation"));
-
-            aiJob = AiProcessingJob.RecordCompletedHealthRun(
-                trackingJob.MissionId,
-                model.Id,
-                snapshot,
-                JsonSerializer.SerializeToDocument(new
+                if (attemptRow is null || !string.Equals(attemptRow.Status, "PROCESSING", StringComparison.OrdinalIgnoreCase))
                 {
-                    input.ConfidenceThreshold,
-                    captureMap = ctx.CaptureMap,
-                    MediaIds = ctx.MediaList.Select(m => m.MediaId).ToArray()
-                }),
-                JsonSerializer.SerializeToDocument(result),
-                startedAt,
-                completedAt);
+                    throw new InvalidOperationException($"Capture attempt {v3Context.AttemptId} is no longer in PROCESSING status at commit time.");
+                }
 
-            dbContext.AiProcessingJobs.Add(aiJob);
+                if (!Guid.TryParse(attemptRow.InputApprovalReference, out var commitApprovalId) ||
+                    commitApprovalId != v3Context.Approval.Id ||
+                    !Guid.TryParse(attemptRow.ProcessingJobReference, out var commitJobRef) ||
+                    commitJobRef != v3Context.Approval.ProcessingJobId ||
+                    attemptRow.MappingSourceAttemptId != v3Context.MappingSourceAttemptId)
+                {
+                    throw new InvalidOperationException("Capture input approval, processing job or mapping source changed during inference.");
+                }
 
-            var derivedMediaIds = RegisterDerivedImages(
-                trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId, input.ActorId,
-                derivedObjects, completedAt);
+                _ = await session.LockMissionForUpdateAsync(trackingJob.MissionId, ct);
+                var version = await session.GetNextDiseaseJobAttemptNumberAsync(trackingJob.MissionId, ct);
 
-            var matchingToleranceM = input.MatchingToleranceMeters is > 0
-                ? input.MatchingToleranceMeters.Value
-                : ComboInferencePolicyHelper.DefaultMatchingToleranceMeters;
+                var approval = await session.GetCaptureInputApprovalAsync(
+                    v3Context.Approval.Id, v3Context.AttemptId, ct)
+                    ?? throw new InvalidOperationException("Approved capture input record not found at commit time.");
 
-            var matched = await MatchDetectionsAsync(
-                trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources, derivedMediaIds,
-                matchingToleranceM, v3Context: null, cancellationToken);
+                if (approval.ManifestId != v3Context.Approval.ManifestId ||
+                    approval.ManifestHash != v3Context.Approval.ManifestHash ||
+                    approval.ProcessingJobId != v3Context.Approval.ProcessingJobId)
+                {
+                    throw new InvalidOperationException("Approved capture input record was altered at commit time.");
+                }
 
-            var observations = BuildObservations(
-                trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
-                missionObservedAt, matched.Prepared);
+                var recheckSnapshot = await session.GetVerifiedMappingSnapshotAsync(
+                    v3Context.OrderId, trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId,
+                    v3Context.AttemptId, v3Context.MappingSourceAttemptId, v3Context.CaptureMap, ct)
+                    ?? throw new InvalidOperationException("Approved pole count snapshot was missing or revoked at commit time.");
 
-            await dbContext.MissionPlantObservations.AddRangeAsync(observations, cancellationToken);
+                if (recheckSnapshot.Id != v3Context.SnapshotId || recheckSnapshot.MappingCandidateBatchId != v3Context.MappingBatchId)
+                {
+                    throw new InvalidOperationException("Approved pole count snapshot or candidate batch changed during inference.");
+                }
 
-            var finalResult = result with { JobId = aiJob.Id, SourceRevision = version };
-            await CommitWithCompletedTrackingJobAsync(
-                trackingJob.Id, trackingRunId, finalResult, completedAt, cancellationToken);
+                var baselineMapId = orderRow.BaselineMapVersionId ?? v3Context.CaptureMap.BaseMapId;
+                var policyVersionId = await session.GetCommercialPolicyVersionIdAsync(v3Context.OrderId, ct) ?? Guid.Empty;
 
-            if (observations.Count > 0)
-            {
-                logger.LogInformation(
-                    "Successfully saved {Count} disease observations to database for Mission {MissionId} ({Infected} plants infected).",
-                    observations.Count, trackingJob.MissionId, matched.InfectedPlantCount);
+                var comboProvenance = new ComboAnalysisProvenanceV1(
+                    RequiredMetadata("datasetId"),
+                    RequiredMetadata("datasetVersion"),
+                    RequiredMetadata("annotationRuleVersion"),
+                    model.Id,
+                    model.Version,
+                    v3Context.Policy.Version,
+                    RequiredMetadata("boundaryPolicyVersion"));
+
+                var derived = BuildDerivedImages(
+                    trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId, input.ActorId,
+                    derivedObjects, completedAt);
+
+                var matchingToleranceM = v3Context.Policy.MatchingToleranceMeters;
+
+                var matched = await MatchDetectionsAsync(
+                    session, trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources,
+                    derived.MediaIds, matchingToleranceM, v3Context, ct);
+
+                var boundaryWkb = await session.GetFarmBoundaryEwkbAsync(
+                    trackingJob.TenantId, trackingJob.FarmId, v3Context.CaptureMap.BoundaryId, ct);
+
+                var farmBoundary = boundaryWkb is { Length: > 0 }
+                    ? new WKBReader().Read(boundaryWkb)
+                    : null;
+
+                List<ProposedComboDiseaseZoneV1> proposedZones =
+                    farmBoundary is { IsEmpty: false, IsValid: true }
+                        ? BuildProposedDiseaseZones(
+                            v3Context.OrderId, v3Context.AttemptId, version, v3Context.Policy, matched.ZoneFindings, farmBoundary)
+                        : [];
+
+                var comboSnapshot = new ComboAnalysisProcessingSnapshot(
+                    SourceRevision: version,
+                    CaptureAttemptId: v3Context.AttemptId,
+                    FarmBoundaryVersionId: v3Context.CaptureMap.BoundaryId,
+                    FarmBaseMapVersionId: v3Context.CaptureMap.BaseMapId,
+                    BaselineMapVersionId: baselineMapId,
+                    MappingCandidateBatchId: v3Context.MappingBatchId,
+                    MappingKind: v3Context.MappingKind,
+                    BusinessPolicyVersionId: policyVersionId,
+                    InputApprovalId: approval.Id,
+                    InputManifestId: approval.ManifestId,
+                    InputManifestHash: approval.ManifestHash,
+                    SupersedesHandoffId: null,
+                    LimitationNotice: RequiredMetadata("teamLabelLimitation"),
+                    Provenance: comboProvenance,
+                    ApprovedJobReference: approval.ProcessingJobId,
+                    DiseaseZones: proposedZones);
+
+                var aiJob = AiProcessingJob.RecordCompletedComboRun(
+                    trackingJob.MissionId,
+                    model.Id,
+                    comboSnapshot,
+                    JsonSerializer.SerializeToDocument(new
+                    {
+                        InferencePolicy = v3Context.Policy,
+                        captureMap = v3Context.CaptureMap,
+                        MediaIds = ctx.MediaList.Select(m => m.MediaId).ToArray(),
+                        mapping_candidate_batch_id = v3Context.MappingBatchId,
+                        InputStorageKeys = ctx.MediaList.Select(m => m.Media.StorageKey).ToArray(),
+                        image_outcomes = result.ImageOutcomes
+                    }),
+                    JsonSerializer.SerializeToDocument(result),
+                    startedAt,
+                    completedAt);
+
+                var observations = BuildObservations(
+                    trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
+                    missionObservedAt, matched.Prepared);
+
+                var finalResult = result with { JobId = aiJob.Id, SourceRevision = version };
+                await session.SaveCompletedRunAsync(
+                    aiJob,
+                    derived.Assets,
+                    derived.MissionMedia,
+                    observations,
+                    trackingJob.Id,
+                    trackingRunId,
+                    JsonSerializer.Serialize(finalResult),
+                    completedAt,
+                    ct);
+
+                if (observations.Count > 0)
+                {
+                    logger.LogInformation(
+                        "Successfully saved {Count} disease observations and {ZoneCount} proposed zones for Mission {MissionId} ({Infected} plants infected).",
+                        observations.Count, proposedZones.Count, trackingJob.MissionId, matched.InfectedPlantCount);
+                }
             }
-        }
+            else
+            {
+                _ = await session.LockMissionForUpdateAsync(trackingJob.MissionId, ct);
+                var version = await session.GetNextDiseaseJobAttemptNumberAsync(trackingJob.MissionId, ct);
 
-        await transaction.CommitAsync(cancellationToken);
+                var snapshot = new PlantHealthProcessingSnapshot(
+                    version, ctx.CaptureMap.BoundaryId, ctx.CaptureMap.BaseMapId,
+                    provenance, RequiredMetadata("teamLabelLimitation"));
+
+                var aiJob = AiProcessingJob.RecordCompletedHealthRun(
+                    trackingJob.MissionId,
+                    model.Id,
+                    snapshot,
+                    JsonSerializer.SerializeToDocument(new
+                    {
+                        input.ConfidenceThreshold,
+                        captureMap = ctx.CaptureMap,
+                        MediaIds = ctx.MediaList.Select(m => m.MediaId).ToArray()
+                    }),
+                    JsonSerializer.SerializeToDocument(result),
+                    startedAt,
+                    completedAt);
+
+                var derived = BuildDerivedImages(
+                    trackingJob.TenantId, trackingJob.FarmId, trackingJob.MissionId, input.ActorId,
+                    derivedObjects, completedAt);
+
+                var matchingToleranceM = input.MatchingToleranceMeters is > 0
+                    ? input.MatchingToleranceMeters.Value
+                    : ComboInferencePolicyHelper.DefaultMatchingToleranceMeters;
+
+                var matched = await MatchDetectionsAsync(
+                    session, trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources,
+                    derived.MediaIds, matchingToleranceM, v3Context: null, ct);
+
+                var observations = BuildObservations(
+                    trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
+                    missionObservedAt, matched.Prepared);
+
+                var finalResult = result with { JobId = aiJob.Id, SourceRevision = version };
+                await session.SaveCompletedRunAsync(
+                    aiJob,
+                    derived.Assets,
+                    derived.MissionMedia,
+                    observations,
+                    trackingJob.Id,
+                    trackingRunId,
+                    JsonSerializer.Serialize(finalResult),
+                    completedAt,
+                    ct);
+
+                if (observations.Count > 0)
+                {
+                    logger.LogInformation(
+                        "Successfully saved {Count} disease observations to database for Mission {MissionId} ({Infected} plants infected).",
+                        observations.Count, trackingJob.MissionId, matched.InfectedPlantCount);
+                }
+            }
+        }, cancellationToken);
     }
 
-    private async Task CommitWithCompletedTrackingJobAsync(
-        Guid trackingJobId,
-        Guid trackingRunId,
-        DetectMissionDiseasesResult finalResult,
-        DateTimeOffset completedAt,
-        CancellationToken cancellationToken)
-    {
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var outputJson = JsonSerializer.Serialize(finalResult);
-        var updated = await jobStore.FinishAsync(
-            trackingJobId, trackingRunId, outputJson, error: null, completedAt, cancellationToken);
-        if (updated != 1)
-        {
-            throw new InvalidOperationException(
-                "Disease detection background job state changed before completion could be committed.");
-        }
-    }
-
-    private Dictionary<string, Guid> RegisterDerivedImages(
+    private static (Dictionary<string, Guid> MediaIds, List<MediaAsset> Assets, List<MissionMedia> MissionMedia) BuildDerivedImages(
         Guid tenantId,
         Guid farmId,
         Guid missionId,
@@ -816,18 +670,20 @@ internal sealed class MissionDiseaseJobProcessor(
         DateTimeOffset registeredAt)
     {
         var derivedMediaIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
+        var assets = new List<MediaAsset>(derivedObjects.Count);
+        var missionMedia = new List<MissionMedia>(derivedObjects.Count);
         foreach (var (key, info) in derivedObjects)
         {
             var asset = MediaAsset.Create(
                 Guid.NewGuid(), tenantId, farmId, info.Source.Media.Provider,
                 key, info.StorageUri, MediaType.Image, "image/jpeg",
                 info.SizeBytes, info.Sha256, actorId, registeredAt);
-            dbContext.MediaAssets.Add(asset);
-            dbContext.MissionMedia.Add(MissionMedia.Create(
+            assets.Add(asset);
+            missionMedia.Add(MissionMedia.Create(
                 missionId, asset.Id, MissionMediaRole.Other, registeredAt, info.Source.CapturedAt));
             derivedMediaIds[key] = asset.Id;
         }
-        return derivedMediaIds;
+        return (derivedMediaIds, assets, missionMedia);
     }
 
     private sealed record PreparedDetection(
@@ -900,61 +756,21 @@ internal sealed class MissionDiseaseJobProcessor(
             MatchConf: matchConf);
     }
 
-    private async Task<List<PlantMatchTarget>> LoadMatchTargetsAsync(
+    private static Task<List<PlantMatchTarget>> LoadMatchTargetsAsync(
+        IMissionDiseaseJobSaveSession session,
         Guid farmId,
         Guid tenantId,
         V3ComboInferenceContext? v3Context,
-        CancellationToken cancellationToken)
-    {
-        if (v3Context is not null)
-        {
-            return await dbContext.Database.SqlQuery<PlantMatchTarget>($"""
-                SELECT DISTINCT ON (i.id)
-                    COALESCE(i.target_plant_id, p.id) AS "PlantId",
-                    COALESCE(p.plant_code, mc.tree_id, 'P-' || COALESCE(i.effective_row_index::text, '0') || '-' || COALESCE(i.effective_column_index::text, '0')) AS "PlantCode",
-                    ST_Y(i.effective_position::geometry) AS "Latitude",
-                    ST_X(i.effective_position::geometry) AS "Longitude",
-                    i.effective_row_index AS "RowIndex",
-                    i.effective_column_index AS "ColumnIndex",
-                    i.plant_profile_id AS "PlantProfileId",
-                    i.mapping_candidate_id AS "MappingCandidateId",
-                    i.source_candidate_id AS "SourceCandidateId"
-                FROM survey.survey_order_pole_count_snapshot_items i
-                JOIN farm.mapping_candidates mc
-                  ON mc.id = i.mapping_candidate_id
-                 AND mc.batch_id = i.mapping_candidate_batch_id
-                LEFT JOIN plant.plants p
-                  ON p.farm_id = i.farm_id
-                 AND p.lifecycle_status = 'ACTIVE'
-                 AND (p.id = i.target_plant_id OR p.plant_profile_id = i.plant_profile_id)
-                WHERE i.snapshot_id = {v3Context.SnapshotId}
-                  AND i.mapping_candidate_batch_id = {v3Context.MappingBatchId}
-                  AND i.tenant_id = {tenantId}
-                  AND i.farm_id = {farmId}
-                  AND i.is_accepted = TRUE
-                  AND i.plant_profile_id IS NOT NULL
-                ORDER BY i.id, (p.id = i.target_plant_id) DESC NULLS LAST, p.created_at DESC NULLS LAST, p.id
-                """).ToListAsync(cancellationToken);
-        }
+        CancellationToken cancellationToken) =>
+        v3Context is not null
+            ? session.LoadV3MatchTargetsAsync(tenantId, farmId, v3Context.SnapshotId, v3Context.MappingBatchId, cancellationToken)
+            : session.LoadFarmPlantMatchTargetsAsync(farmId, cancellationToken);
 
-        return await dbContext.Database.SqlQueryRaw<PlantMatchTarget>(
-            @"SELECT id AS ""PlantId"", plant_code AS ""PlantCode"",
-                     ST_Y(location::geometry) AS ""Latitude"",
-                     ST_X(location::geometry) AS ""Longitude"",
-                     row_index AS ""RowIndex"", column_index AS ""ColumnIndex"",
-                     plant_profile_id AS ""PlantProfileId"",
-                     NULL::uuid AS ""MappingCandidateId"",
-                     NULL::uuid AS ""SourceCandidateId""
-              FROM plant.plants
-              WHERE farm_id = {0} AND lifecycle_status = 'ACTIVE'",
-            farmId)
-            .ToListAsync(cancellationToken);
-    }
-
-    private async Task<(
+    private static async Task<(
         List<PreparedDetection> Prepared,
         List<ZoneFindingCandidate> ZoneFindings,
         int InfectedPlantCount)> MatchDetectionsAsync(
+        IMissionDiseaseJobSaveSession session,
         Guid farmId,
         Guid tenantId,
         Guid missionId,
@@ -965,7 +781,7 @@ internal sealed class MissionDiseaseJobProcessor(
         V3ComboInferenceContext? v3Context,
         CancellationToken cancellationToken)
     {
-        var farmPlants = await LoadMatchTargetsAsync(farmId, tenantId, v3Context, cancellationToken);
+        var farmPlants = await LoadMatchTargetsAsync(session, farmId, tenantId, v3Context, cancellationToken);
 
         Guid? DerivedId(string? key) => key is not null && derivedMediaIds.TryGetValue(key, out var id) ? id : null;
 

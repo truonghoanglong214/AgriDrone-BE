@@ -117,7 +117,7 @@ internal sealed class MissionImageJobWorker(
         return false;
     }
 
-    private async Task<string?> SliceTilesAsync(IMetashapeService service, MissionImageJobStore.Job job,
+    private async Task<string?> SliceTilesAsync(IMetashapeService service, MissionImageJob job,
         Guid runId, CancellationToken token)
     {
         var input = job.ReadInput<MissionTilingInput>();
@@ -138,7 +138,7 @@ internal sealed class MissionImageJobWorker(
         return success ? JsonSerializer.Serialize(result) : null;
     }
 
-    private async Task<string?> DetectTreesAsync(IMetashapeService service, MissionImageJobStore.Job job,
+    private async Task<string?> DetectTreesAsync(IMetashapeService service, MissionImageJob job,
         CancellationToken token)
     {
         var input = job.ReadInput<MissionYoloInput>();

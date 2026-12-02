@@ -26,5 +26,10 @@ internal interface IMediaUploadSessionRepository
         string checksum,
         CancellationToken cancellationToken = default);
 
+    Task<List<MediaUploadSession>> ListForMissionAsync(
+        Guid missionId, IReadOnlyCollection<Guid>? mediaIds, CancellationToken cancellationToken);
+
     void Add(MediaUploadSession session);
+
+    void RemoveRange(IReadOnlyCollection<MediaUploadSession> sessions);
 }

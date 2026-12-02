@@ -1,16 +1,15 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.Modules.Farms.Application.Errors;
 using AgriDrone.Modules.Farms.Application.Services;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.ValidateFarmBaseMapDraft;
 
 internal sealed class ValidateFarmBaseMapDraftQueryHandler(
-    FarmsDbContext dbContext,
+    IFarmBaseMapQueries mapQueries,
     ISystemManagerAccessService managerAccessService,
     IExecutionContext executionContext,
     IBaselineMappingBatchValidator validator)
@@ -35,12 +34,7 @@ internal sealed class ValidateFarmBaseMapDraftQueryHandler(
             return Result.Failure<BaselineMappingBatchValidationResult>(FarmError.NotFound());
         }
 
-        var batch = await dbContext.MappingCandidateBatches
-            .AsNoTracking()
-            .Include(b => b.Candidates)
-            .SingleOrDefaultAsync(
-                b => b.FarmBaseMapVersionId == query.DraftId && b.FarmId == query.FarmId,
-                cancellationToken);
+        var batch = await mapQueries.FindValidationBatchAsync(query.FarmId, query.DraftId, cancellationToken);
 
         if (batch is null)
         {
@@ -48,11 +42,7 @@ internal sealed class ValidateFarmBaseMapDraftQueryHandler(
                 AppError.NotFound("MappingCandidateBatch.NotFound", "Mapping candidate batch not found."));
         }
 
-        var boundary = await dbContext.FarmBoundaries
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                b => b.Id == batch.FarmBoundaryVersionId,
-                cancellationToken);
+        var boundary = await mapQueries.FindBoundaryAsync(batch.FarmBoundaryVersionId, cancellationToken);
 
         var validationResult = validator.Validate(batch, boundary);
 

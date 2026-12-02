@@ -1,8 +1,7 @@
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
+using AgriDrone.Modules.Missions.Application.Abstractions.PlantHealth;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
@@ -12,15 +11,12 @@ namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
 /// Bump current_membership_version sau moi thay doi.
 /// </summary>
 internal sealed class UpdateZoneMembershipsCommandHandler(
-    MissionsDbContext dbContext,
+    ILegacyPlantHealthZoneStore zoneStore,
+    ILegacyPlantHealthPlantStore plantStore,
     ISystemManagerAccessService managerAccessService,
     ILogger<UpdateZoneMembershipsCommandHandler> logger)
     : IRequestHandler<UpdateZoneMembershipsCommand, Result<UpdateZoneMembershipsResult>>
 {
-    private sealed record ZoneStatusRow(Guid Id, string Status, int CurrentMembershipVersion);
-    private sealed record PlantValidRow(Guid Id);
-    private sealed record CountRow(int Value);
-
     public async Task<Result<UpdateZoneMembershipsResult>> Handle(
         UpdateZoneMembershipsCommand request,
         CancellationToken cancellationToken)
@@ -35,22 +31,15 @@ internal sealed class UpdateZoneMembershipsCommandHandler(
         }
 
         // 2. Lay zone
-        var zones = await dbContext.Database.SqlQueryRaw<ZoneStatusRow>(@"
-            SELECT id AS ""Id"", status::text AS ""Status"",
-                   current_membership_version AS ""CurrentMembershipVersion""
-            FROM plant.disease_zones
-            WHERE id = {0} AND farm_id = {1}",
-            request.ZoneId, request.FarmId)
-            .ToListAsync(cancellationToken);
+        var zone = await zoneStore.FindZoneStatusAsync(request.ZoneId, request.FarmId, cancellationToken);
 
-        if (zones.Count == 0)
+        if (zone is null)
         {
             return Result.Failure<UpdateZoneMembershipsResult>(
                 AppError.NotFound("UpdateZoneMemberships.ZoneNotFound",
                     $"Zone {request.ZoneId} not found for this farm."));
         }
 
-        var zone = zones[0];
         if (zone.Status != "PROPOSED")
         {
             return Result.Failure<UpdateZoneMembershipsResult>(
@@ -63,14 +52,9 @@ internal sealed class UpdateZoneMembershipsCommandHandler(
         var newVersion = zone.CurrentMembershipVersion + 1;
 
         // 3. Lay danh sach plantId hien tai o version hien tai
-        var currentMembers = await dbContext.Database.SqlQueryRaw<PlantValidRow>(@"
-            SELECT plant_id AS ""Id""
-            FROM plant.disease_zone_memberships
-            WHERE disease_zone_id = {0} AND membership_version = {1}",
-            request.ZoneId, zone.CurrentMembershipVersion)
-            .ToListAsync(cancellationToken);
-
-        var memberSet = new HashSet<Guid>(currentMembers.Select(m => m.Id));
+        var currentMemberIds = await zoneStore.ListCurrentMemberIdsAsync(
+            request.ZoneId, zone.CurrentMembershipVersion, cancellationToken);
+        var memberSet = new HashSet<Guid>(currentMemberIds);
 
         // 4. Xoa cay khoi set (khong dung DELETE SQL vi membership la snapshot bat bien)
         foreach (var plantId in request.RemovePlantIds)
@@ -85,14 +69,9 @@ internal sealed class UpdateZoneMembershipsCommandHandler(
         foreach (var plantId in request.AddPlantIds)
         {
             // Validate cay thuoc farm va ACTIVE
-            var validRows = await dbContext.Database.SqlQueryRaw<PlantValidRow>(@"
-                SELECT id AS ""Id"" FROM plant.plants
-                WHERE id = {0} AND farm_id = {1}
-                  AND lifecycle_status = 'ACTIVE'::system.plant_lifecycle_status",
-                plantId, request.FarmId)
-                .ToListAsync(cancellationToken);
+            var isActivePlant = await plantStore.HasActivePlantAsync(plantId, request.FarmId, cancellationToken);
 
-            if (validRows.Count == 0)
+            if (!isActivePlant)
             {
                 return Result.Failure<UpdateZoneMembershipsResult>(
                     AppError.NotFound("UpdateZoneMemberships.PlantNotFound",
@@ -110,42 +89,16 @@ internal sealed class UpdateZoneMembershipsCommandHandler(
         {
             foreach (var plantId in memberSet)
             {
-                await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                    $@"INSERT INTO plant.disease_zone_memberships (
-                        id, disease_zone_id, farm_id, plant_id, membership_version, kind, confidence, created_at
-                    ) VALUES (
-                        {Guid.NewGuid()}, {request.ZoneId}, {request.FarmId}, {plantId},
-                        {newVersion}, 'PROPOSED'::system.disease_zone_membership_kind, 1.0, NOW()
-                    )",
-                    cancellationToken);
+                await zoneStore.AddMembershipAsync(
+                    request.ZoneId, request.FarmId, plantId, newVersion, 1.0, cancellationToken);
             }
 
-            await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                $@"UPDATE plant.disease_zones dz
-                   SET status = 'REVIEWED'::system.disease_zone_status,
-                       reviewed_geometry = ST_Intersection(ST_Buffer(fb.geometry, -0.000002), dz.proposed_geometry),
-                       current_membership_version = {newVersion},
-                       recommendations_rejected = true,
-                       reviewed_by = (SELECT id FROM identity.users LIMIT 1),
-                       reviewed_at = NOW(),
-                       review_reason = 'Memberships updated by manager',
-                       review_evidence = '{{}}'::jsonb,
-                       updated_at = NOW()
-                   FROM farm.farm_boundaries fb
-                   WHERE dz.id = {request.ZoneId} AND fb.id = dz.farm_boundary_version_id AND dz.status = 'PROPOSED'::system.disease_zone_status",
-                cancellationToken);
+            await zoneStore.ApplyMembershipVersionAsync(request.ZoneId, newVersion, cancellationToken);
         }
 
         // 7. Tinh tong so cay hien tai trong zone o version moi nhat
         var activeVersion = (addedCount > 0 || removedCount > 0) ? newVersion : zone.CurrentMembershipVersion;
-        var totalRows = await dbContext.Database.SqlQueryRaw<CountRow>(@"
-            SELECT COUNT(*)::int AS ""Value""
-            FROM plant.disease_zone_memberships
-            WHERE disease_zone_id = {0} AND membership_version = {1}",
-            request.ZoneId, activeVersion)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var totalTrees = totalRows?.Value ?? 0;
+        var totalTrees = await zoneStore.CountMembersAsync(request.ZoneId, activeVersion, cancellationToken);
 
         logger.LogInformation(
             "Zone {ZoneId} memberships updated: +{Added} -{Removed}, total={Total}",

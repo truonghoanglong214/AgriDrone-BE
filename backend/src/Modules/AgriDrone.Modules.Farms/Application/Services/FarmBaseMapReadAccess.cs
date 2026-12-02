@@ -1,4 +1,3 @@
-using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 
@@ -39,12 +38,4 @@ internal sealed class FarmBaseMapReadAccess(
             actorId, tenantId, farmId, FarmAccessLevel.Member, cancellationToken);
         return (tenantAccess.IsAllowed, false, []);
     }
-
-    public static IQueryable<FarmBaseMapVersion> FilterUnpublishedMaps(
-        IQueryable<FarmBaseMapVersion> versions,
-        IReadOnlyCollection<Guid> otherManagerOrderIds) =>
-        otherManagerOrderIds.Count == 0
-            ? versions
-            : versions.Where(version => version.PublishedAt != null ||
-                !otherManagerOrderIds.Contains(version.SourceSurveyOrderId));
 }

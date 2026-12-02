@@ -1,16 +1,16 @@
 using System.Text.Json;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
+using AgriDrone.Modules.Missions.Application.Abstractions.PlantHealth;
 using AgriDrone.Modules.Missions.Application.Features.PlantHealth;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Processing.GetFarmPlantHealthMap;
 
 internal sealed class GetFarmPlantHealthMapQueryHandler(
-    MissionsDbContext dbContext,
+    IPlantHealthReadQueries readQueries,
+    IMissionMediaQueries mediaQueries,
     IObjectStorage objectStorage,
     ILogger<GetFarmPlantHealthMapQueryHandler> logger)
     : IRequestHandler<GetFarmPlantHealthMapQuery, Result<FarmPlantHealthMapResult>>
@@ -26,67 +26,13 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
         ["Healthy_Fruit_Damaged"] = "Quả Thanh Long Vết Nhẹ/Lành"
     };
 
-    private sealed record BaseMapRow(
-        Guid Id,
-        Guid TenantId,
-        Guid SourceMissionId,
-        string Status,
-        double? GridBearingDeg,
-        double? PlantSpacingM,
-        double? RowSpacingM);
-
-    private sealed record PlantRow(
-        Guid Id,
-        string PlantCode,
-        int? RowIndex,
-        int? ColumnIndex,
-        double Latitude,
-        double Longitude,
-        string? LifecycleStatus);
-
-    private sealed record ObservationRow(
-        Guid Id,
-        Guid MissionId,
-        Guid? SuggestedPlantId,
-        decimal? DetectionConfidence,
-        decimal? GpsDistanceM,
-        string? MatchingParametersJson);
-
-    private sealed record DiseaseZoneRow(
-        Guid Id,
-        Guid ZoneKey,
-        string Status,
-        string? GeometryGeoJson,
-        string? ProposalEvidenceJson,
-        string? RecommendationsJson,
-        string? ConditionCode,
-        string? ConditionName);
-
-    private sealed record DiseaseZoneMemberRow(
-        Guid ZoneId,
-        Guid PlantId,
-        string PlantCode,
-        int? RowIndex,
-        int? ColumnIndex,
-        double Latitude,
-        double Longitude);
-
     public async Task<Result<FarmPlantHealthMapResult>> Handle(
         GetFarmPlantHealthMapQuery request,
         CancellationToken cancellationToken)
     {
         try
         {
-            var latestResultWithdrawn = await dbContext.Database.SqlQueryRaw<bool>(
-                @"SELECT (invalidated_at IS NOT NULL) AS ""Value""
-                  FROM survey.survey_results
-                  WHERE farm_id = {0}
-                    AND service_type = 'PLANT_HEALTH'::system.survey_service_type
-                    AND status = 'PUBLISHED'::system.survey_result_status
-                  ORDER BY published_at DESC
-                  LIMIT 1",
-                request.FarmId)
-                .FirstOrDefaultAsync(cancellationToken);
+            var latestResultWithdrawn = await readQueries.IsLatestPublishedResultWithdrawnAsync(request.FarmId, cancellationToken);
             if (latestResultWithdrawn)
             {
                 return Result.Failure<FarmPlantHealthMapResult>(AppError.Conflict(
@@ -94,52 +40,7 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
                     "The published Plant Health result was withdrawn after a verified owner report."));
             }
 
-            var orderPaymentPending = await dbContext.Database.SqlQueryRaw<bool>(
-                @"SELECT EXISTS (
-                    SELECT 1
-                    FROM survey.survey_orders o
-                    WHERE o.farm_id = {0}
-                      AND o.id IN (
-                        (SELECT m.source_survey_order_id FROM farm.farm_base_map_versions m
-                         WHERE m.farm_id = o.farm_id AND m.status::text = 'PUBLISHED'
-                         ORDER BY m.version_number DESC LIMIT 1),
-                        (SELECT r.survey_order_id FROM survey.survey_results r
-                         WHERE r.farm_id = o.farm_id AND r.status::text = 'PUBLISHED'
-                           AND r.service_type::text = 'PLANT_HEALTH'
-                         ORDER BY r.published_at DESC LIMIT 1)
-                      )
-                      AND UPPER(o.status::text) <> 'CANCELLED'
-                      AND (
-                        (o.deposit_amount > 0 AND UPPER(o.deposit_payment_status::text) <> 'PAID')
-                        OR UPPER(o.status::text) IN (
-                            'PENDING_BOUNDARY_VERIFICATION',
-                            'AWAITING_BASELINE_APPOINTMENT',
-                            'AWAITING_BASELINE_DEPOSIT',
-                            'AWAITING_BOUNDARY_CAPTURE',
-                            'BASELINE_READY',
-                            'BASELINE_IN_PROGRESS',
-                            'AWAITING_BASELINE_REVIEW',
-                            'AWAITING_PRICING',
-                            'AWAITING_PAID_APPOINTMENT',
-                            'AWAITING_PAYMENT'
-                        )
-                        OR (
-                            o.final_price IS NOT NULL
-                            AND COALESCE(o.remaining_amount, o.final_price) > 0
-                            AND NOT EXISTS (
-                                SELECT 1
-                                FROM survey.survey_payments p
-                                WHERE p.survey_order_id = o.id
-                                  AND (p.purpose IN ('FinalBalance', 'FINAL_BALANCE') OR UPPER(REPLACE(p.purpose::text, '_', '')) = 'FINALBALANCE')
-                                  AND UPPER(p.status::text) = 'PAID'
-                                  AND p.amount = COALESCE(o.remaining_amount, o.final_price)
-                                  AND p.currency = o.currency
-                            )
-                        )
-                      )
-                  ) AS ""Value""",
-                request.FarmId)
-                .FirstOrDefaultAsync(cancellationToken);
+            var orderPaymentPending = await readQueries.HasPendingResultPaymentAsync(request.FarmId, cancellationToken);
 
             if (orderPaymentPending)
             {
@@ -149,32 +50,11 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
             }
 
             // 1. Lấy thông tin bản đồ nền đã công bố của Farm (không rơi về DRAFT/INTERNAL_APPROVED/V3)
-            var baseMapRow = await dbContext.Database.SqlQueryRaw<BaseMapRow>(
-                @"SELECT m.id AS ""Id"", m.tenant_id AS ""TenantId"", m.source_mission_id AS ""SourceMissionId"",
-                         m.status::text AS ""Status"", m.grid_bearing_deg AS ""GridBearingDeg"",
-                         m.plant_spacing_m AS ""PlantSpacingM"", m.row_spacing_m AS ""RowSpacingM""
-                  FROM farm.farm_base_map_versions m
-                  JOIN survey.survey_orders o ON o.id = m.source_survey_order_id
-                  WHERE m.farm_id = {0}
-                    AND m.status IN ('PUBLISHED', 'SUPERSEDED')
-                    AND o.scope = 'LEGACY'::system.contract_scope
-                  ORDER BY CASE WHEN m.status = 'PUBLISHED' THEN 1 ELSE 2 END, m.created_at DESC
-                  LIMIT 1",
-                request.FarmId)
-                .FirstOrDefaultAsync(cancellationToken);
+            var baseMapRow = await readQueries.FindPublishedLegacyMapAsync(request.FarmId, cancellationToken);
 
             if (baseMapRow is null)
             {
-                var hasUnreleasedV3 = await dbContext.Database.SqlQueryRaw<bool>(
-                    @"SELECT EXISTS (
-                        SELECT 1
-                        FROM survey.survey_orders o
-                        WHERE o.farm_id = {0}
-                          AND o.scope = 'V3'::system.contract_scope
-                          AND UPPER(o.status::text) <> 'CANCELLED'
-                      ) AS ""Value""",
-                    request.FarmId)
-                    .FirstOrDefaultAsync(cancellationToken);
+                var hasUnreleasedV3 = await readQueries.HasNonCancelledV3OrderAsync(request.FarmId, cancellationToken);
 
                 if (hasUnreleasedV3)
                 {
@@ -207,49 +87,10 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
             }
 
             // 2. Lấy danh sách toàn bộ trụ cây thuộc Farm đã phát hành Legacy (không rò rỉ dữ liệu V3 chưa phát hành)
-            var plantRows = await dbContext.Database.SqlQueryRaw<PlantRow>(
-                @"SELECT p.id AS ""Id"", p.plant_code AS ""PlantCode"",
-                         p.row_index AS ""RowIndex"", p.column_index AS ""ColumnIndex"",
-                         ST_Y(p.location::geometry) AS ""Latitude"",
-                         ST_X(p.location::geometry) AS ""Longitude"",
-                         p.lifecycle_status::text AS ""LifecycleStatus""
-                  FROM plant.plants p
-                  WHERE p.farm_id = {0}
-                    AND (
-                        p.farm_base_map_version_id IS NULL
-                        OR EXISTS (
-                            SELECT 1
-                            FROM farm.farm_base_map_versions m
-                            JOIN survey.survey_orders so ON so.id = m.source_survey_order_id
-                            WHERE m.id = p.farm_base_map_version_id
-                              AND m.status IN ('PUBLISHED', 'SUPERSEDED')
-                              AND so.scope = 'LEGACY'::system.contract_scope
-                        )
-                    )
-                  ORDER BY p.row_index, p.column_index",
-                request.FarmId)
-                .ToListAsync(cancellationToken);
+            var plantRows = await readQueries.ListLegacyMapPlantsAsync(request.FarmId, cancellationToken);
 
             // 3. Lấy toàn bộ quan sát bệnh & quả thuộc Farm (loại trừ dữ liệu mission thuộc đơn V3 chưa phát hành)
-            var obsRows = await dbContext.Database.SqlQueryRaw<ObservationRow>(
-                @"SELECT obs.id AS ""Id"", obs.mission_id AS ""MissionId"",
-                         COALESCE(obs.resolved_plant_id, obs.suggested_plant_id) AS ""SuggestedPlantId"",
-                         obs.detection_confidence AS ""DetectionConfidence"",
-                         obs.gps_distance_m AS ""GpsDistanceM"",
-                         obs.matching_parameters::text AS ""MatchingParametersJson""
-                  FROM mission.mission_plant_observations obs
-                  WHERE obs.farm_id = {0}
-                    AND obs.review_status::text <> 'REJECTED'
-                    AND NOT EXISTS (
-                        SELECT 1
-                        FROM mission.drone_missions dm
-                        JOIN survey.survey_orders so ON so.id = dm.survey_order_id
-                        WHERE dm.id = obs.mission_id
-                          AND so.scope = 'V3'::system.contract_scope
-                    )
-                  ORDER BY obs.created_at DESC",
-                request.FarmId)
-                .ToListAsync(cancellationToken);
+            var obsRows = await readQueries.ListLegacyMapObservationsAsync(request.FarmId, cancellationToken);
 
             // Nhóm quan sát theo suggested_plant_id
             var obsByPlant = new Dictionary<Guid, List<PlantObservationItemResult>>();
@@ -258,7 +99,7 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
             // Link ảnh vết bệnh ký mới mỗi lần đọc (không dùng link ký sẵn 7 ngày lưu trong matching_parameters).
             var imageIds = obsRows.ToDictionary(obs => obs.Id, obs => ObservationImageLinks.MediaIds(obs.MatchingParametersJson));
             var signedImages = await ObservationImageLinks.CreateAsync(
-                dbContext, objectStorage, request.FarmId, imageIds.Values, logger, cancellationToken);
+                mediaQueries, objectStorage, request.FarmId, imageIds.Values, logger, cancellationToken);
 
             foreach (var obs in obsRows)
             {
@@ -390,14 +231,7 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
             string? boundaryGeoJson = null;
             try
             {
-                boundaryGeoJson = await dbContext.Database.SqlQueryRaw<string>(
-                    @"SELECT ST_AsGeoJSON(geometry) AS ""Value""
-                      FROM farm.farm_boundaries
-                      WHERE farm_id = {0} AND status = 'APPROVED'
-                      ORDER BY reviewed_at DESC NULLS LAST, created_at DESC
-                      LIMIT 1",
-                    request.FarmId)
-                    .FirstOrDefaultAsync(cancellationToken);
+                boundaryGeoJson = await readQueries.FindApprovedBoundaryGeoJsonAsync(request.FarmId, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -428,35 +262,11 @@ internal sealed class GetFarmPlantHealthMapQueryHandler(
             var zoneResults = new List<DiseaseZoneItemResult>();
             try
             {
-                var zoneRows = await dbContext.Database.SqlQueryRaw<DiseaseZoneRow>(
-                    @"SELECT z.id AS ""Id"", z.zone_key AS ""ZoneKey"",
-                             z.status::text AS ""Status"",
-                             ST_AsGeoJSON(COALESCE(z.reviewed_geometry, z.proposed_geometry)) AS ""GeometryGeoJson"",
-                             z.proposal_evidence::text AS ""ProposalEvidenceJson"",
-                             z.recommendation_candidates::text AS ""RecommendationsJson"",
-                             pc.code AS ""ConditionCode"", pc.name AS ""ConditionName""
-                      FROM plant.disease_zones z
-                      LEFT JOIN plant.plant_conditions pc ON pc.id = z.plant_condition_id
-                      WHERE z.farm_id = {0} AND z.status != 'REJECTED' AND z.status != 'SUPERSEDED'
-                        AND NOT EXISTS (
-                          SELECT 1 FROM survey.survey_results sr
-                          WHERE sr.id = z.survey_result_id AND sr.invalidated_at IS NOT NULL)
-                      ORDER BY z.created_at DESC",
-                    request.FarmId)
-                    .ToListAsync(cancellationToken);
+                var zoneRows = await readQueries.ListVisibleZonesAsync(request.FarmId, cancellationToken);
 
                 if (zoneRows.Count > 0)
                 {
-                    var memberRows = await dbContext.Database.SqlQueryRaw<DiseaseZoneMemberRow>(
-                        @"SELECT m.disease_zone_id AS ""ZoneId"", m.plant_id AS ""PlantId"",
-                                 p.plant_code AS ""PlantCode"", p.row_index AS ""RowIndex"", p.column_index AS ""ColumnIndex"",
-                                 ST_Y(p.location::geometry) AS ""Latitude"", ST_X(p.location::geometry) AS ""Longitude""
-                          FROM plant.disease_zone_memberships m
-                          JOIN plant.disease_zones dz ON dz.id = m.disease_zone_id AND dz.current_membership_version = m.membership_version
-                          JOIN plant.plants p ON p.id = m.plant_id
-                          WHERE m.farm_id = {0}",
-                        request.FarmId)
-                        .ToListAsync(cancellationToken);
+                    var memberRows = await readQueries.ListCurrentZoneMembersAsync(request.FarmId, cancellationToken);
 
                     var membersByZone = memberRows
                         .GroupBy(m => m.ZoneId)

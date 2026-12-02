@@ -1,58 +1,24 @@
 using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.Modules.Farms.Application.Services;
 using AgriDrone.Modules.Farms.Domain.Maps;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.CompareFarmBaseMaps;
 
 internal sealed class CompareFarmBaseMapsQueryHandler(
-    FarmsDbContext dbContext,
+    IFarmBaseMapQueries mapQueries,
     FarmBaseMapReadAccess readAccess,
-    IFarmBaseMapPreviewReader previewReader)
+    IFarmBaseMapPreviewReader previewReader,
+    IFarmBaseMapPlantQueries plantQueries,
+    IFarmBaseMapComparisonQueries comparisonQueries)
     : IRequestHandler<CompareFarmBaseMapsQuery, Result<CompareFarmBaseMapsResponse>>
 {
-    private sealed record PoleRow(
-        Guid CandidateId,
-        Guid? TargetPlantId,
-        Guid? PlantProfileId,
-        Guid? TargetPlantProfileId,
-        string? PlantCode,
-        int? RowIndex,
-        int? ColumnIndex,
-        double Lat,
-        double Lon,
-        double? PrevLat,
-        double? PrevLon,
-        string ReviewDecision);
-
-    private sealed record ReplaceLinkRow(
-        Guid OldProfileId,
-        Guid NewProfileId);
-
-    private sealed record ChangeEventRow(
-        Guid Id,
-        Guid? PlantId,
-        string ChangeType,
-        double? OldLat,
-        double? OldLon,
-        double? NewLat,
-        double? NewLon,
-        int? OldRow,
-        int? NewRow,
-        int? OldCol,
-        int? NewCol,
-        string? Notes,
-        DateTimeOffset CreatedAt);
-
     public async Task<Result<CompareFarmBaseMapsResponse>> Handle(
         CompareFarmBaseMapsQuery request,
         CancellationToken cancellationToken)
     {
-        var farm = await dbContext.Farms.AsNoTracking()
-            .SingleOrDefaultAsync(f => f.Id == request.FarmId, cancellationToken);
+        var farm = await mapQueries.FindFarmAsync(request.FarmId, cancellationToken);
         if (farm is null)
         {
             return Result.Failure<CompareFarmBaseMapsResponse>(
@@ -66,13 +32,8 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
                 AppError.NotFound("Farm.NotFound", "Farm was not found."));
         }
 
-        var visibleVersions = FarmBaseMapReadAccess.FilterUnpublishedMaps(
-            dbContext.FarmBaseMapVersions.AsNoTracking().Where(v => v.FarmId == request.FarmId),
-            access.OtherManagerOrderIds);
-        var allVersions = await visibleVersions
-            .Where(v => v.Status != FarmBaseMapStatus.Draft)
-            .OrderBy(v => v.VersionNumber)
-            .ToListAsync(cancellationToken);
+        var allVersions = await mapQueries.ListVersionsAsync(
+            request.FarmId, access.OtherManagerOrderIds, includeDraft: false, newestFirst: false, cancellationToken);
 
         if (!access.CanReadDraft)
         {
@@ -104,18 +65,15 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             toVersion = allVersions.FirstOrDefault(v => v.Id == request.ToVersionId.Value);
             if (access.CanReadDraft)
             {
-                fromVersion ??= await visibleVersions
-                    .FirstOrDefaultAsync(v => v.Id == request.FromVersionId.Value, cancellationToken);
-                toVersion ??= await visibleVersions
-                    .FirstOrDefaultAsync(v => v.Id == request.ToVersionId.Value, cancellationToken);
+                fromVersion ??= await mapQueries.FindVisibleVersionAsync(
+                    request.FarmId, request.FromVersionId.Value, access.OtherManagerOrderIds, cancellationToken);
+                toVersion ??= await mapQueries.FindVisibleVersionAsync(
+                    request.FarmId, request.ToVersionId.Value, access.OtherManagerOrderIds, cancellationToken);
             }
             else if (fromVersion is null || toVersion is null)
             {
-                var requestedExist = await dbContext.FarmBaseMapVersions.AsNoTracking()
-                    .AnyAsync(v => v.FarmId == request.FarmId &&
-                                   v.Status != FarmBaseMapStatus.Draft &&
-                                   (v.Id == request.FromVersionId.Value || v.Id == request.ToVersionId.Value),
-                        cancellationToken);
+                var requestedExist = await mapQueries.HasNonDraftVersionByIdsAsync(
+                    request.FarmId, request.FromVersionId.Value, request.ToVersionId.Value, cancellationToken);
                 if (requestedExist)
                 {
                     return Result.Failure<CompareFarmBaseMapsResponse>(AppError.Conflict(
@@ -130,12 +88,8 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             toVersion = allVersions.FirstOrDefault(v => v.VersionNumber == request.ToVersionNumber.Value);
             if (!access.CanReadDraft && (fromVersion is null || toVersion is null))
             {
-                var requestedExist = await dbContext.FarmBaseMapVersions.AsNoTracking()
-                    .AnyAsync(v => v.FarmId == request.FarmId &&
-                                   v.Status != FarmBaseMapStatus.Draft &&
-                                   (v.VersionNumber == request.FromVersionNumber.Value ||
-                                    v.VersionNumber == request.ToVersionNumber.Value),
-                        cancellationToken);
+                var requestedExist = await mapQueries.HasNonDraftVersionByNumbersAsync(
+                    request.FarmId, request.FromVersionNumber.Value, request.ToVersionNumber.Value, cancellationToken);
                 if (requestedExist)
                 {
                     return Result.Failure<CompareFarmBaseMapsResponse>(AppError.Conflict(
@@ -169,11 +123,10 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             (fromVersion, toVersion) = (toVersion, fromVersion);
         }
 
-        var (fromIsV3, fromPoles) = await LoadVersionPolesAsync(request.FarmId, fromVersion, cancellationToken);
-        var (toIsV3, toPoles) = await LoadVersionPolesAsync(request.FarmId, toVersion, cancellationToken);
+        var (fromIsV3, fromPoles) = await comparisonQueries.LoadVersionPolesAsync(request.FarmId, fromVersion, cancellationToken);
+        var (toIsV3, toPoles) = await comparisonQueries.LoadVersionPolesAsync(request.FarmId, toVersion, cancellationToken);
 
-        var activePolesByVersion = await FarmBaseMapPlantQueries.GetActivePoleCountsByVersionAsync(
-            dbContext, request.FarmId, cancellationToken);
+        var activePolesByVersion = await plantQueries.GetActivePoleCountsByVersionAsync(request.FarmId, cancellationToken);
 
         var polesBefore = fromIsV3 ? fromPoles.Count : (activePolesByVersion.GetValueOrDefault(fromVersion.Id, 0) is > 0 and var fc ? fc : fromPoles.Count);
         var polesAfter = toIsV3 ? toPoles.Count : (activePolesByVersion.GetValueOrDefault(toVersion.Id, 0) is > 0 and var tc ? tc : toPoles.Count);
@@ -182,29 +135,10 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
         var toDate = (toVersion.PublishedAt ?? toVersion.CreatedAt).AddSeconds(5);
 
         // Chỉ lấy change events phát sinh sau fromVersion đến hết toVersion (không kéo biến động của chính fromVersion).
-        var intermediateVersionIds = await dbContext.FarmBaseMapVersions.AsNoTracking()
-            .Where(v => v.FarmId == request.FarmId &&
-                        v.Status != FarmBaseMapStatus.Draft &&
-                        v.VersionNumber > fromVersion.VersionNumber &&
-                        v.VersionNumber <= toVersion.VersionNumber)
-            .Select(v => v.Id)
-            .ToArrayAsync(cancellationToken);
+        var intermediateVersionIds = await mapQueries.ListIntermediateVersionIdsAsync(
+            request.FarmId, fromVersion.VersionNumber, toVersion.VersionNumber, cancellationToken);
 
-        var changeEvents = await dbContext.Database.SqlQueryRaw<ChangeEventRow>(
-            @"SELECT id AS ""Id"", plant_id AS ""PlantId"", change_type::text AS ""ChangeType"",
-                     ST_Y(old_location::geometry) AS ""OldLat"", ST_X(old_location::geometry) AS ""OldLon"",
-                     ST_Y(new_location::geometry) AS ""NewLat"", ST_X(new_location::geometry) AS ""NewLon"",
-                     old_row_index AS ""OldRow"", new_row_index AS ""NewRow"",
-                     old_column_index AS ""OldCol"", new_column_index AS ""NewCol"",
-                     notes AS ""Notes"", created_at AS ""CreatedAt""
-              FROM plant.plant_change_events
-              WHERE farm_id = {0}
-                AND ((farm_base_map_version_id IS NOT NULL AND farm_base_map_version_id = ANY({1}))
-                     OR (farm_base_map_version_id IS NULL AND created_at > {2} AND created_at <= {3}))
-                AND ({4} = false OR source::text = 'MANUAL')
-              ORDER BY created_at ASC",
-            request.FarmId, intermediateVersionIds, fromDate, toDate, fromIsV3 && toIsV3)
-            .ToListAsync(cancellationToken);
+        var changeEvents = await comparisonQueries.GetChangeEventsAsync(request.FarmId, intermediateVersionIds, fromDate, toDate, fromIsV3 && toIsV3, cancellationToken);
 
         var changes = new List<ComparePoleChangeItemDto>();
         var createdCount = 0;
@@ -328,25 +262,7 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             }
             else
             {
-                var replaceLinks = await dbContext.Database.SqlQueryRaw<ReplaceLinkRow>(
-                    @"SELECT i.target_plant_profile_id AS ""OldProfileId"",
-                             i.plant_profile_id AS ""NewProfileId""
-                      FROM survey.survey_order_pole_count_snapshots s
-                      JOIN farm.farm_base_map_versions m
-                        ON m.id = s.farm_base_map_version_id
-                       AND m.source_survey_order_id = s.survey_order_id
-                      JOIN survey.survey_order_pole_count_snapshot_items i ON i.snapshot_id = s.id
-                      WHERE s.farm_id = {0}
-                        AND m.version_number > {1}
-                        AND m.version_number <= {2}
-                        AND i.is_accepted
-                        AND i.is_strictly_in_boundary
-                        AND i.review_decision = 'Replace'
-                        AND i.target_plant_profile_id IS NOT NULL
-                        AND i.plant_profile_id IS NOT NULL
-                      ORDER BY m.version_number ASC, i.id ASC",
-                    request.FarmId, fromVersion.VersionNumber, toVersion.VersionNumber)
-                    .ToListAsync(cancellationToken);
+                var replaceLinks = await comparisonQueries.GetReplaceLinksAsync(request.FarmId, fromVersion.VersionNumber, toVersion.VersionNumber, cancellationToken);
 
                 var nextByOld = replaceLinks
                     .GroupBy(l => l.OldProfileId)
@@ -657,81 +573,6 @@ internal sealed class CompareFarmBaseMapsQueryHandler(
             CompatibilityReason: compatibilityReason);
 
         return Result.Success(response);
-    }
-
-    private async Task<(bool IsV3Snapshot, List<PoleRow> Poles)> LoadVersionPolesAsync(
-        Guid farmId,
-        FarmBaseMapVersion version,
-        CancellationToken cancellationToken)
-    {
-        var snapshotRows = await dbContext.Database.SqlQueryRaw<PoleRow>(
-            @"SELECT mc.candidate_id AS ""CandidateId"",
-                     COALESCE(p.id, i.target_plant_id) AS ""TargetPlantId"",
-                     i.plant_profile_id AS ""PlantProfileId"",
-                     i.target_plant_profile_id AS ""TargetPlantProfileId"",
-                     COALESCE(p.plant_code, mc.tree_id) AS ""PlantCode"",
-                     i.effective_row_index AS ""RowIndex"",
-                     i.effective_column_index AS ""ColumnIndex"",
-                     ST_Y(i.effective_position::geometry) AS ""Lat"",
-                     ST_X(i.effective_position::geometry) AS ""Lon"",
-                     ST_Y(i.previous_position::geometry) AS ""PrevLat"",
-                     ST_X(i.previous_position::geometry) AS ""PrevLon"",
-                     i.review_decision AS ""ReviewDecision""
-              FROM survey.survey_order_pole_count_snapshots s
-              JOIN survey.survey_order_pole_count_snapshot_items i ON i.snapshot_id = s.id
-              LEFT JOIN farm.mapping_candidates mc ON mc.id = i.mapping_candidate_id
-              LEFT JOIN plant.plants p ON p.farm_id = i.farm_id AND p.plant_profile_id = i.plant_profile_id
-              WHERE s.farm_id = {0}
-                AND s.farm_base_map_version_id = {1}
-                AND s.survey_order_id = {2}
-                AND i.is_accepted
-                AND i.is_strictly_in_boundary
-              ORDER BY i.effective_row_index, i.effective_column_index, i.id",
-            farmId, version.Id, version.SourceSurveyOrderId)
-            .ToListAsync(cancellationToken);
-
-        if (snapshotRows.Count > 0)
-        {
-            return (true, snapshotRows);
-        }
-
-        var hasV3Snapshot = await dbContext.Database.SqlQueryRaw<bool>(
-            @"SELECT EXISTS (
-                  SELECT 1
-                  FROM survey.survey_order_pole_count_snapshots s
-                  WHERE s.farm_id = {0}
-                    AND s.farm_base_map_version_id = {1}
-                    AND s.survey_order_id = {2}
-              ) AS ""Value""",
-            farmId, version.Id, version.SourceSurveyOrderId)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (hasV3Snapshot)
-        {
-            return (true, snapshotRows);
-        }
-
-        var candidateRows = await dbContext.Database.SqlQueryRaw<PoleRow>(
-            @"SELECT c.candidate_id AS ""CandidateId"",
-                     COALESCE(c.corrected_matched_plant_id, c.proposed_matched_plant_id) AS ""TargetPlantId"",
-                     NULL::uuid AS ""PlantProfileId"",
-                     NULL::uuid AS ""TargetPlantProfileId"",
-                     c.tree_id AS ""PlantCode"",
-                     COALESCE(c.corrected_row_index, c.proposed_row_index) AS ""RowIndex"",
-                     COALESCE(c.corrected_column_index, c.proposed_column_index) AS ""ColumnIndex"",
-                     ST_Y(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lat"",
-                     ST_X(COALESCE(c.corrected_position, c.original_position)::geometry) AS ""Lon"",
-                     NULL::double precision AS ""PrevLat"",
-                     NULL::double precision AS ""PrevLon"",
-                     c.review_decision::text AS ""ReviewDecision""
-              FROM farm.mapping_candidates c
-              JOIN farm.mapping_candidate_batches b ON b.id = c.batch_id
-              WHERE b.farm_base_map_version_id = {0}
-                AND c.review_decision IN ('CreateNew', 'MatchExisting', 'Relocate', 'Replace')",
-            version.Id)
-            .ToListAsync(cancellationToken);
-
-        return (false, candidateRows);
     }
 
     private static string FormatPlantCode(Guid farmId, string? plantCode, int row, int col) =>

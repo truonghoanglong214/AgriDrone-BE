@@ -1,10 +1,8 @@
-using System.Text.Json;
 using AgriDrone.Modules.Missions.Domain.Observations;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
+using AgriDrone.Modules.Missions.Application.Abstractions.PlantHealth;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
@@ -20,21 +18,12 @@ namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
 /// SAU KHI XU LY: ban do Leaflet load lai dung (xoa co Pending, hien dung cay moi/mau cay).
 /// </summary>
 internal sealed class ResolveFlaggedObservationCommandHandler(
-    MissionsDbContext dbContext,
+    ILegacyPlantHealthObservationStore observationStore,
+    ILegacyPlantHealthPlantStore plantStore,
     ISystemManagerAccessService managerAccessService,
     ILogger<ResolveFlaggedObservationCommandHandler> logger)
     : IRequestHandler<ResolveFlaggedObservationCommand, Result<ResolveFlaggedObservationResult>>
 {
-    private sealed record ObservationRecord(
-        Guid Id,
-        Guid MissionId,
-        Guid FarmId,
-        Guid? SuggestedPlantId,
-        Guid? ResolvedPlantId,
-        string ReviewStatus,
-        double? DetectedLat,
-        double? DetectedLon);
-
     public async Task<Result<ResolveFlaggedObservationResult>> Handle(
         ResolveFlaggedObservationCommand request,
         CancellationToken cancellationToken)
@@ -56,17 +45,7 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
         }
 
         // Lay observation
-        var obs = await dbContext.Database.SqlQueryRaw<ObservationRecord>(@"
-            SELECT id AS ""Id"", mission_id AS ""MissionId"", farm_id AS ""FarmId"",
-                   suggested_plant_id AS ""SuggestedPlantId"",
-                   resolved_plant_id AS ""ResolvedPlantId"",
-                   review_status::text AS ""ReviewStatus"",
-                   ST_Y(detected_location::geometry) AS ""DetectedLat"",
-                   ST_X(detected_location::geometry) AS ""DetectedLon""
-            FROM mission.mission_plant_observations
-            WHERE id = {0} AND farm_id = {1}",
-            request.ObservationId, request.FarmId)
-            .FirstOrDefaultAsync(cancellationToken);
+        var obs = await observationStore.FindFlaggedAsync(request.ObservationId, request.FarmId, cancellationToken);
 
         if (obs is null)
         {
@@ -75,8 +54,8 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                     $"Observation {request.ObservationId} not found."));
         }
 
-        var requiredReview = await PlantHealthLegacyWriteGuard.GetRequiredOrderReviewAsync(
-            dbContext, request.ObservationId, request.FarmId, cancellationToken);
+        var requiredReview = await observationStore.GetRequiredOrderReviewAsync(
+            request.ObservationId, request.FarmId, cancellationToken);
         if (requiredReview == "V3")
         {
             return Result.Failure<ResolveFlaggedObservationResult>(AppError.Conflict("PlantHealth.V3ReviewRequired",
@@ -89,11 +68,11 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                 "Resolve this observation through its pending Plant Health result."));
         }
 
-        if (obs.ReviewStatus?.ToUpperInvariant() is not "PENDING")
+        if (obs.ReviewStatus != ObservationReviewStatus.Pending)
         {
             return Result.Failure<ResolveFlaggedObservationResult>(
                 AppError.Conflict("ResolveFlagged.NotPending",
-                    $"Observation status is '{obs.ReviewStatus}', only PENDING can be resolved."));
+                    $"Observation status is '{obs.ReviewStatusCode}', only PENDING can be resolved."));
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -114,15 +93,9 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                             "TargetPlantId is required for SNAP action."));
                 }
 
-                var targetExists = await dbContext.Database.SqlQueryRaw<int>(@"
-                    SELECT COUNT(*)::int AS ""Value""
-                    FROM plant.plants
-                    WHERE id = {0} AND farm_id = {1}
-                      AND lifecycle_status = 'ACTIVE'::system.plant_lifecycle_status",
-                    request.TargetPlantId.Value, request.FarmId)
-                    .FirstOrDefaultAsync(cancellationToken);
+                var targetExists = await plantStore.HasActivePlantAsync(request.TargetPlantId.Value, request.FarmId, cancellationToken);
 
-                if (targetExists == 0)
+                if (!targetExists)
                 {
                     return Result.Failure<ResolveFlaggedObservationResult>(
                         AppError.NotFound("ResolveFlagged.TargetPlantNotFound",
@@ -133,32 +106,14 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                 newStatus = "MATCHED";
 
                 // Cap nhat observation: gan ca resolved_plant_id va suggested_plant_id de GetFarmPlantHealthMap hien thi dung
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE mission.mission_plant_observations
-                    SET resolved_plant_id = {resolvedPlantId},
-                        suggested_plant_id = {resolvedPlantId},
-                        review_status = 'MATCHED'::system.observation_review_status,
-                        reviewed_at = {now}
-                    WHERE id = {request.ObservationId}",
-                    cancellationToken);
+                await observationStore.SetResolvedPlantAsync(
+                    request.ObservationId, resolvedPlantId.Value, ObservationReviewStatus.Matched, now, cancellationToken);
 
                 // Cap nhat health level cho cay dich sang MODERATE (co benh)
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE plant.plants
-                    SET current_health_level_id = (
-                        SELECT id FROM plant.health_levels WHERE code = 'MODERATE' LIMIT 1
-                    ), last_inspected_at = {now}, updated_at = {now}
-                    WHERE id = {resolvedPlantId.Value} AND farm_id = {request.FarmId}",
-                    cancellationToken);
+                await plantStore.UpdatePlantHealthAsync(resolvedPlantId.Value, request.FarmId, "MODERATE", now, cancellationToken);
 
                 // Dong bo scan sang MODERATE neu co
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE plant.plant_scans
-                    SET overall_health_level_id = (
-                        SELECT id FROM plant.health_levels WHERE code = 'MODERATE' LIMIT 1
-                    )
-                    WHERE mission_id = {obs.MissionId} AND plant_id = {resolvedPlantId.Value}",
-                    cancellationToken);
+                await plantStore.UpdateScanHealthAsync(obs.MissionId, resolvedPlantId.Value, cancellationToken);
 
                 break;
             }
@@ -177,17 +132,10 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                 }
 
                 // Kiem tra vi tri cay co nam trong ranh gioi trang trai (farm boundary) bang PostGIS ST_Covers
-                var boundaryRows = await dbContext.Database.SqlQueryRaw<bool>(@"
-                    SELECT ST_Covers(fb.geometry, ST_SetSRID(ST_MakePoint({0}, {1}), 4326)) AS ""Value""
-                    FROM farm.farm_boundaries fb
-                    WHERE fb.farm_id = {2}
-                      AND fb.status = 'APPROVED'::system.farm_boundary_status
-                    ORDER BY fb.version_number DESC
-                    LIMIT 1",
-                    obs.DetectedLon.Value, obs.DetectedLat.Value, request.FarmId)
-                    .ToListAsync(cancellationToken);
+                var isCovered = await plantStore.CheckLatestApprovedBoundaryAsync(
+                    obs.DetectedLon.Value, obs.DetectedLat.Value, request.FarmId, cancellationToken);
 
-                if (boundaryRows.Count > 0 && !boundaryRows[0])
+                if (isCovered == false)
                 {
                     return Result.Failure<ResolveFlaggedObservationResult>(
                         AppError.Validation("ResolveFlagged.OutsideBoundary",
@@ -195,13 +143,7 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                 }
 
                 // Kiem tra code chua ton tai trong farm
-                var codeExists = await dbContext.Database.SqlQueryRaw<int>(@"
-                    SELECT COUNT(*)::int AS ""Value""
-                    FROM plant.plants
-                    WHERE farm_id = {0} AND plant_code = {1}
-                      AND lifecycle_status = 'ACTIVE'::system.plant_lifecycle_status",
-                    request.FarmId, newPlantCodeCandidate)
-                    .FirstOrDefaultAsync(cancellationToken);
+                var codeExists = await plantStore.CountActivePlantCodeAsync(request.FarmId, newPlantCodeCandidate, cancellationToken);
 
                 if (codeExists > 0)
                 {
@@ -216,76 +158,24 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
                 newStatus = "NEW_PLANT";
 
                 // Lay health level MODERATE
-                var moderateLevelId = await dbContext.Database.SqlQueryRaw<Guid>(@"
-                    SELECT id AS ""Value"" FROM plant.health_levels
-                    WHERE code = 'MODERATE' LIMIT 1")
-                    .FirstOrDefaultAsync(cancellationToken);
+                var moderateLevelId = await plantStore.FindModerateHealthLevelAsync(cancellationToken);
 
                 // INSERT cay moi vao plant.plants tai vi tri phat hien
                 // row_index & column_index la null (unmapped pole khong nam tren grid ban dau)
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO plant.plants (
-                        id, farm_id, zone_id, plant_code,
-                        location, position_source, lifecycle_status,
-                        current_health_level_id, last_inspected_at,
-                        created_at, updated_at
-                    ) VALUES (
-                        {newPlantId.Value},
-                        {request.FarmId},
-                        {request.ZoneId},
-                        {newPlantCode},
-                        ST_SetSRID(ST_MakePoint({obs.DetectedLon.Value}, {obs.DetectedLat.Value}), 4326),
-                        'MANUAL'::system.position_source,
-                        'ACTIVE'::system.plant_lifecycle_status,
-                        {moderateLevelId},
-                        {now},
-                        {now},
-                        {now}
-                    )",
-                    cancellationToken);
+                await plantStore.AddDetectedPlantAsync(
+                    newPlantId.Value, request.FarmId, request.ZoneId, newPlantCode,
+                    obs.DetectedLon.Value, obs.DetectedLat.Value, moderateLevelId, now, cancellationToken);
 
                 // Ghi event thay doi vao audit trail
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO plant.plant_change_events (
-                        id, farm_id, plant_id, event_type, notes, created_at
-                    ) VALUES (
-                        {Guid.NewGuid()},
-                        {request.FarmId},
-                        {newPlantId.Value},
-                        'MANUAL_REGISTERED'::system.plant_change_event_type,
-                        {$"[Disease Detection] New plant created from flagged observation {request.ObservationId}. Reason: {request.Reason}"},
-                        {now}
-                    )",
-                    cancellationToken);
+                await plantStore.AddRegistrationEventAsync(request.FarmId, newPlantId.Value, request.ObservationId, request.Reason, now, cancellationToken);
 
                 // Cap nhat observation: gan ca resolved_plant_id va suggested_plant_id
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE mission.mission_plant_observations
-                    SET resolved_plant_id = {newPlantId.Value},
-                        suggested_plant_id = {newPlantId.Value},
-                        review_status = 'NEW_PLANT'::system.observation_review_status,
-                        reviewed_at = {now}
-                    WHERE id = {request.ObservationId}",
-                    cancellationToken);
+                await observationStore.SetResolvedPlantAsync(
+                    request.ObservationId, newPlantId.Value, ObservationReviewStatus.NewPlant, now, cancellationToken);
 
                 // Them plant_scan cho cay moi
                 var newScanId = Guid.NewGuid();
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO plant.plant_scans (
-                        id, farm_id, plant_id, mission_id,
-                        observed_at, source, overall_health_level_id,
-                        created_at, server_received_at
-                    ) VALUES (
-                        {newScanId},
-                        {request.FarmId},
-                        {newPlantId.Value},
-                        {obs.MissionId},
-                        {now},
-                        'DRONE_AI'::system.scan_source,
-                        {moderateLevelId},
-                        {now}, {now}
-                    )",
-                    cancellationToken);
+                await plantStore.AddDetectedPlantScanAsync(newScanId, request.FarmId, newPlantId.Value, obs.MissionId, now, moderateLevelId, cancellationToken);
 
                 logger.LogInformation(
                     "New plant {PlantId} ({Code}) created from flagged observation {ObsId}",
@@ -299,12 +189,8 @@ internal sealed class ResolveFlaggedObservationCommandHandler(
             {
                 newStatus = "REJECTED";
 
-                await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE mission.mission_plant_observations
-                    SET review_status = 'REJECTED'::system.observation_review_status,
-                        reviewed_at = {now}
-                    WHERE id = {request.ObservationId}",
-                    cancellationToken);
+                await observationStore.SetStatusAsync(
+                    request.ObservationId, ObservationReviewStatus.Rejected, now, cancellationToken);
 
                 logger.LogInformation(
                     "Flagged observation {ObsId} dismissed (False Positive / Noise)",

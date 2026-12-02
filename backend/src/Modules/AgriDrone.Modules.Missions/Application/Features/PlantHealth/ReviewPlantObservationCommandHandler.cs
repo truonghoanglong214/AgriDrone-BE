@@ -1,10 +1,9 @@
 using System.Text.Json;
 using AgriDrone.Modules.Missions.Domain.Observations;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
+using AgriDrone.Modules.Missions.Application.Abstractions.PlantHealth;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
@@ -15,20 +14,12 @@ namespace AgriDrone.Modules.Missions.Application.Features.PlantHealth;
 /// Khi Rejected: doi review_status = REJECTED, neu cay khong con vet CONFIRMED nao thi hoan lai HEALTHY.
 /// </summary>
 internal sealed class ReviewPlantObservationCommandHandler(
-    MissionsDbContext dbContext,
+    ILegacyPlantHealthObservationStore observationStore,
+    ILegacyPlantHealthPlantStore plantStore,
     ISystemManagerAccessService managerAccessService,
     ILogger<ReviewPlantObservationCommandHandler> logger)
     : IRequestHandler<ReviewPlantObservationCommand, Result<ReviewPlantObservationResult>>
 {
-    private sealed record ObservationRecord(
-        Guid Id,
-        Guid MissionId,
-        Guid FarmId,
-        Guid? SuggestedPlantId,
-        Guid? ResolvedPlantId,
-        string ReviewStatus,
-        string? MatchingParametersJson);
-
     public async Task<Result<ReviewPlantObservationResult>> Handle(
         ReviewPlantObservationCommand request,
         CancellationToken cancellationToken)
@@ -51,15 +42,7 @@ internal sealed class ReviewPlantObservationCommandHandler(
         }
 
         // Lay observation
-        var obs = await dbContext.Database.SqlQueryRaw<ObservationRecord>(@"
-            SELECT id AS ""Id"", mission_id AS ""MissionId"", farm_id AS ""FarmId"",
-                   suggested_plant_id AS ""SuggestedPlantId"", resolved_plant_id AS ""ResolvedPlantId"",
-                   review_status::text AS ""ReviewStatus"",
-                   matching_parameters::text AS ""MatchingParametersJson""
-            FROM mission.mission_plant_observations
-            WHERE id = {0} AND farm_id = {1}",
-            request.ObservationId, request.FarmId)
-            .FirstOrDefaultAsync(cancellationToken);
+        var obs = await observationStore.FindForReviewAsync(request.ObservationId, request.FarmId, cancellationToken);
 
         if (obs is null)
         {
@@ -68,8 +51,8 @@ internal sealed class ReviewPlantObservationCommandHandler(
                     $"Observation {request.ObservationId} not found."));
         }
 
-        var requiredReview = await PlantHealthLegacyWriteGuard.GetRequiredOrderReviewAsync(
-            dbContext, request.ObservationId, request.FarmId, cancellationToken);
+        var requiredReview = await observationStore.GetRequiredOrderReviewAsync(
+            request.ObservationId, request.FarmId, cancellationToken);
         if (requiredReview == "V3")
         {
             return Result.Failure<ReviewPlantObservationResult>(AppError.Conflict("PlantHealth.V3ReviewRequired",
@@ -84,7 +67,8 @@ internal sealed class ReviewPlantObservationCommandHandler(
 
         var dbStatus = decision == "CONFIRMED" ? "CONFIRMED" : "REJECTED";
 
-        if (string.Equals(obs.ReviewStatus, dbStatus, StringComparison.OrdinalIgnoreCase))
+        var status = decision == "CONFIRMED" ? ObservationReviewStatus.Confirmed : ObservationReviewStatus.Rejected;
+        if (obs.ReviewStatus == status)
         {
             return Result.Success(new ReviewPlantObservationResult(
                 request.ObservationId,
@@ -95,30 +79,13 @@ internal sealed class ReviewPlantObservationCommandHandler(
         var now = DateTimeOffset.UtcNow;
 
         // 1. Cap nhat trang thai observation (enum PostgreSQL: CONFIRMED, REJECTED)
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-            UPDATE mission.mission_plant_observations
-            SET review_status = {dbStatus}::system.observation_review_status,
-                reviewed_at = {now}
-            WHERE id = {request.ObservationId}",
-            cancellationToken);
+        await observationStore.SetStatusAsync(request.ObservationId, status, now, cancellationToken);
 
         // 2. Cap nhat condition_detections neu co class benh duoc sua
         if (!string.IsNullOrWhiteSpace(request.CorrectedConditionCode)
             && decision == "CONFIRMED")
         {
-            await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                UPDATE plant.condition_detections cd
-                SET condition_id = (
-                    SELECT id FROM plant.plant_conditions
-                    WHERE code = {request.CorrectedConditionCode.Trim().ToUpperInvariant()}
-                    AND is_active = true LIMIT 1
-                )
-                FROM plant.plant_scans ps
-                WHERE cd.plant_scan_id = ps.id
-                  AND ps.mission_id = {obs.MissionId}
-                  AND ps.plant_id = {obs.SuggestedPlantId}
-                  AND cd.condition_id IS NOT NULL",
-                cancellationToken);
+            await plantStore.UpdateConditionAsync(request.CorrectedConditionCode.Trim().ToUpperInvariant(), obs.MissionId, obs.SuggestedPlantId, cancellationToken);
         }
 
         // 3. Cap nhat health level cho cay
@@ -151,50 +118,23 @@ internal sealed class ReviewPlantObservationCommandHandler(
                 if (isDisease)
                 {
                     // Cay duoc xac nhan benh -> cap nhat sang MODERATE
-                    await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                        UPDATE plant.plants
-                        SET current_health_level_id = (
-                            SELECT id FROM plant.health_levels WHERE code = 'MODERATE' LIMIT 1
-                        ), last_inspected_at = {now}, updated_at = {now}
-                        WHERE id = {plantId.Value} AND farm_id = {request.FarmId}",
-                        cancellationToken);
+                    await plantStore.UpdatePlantHealthAsync(plantId.Value, request.FarmId, "MODERATE", now, cancellationToken);
                 }
                 else
                 {
                     // Cay xac nhan trai / khoe -> giu HEALTHY
-                    await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                        UPDATE plant.plants
-                        SET current_health_level_id = (
-                            SELECT id FROM plant.health_levels WHERE code = 'HEALTHY' LIMIT 1
-                        ), last_inspected_at = {now}, updated_at = {now}
-                        WHERE id = {plantId.Value} AND farm_id = {request.FarmId}",
-                        cancellationToken);
+                    await plantStore.UpdatePlantHealthAsync(plantId.Value, request.FarmId, "HEALTHY", now, cancellationToken);
                 }
             }
             else // REJECTED
             {
                 // Kiem tra cay con vet benh nao (CONFIRMED hoac MATCHED) khac khong
-                var activeDiseaseCount = await dbContext.Database.SqlQueryRaw<int>(@"
-                    SELECT COUNT(*)::int AS ""Value""
-                    FROM mission.mission_plant_observations
-                    WHERE farm_id = {0}
-                      AND (suggested_plant_id = {1} OR resolved_plant_id = {1})
-                      AND review_status <> 'REJECTED'::system.observation_review_status
-                      AND id <> {2}
-                      AND (matching_parameters->>'class_name') NOT ILIKE 'Healthy%'",
-                    request.FarmId, plantId.Value, request.ObservationId)
-                    .FirstOrDefaultAsync(cancellationToken);
+                var hasOtherActiveDisease = await observationStore.HasOtherActiveDiseaseAsync(request.FarmId, plantId.Value, request.ObservationId, cancellationToken);
 
-                if (activeDiseaseCount == 0)
+                if (!hasOtherActiveDisease)
                 {
                     // Khong con vet benh nao -> hoan ve HEALTHY
-                    await dbContext.Database.ExecuteSqlInterpolatedAsync($@"
-                        UPDATE plant.plants
-                        SET current_health_level_id = (
-                            SELECT id FROM plant.health_levels WHERE code = 'HEALTHY' LIMIT 1
-                        ), last_inspected_at = {now}, updated_at = {now}
-                        WHERE id = {plantId.Value} AND farm_id = {request.FarmId}",
-                        cancellationToken);
+                    await plantStore.UpdatePlantHealthAsync(plantId.Value, request.FarmId, "HEALTHY", now, cancellationToken);
                 }
             }
         }

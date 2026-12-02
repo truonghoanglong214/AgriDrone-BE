@@ -1,23 +1,23 @@
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.Modules.Farms.Application.Errors;
 using AgriDrone.Modules.Farms.Application.Features.Maps.ExistingPlantMatching;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using AgriDrone.SharedKernel.Domain.Spatial;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.GetFarmBaseMapDraft;
 
 internal sealed class GetFarmBaseMapDraftQueryHandler(
-    FarmsDbContext dbContext,
+    IFarmBaseMapQueries mapQueries,
     ISystemManagerAccessService managerAccessService,
     IExecutionContext executionContext,
-    ISystemManagerOrderAssignmentQuery orderAssignments)
+    ISystemManagerOrderAssignmentQuery orderAssignments,
+    IFarmBaseMapPlantQueries plantQueries)
     : IRequestHandler<GetFarmBaseMapDraftQuery, Result<FarmBaseMapDraftResponse>>
 {
     public async Task<Result<FarmBaseMapDraftResponse>> Handle(
@@ -40,42 +40,21 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
             return Result.Failure<FarmBaseMapDraftResponse>(FarmError.NotFound());
         }
 
-        var queryable = dbContext.FarmBaseMapVersions
-            .AsNoTracking()
-            .Where(m => m.FarmId == query.FarmId && m.TenantId == tenantId);
-
-        if (query.DraftId.HasValue)
+        IReadOnlyCollection<Guid> excludedOrderIds = [];
+        if (!query.DraftId.HasValue && !query.SurveyOrderId.HasValue)
         {
-            queryable = queryable.Where(m => m.Id == query.DraftId.Value);
-        }
-        else
-        {
-            queryable = queryable.Where(m => m.Status == FarmBaseMapStatus.Draft);
-
-            if (query.SurveyOrderId.HasValue)
+            var visibility = await orderAssignments.GetFarmOrderVisibilityAsync(
+                tenantId, query.FarmId, managerProfileId, cancellationToken);
+            if (!visibility.IsPrimaryManager)
             {
-                queryable = queryable.Where(m => m.SourceSurveyOrderId == query.SurveyOrderId.Value);
+                return Result.Failure<FarmBaseMapDraftResponse>(FarmError.NotFound());
             }
-            else
-            {
-                var visibility = await orderAssignments.GetFarmOrderVisibilityAsync(
-                    tenantId, query.FarmId, managerProfileId, cancellationToken);
-                if (!visibility.IsPrimaryManager)
-                {
-                    return Result.Failure<FarmBaseMapDraftResponse>(FarmError.NotFound());
-                }
 
-                var excludedOrderIds = visibility.OtherManagerOrderIds;
-                if (excludedOrderIds.Count > 0)
-                {
-                    queryable = queryable.Where(m => !excludedOrderIds.Contains(m.SourceSurveyOrderId));
-                }
-            }
+            excludedOrderIds = visibility.OtherManagerOrderIds;
         }
 
-        var draft = query.DraftId.HasValue
-            ? await queryable.SingleOrDefaultAsync(cancellationToken)
-            : await queryable.OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+        var draft = await mapQueries.FindDraftAsync(
+            query.FarmId, tenantId, query.DraftId, query.SurveyOrderId, excludedOrderIds, cancellationToken);
 
         if (draft is null)
         {
@@ -83,20 +62,15 @@ internal sealed class GetFarmBaseMapDraftQueryHandler(
                 AppError.NotFound("FarmBaseMapDraft.NotFound", "Farm base map draft not found."));
         }
 
-        var batch = await dbContext.MappingCandidateBatches
-            .AsNoTracking()
-            .Include(b => b.Candidates)
-            .SingleOrDefaultAsync(
-                b => b.FarmBaseMapVersionId == draft.Id || (b.FarmId == query.FarmId && b.SurveyOrderId == draft.SourceSurveyOrderId),
-                cancellationToken);
+        var batch = await mapQueries.FindDraftBatchAsync(
+            query.FarmId, draft.Id, draft.SourceSurveyOrderId, cancellationToken);
 
         var candidates = batch?.Candidates.ToList() ?? [];
 
         List<ExistingPlantRow> existingPlants = [];
         if (draft.VersionNumber > 1 || (batch?.MappingKind == MappingKind.FollowUpSnapshot))
         {
-            existingPlants = await ExistingPlantMatcher.LoadMatchablePlantsAsync(
-                dbContext, tenantId, query.FarmId, cancellationToken);
+            existingPlants = await plantQueries.LoadMatchablePlantsAsync(tenantId, query.FarmId, cancellationToken);
         }
 
         // Keep saved matches and expose unavailable neighbors for manual review.

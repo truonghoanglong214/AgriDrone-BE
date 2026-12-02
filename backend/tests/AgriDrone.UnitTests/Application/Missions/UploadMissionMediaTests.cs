@@ -235,6 +235,13 @@ public sealed class UploadMissionMediaTests
                 Guid.NewGuid()));
         public void Add(DroneMission value) => throw new NotSupportedException();
         public void Add(MediaUploadSession value) => Session = value;
+
+        public Task<List<MediaUploadSession>> ListForMissionAsync(
+            Guid missionId, IReadOnlyCollection<Guid>? mediaIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public void RemoveRange(IReadOnlyCollection<MediaUploadSession> sessions) =>
+            throw new NotSupportedException();
         public Task<MediaUploadSession?> GetByIdAsync(Guid tenant, Guid farm, Guid missionId,
             Guid id, CancellationToken cancellationToken = default) => Task.FromResult(Session);
         public Task<MediaUploadSession?> GetByOperationIdAsync(Guid tenant, Guid farm, Guid missionId,

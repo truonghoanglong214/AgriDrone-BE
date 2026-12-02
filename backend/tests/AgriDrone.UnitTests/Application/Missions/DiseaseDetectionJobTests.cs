@@ -3,7 +3,9 @@ using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Application.Features.Processing;
+using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
+using AgriDrone.Modules.Missions.Domain.Processing;
 using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
@@ -111,12 +113,12 @@ public sealed class DiseaseDetectionJobTests
         var jobId = Guid.NewGuid();
         var missionId = Guid.NewGuid();
         var createdAt = Now;
-        var job = new MissionImageJobStore.Job(
+        var job = new MissionImageJob(
             jobId,
             missionId,
             Guid.NewGuid(),
             Guid.NewGuid(),
-            MissionImageJobStore.Disease,
+            MissionImageJobKinds.Disease,
             "QUEUED",
             "{}",
             null,
@@ -174,12 +176,12 @@ public sealed class DiseaseDetectionJobTests
             JobId: innerAiJobId,
             SourceRevision: 3);
 
-        var job = new MissionImageJobStore.Job(
+        var job = new MissionImageJob(
             outerTrackingJobId,
             missionId,
             Guid.NewGuid(),
             Guid.NewGuid(),
-            MissionImageJobStore.Disease,
+            MissionImageJobKinds.Disease,
             "COMPLETED",
             "{}",
             JsonSerializer.Serialize(result),
@@ -206,12 +208,12 @@ public sealed class DiseaseDetectionJobTests
     [Fact]
     public void ToDiseaseResponseFailedJobPreservesErrorAndNullResult()
     {
-        var job = new MissionImageJobStore.Job(
+        var job = new MissionImageJob(
             Guid.NewGuid(),
             Guid.NewGuid(),
             Guid.NewGuid(),
             Guid.NewGuid(),
-            MissionImageJobStore.Disease,
+            MissionImageJobKinds.Disease,
             "FAILED",
             "{}",
             null,
@@ -465,14 +467,13 @@ public sealed class DiseaseDetectionJobTests
             JobStore = new MissionImageJobStore(_dbContext);
             Processor = new MissionDiseaseJobProcessor(
                 this,
-                _dbContext,
-                JobStore,
+                new MissionDiseaseJobDataAccess(_dbContext, JobStore),
                 Metashape,
                 this,
                 TimeProvider.System,
                 NullLogger<MissionDiseaseJobProcessor>.Instance);
             Handler = new DetectMissionDiseasesCommandHandler(
-                _dbContext,
+                new MissionImageJobTransaction(_dbContext),
                 JobStore,
                 Processor,
                 this,
@@ -497,12 +498,12 @@ public sealed class DiseaseDetectionJobTests
             15.0,
             3);
 
-        public MissionImageJobStore.Job CreateJob(string inputJson) => new(
+        public MissionImageJob CreateJob(string inputJson) => new(
             Guid.NewGuid(),
             MissionIdValue,
             TenantIdValue,
             FarmIdValue,
-            MissionImageJobStore.Disease,
+            MissionImageJobKinds.Disease,
             "RUNNING",
             inputJson,
             null,

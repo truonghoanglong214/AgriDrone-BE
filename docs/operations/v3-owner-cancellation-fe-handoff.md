@@ -26,6 +26,36 @@ GET và POST dùng cùng đường dẫn `/api/v3/system-admin/commercial-polici
 
 POST trả `201` kèm `policyId`, `versionNumber` và số giờ đã lưu. Giữ hành vi tải lại phiên bản khi `expectedLatestVersion` xung đột. Dùng `policyId` mới làm `cancellationPolicyId` khi tạo bundle qua `POST /api/v3/system-admin/commercial-policies/bundle-versions`, sau đó kích hoạt bundle qua `POST /api/v3/system-admin/commercial-policies/activations` với `targetPolicyVersionId` của bundle. Khi bundle được kích hoạt, số giờ mới áp dụng cho các đơn duyệt tiếp theo. Đơn đã duyệt tiếp tục dùng số giờ đã chốt.
 
+### Cấu hình số ngày khiếu nại hoàn tiền V3 (ClaimPolicy)
+
+Trong `AgriDrone-FE` (`commercialPoliciesApi.ts`, `commercialPolicyActions.ts`, `ServicesPage.tsx`), System Admin cấu hình số ngày khiếu nại qua `GET` và `POST /api/v3/system-admin/commercial-policies/claim-policies`.
+
+| Trường | Kiểu & Ràng buộc | Ý nghĩa |
+| --- | --- | --- |
+| `calendarWindowDays` | `number` (nguyên `1`–`365`) | Số ngày mở cửa sổ khiếu nại kể từ ngày thông báo phát hành kết quả. |
+| `timeZoneId` | `string` (1–100 ký tự, ví dụ `"Asia/Ho_Chi_Minh"`) | Múi giờ dùng để tính mốc hết hạn `deadlineExclusive`. |
+| `excludeNoticeDate` | `boolean` | `true` = bỏ qua ngày gửi thông báo khi đếm `calendarWindowDays` ngày lịch. |
+| `expectedLatestVersion` | `number \| null` | Phiên bản mới nhất hiện tại để chống ghi đè đồng thời (`BusinessPolicy.PredecessorMismatch`). |
+| `reasonCode` | `string` (1–100 ký tự) | Mã lý do phát hành phiên bản chính sách mới. |
+| `evidenceReference` | `string \| null` (tối đa 500 ký tự) | Tham chiếu chứng từ đi kèm (nếu có). |
+
+Ví dụ payload phát hành `ClaimPolicy` 14 ngày khi phiên bản mới nhất là 1:
+
+```json
+{
+  "calendarWindowDays": 14,
+  "timeZoneId": "Asia/Ho_Chi_Minh",
+  "excludeNoticeDate": true,
+  "expectedLatestVersion": 1,
+  "reasonCode": "CLAIM_WINDOW_UPDATED",
+  "evidenceReference": null
+}
+```
+
+- Phát hành `ClaimPolicy` mới **không** đóng hiệu lực phiên bản cũ đang được bundle kích hoạt tham chiếu.
+- Sau khi `POST /claim-policies` trả `201` kèm `policyId`, lấy `policyId` gắn vào `claimPolicyId` khi gọi `POST /api/v3/system-admin/commercial-policies/bundle-versions` (sao chép các tham chiếu `depositPolicyId`, `cancellationPolicyId`, `serviceRevisions` từ bundle đang chạy và truyền `expectedLatestVersion` của bundle), rồi gọi `POST /api/v3/system-admin/commercial-policies/activations` với `targetPolicyVersionId` và `expectedLastDecisionId` hiện hành.
+- Đơn đã duyệt trước khi chuyển activation giữ nguyên `calendarWindowDays`, `timeZoneId` và `excludeNoticeDate` đã chốt trong snapshot; đơn duyệt sau khi kích hoạt dùng chính sách mới. Chi tiết tra hạn `canReport`, `deadlineExclusive` và `v3PublicationId` ở phía Owner xem thêm tại [hợp đồng luồng hoàn tiền](./quality-refund-api-flow.md).
+
 ## Web và app Owner
 
 | Client | Điểm nối |
@@ -48,6 +78,11 @@ type OwnerCancellationState = {
 - Hiển thị cả hai mốc theo múi giờ `Asia/Ho_Chi_Minh`. Ví dụ API trả `2026-12-08T17:00:00Z` thì UI hiện **00:00 ngày 09/12/2026**.
 - Cho phép tự hủy khi `canCancelDirectly === true`, có version hiện tại và, nếu có hạn chính thức, đồng hồ client còn trước hạn. Khi màn hình đang mở, cập nhật nút lúc chạm hạn và khi quay lại màn hình. Giá trị `null` biểu thị trường đó chưa có mốc. Quyền vẫn lấy từ `canCancelDirectly`.
 - Khi dữ liệu cache hoặc backend cũ chưa trả cờ quyền, tải lại dữ liệu trước khi mở nút. POST là nơi xác nhận quyền, version, thời gian và tài chính.
+
+### Xác nhận và xin đổi ngày/lịch bay (cập nhật hạn tự hủy)
+
+- **Xác nhận lịch bay**: `POST /api/v3/tenant-owner/survey-orders/{orderId}/capture-appointments/{appointmentId}/confirm` với body `{ "expectedOrderVersion": number, "expectedAppointmentVersion": number }`. Thành công (`200`) sẽ cập nhật `cancellationDeadlineAt` theo lịch vừa xác nhận; FE tải lại đơn để lấy version và hạn mới.
+- **Xin đổi lịch bay**: `POST /api/v3/tenant-owner/survey-orders/{orderId}/capture-appointments/{appointmentId}/request-reschedule` với body `{ "reason": string, "expectedOrderVersion": number, "expectedAppointmentVersion": number }`. Thành công (`200`) vẫn giữ nguyên `cancellationDeadlineAt` của lịch đã xác nhận trước đó cho tới khi Owner xác nhận lịch đề xuất mới.
 
 ### Gửi yêu cầu hủy
 

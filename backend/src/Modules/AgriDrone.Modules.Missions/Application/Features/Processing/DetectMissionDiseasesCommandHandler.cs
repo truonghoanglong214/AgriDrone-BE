@@ -3,18 +3,16 @@ using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Missions;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Processing;
 
 internal sealed class DetectMissionDiseasesCommandHandler(
-    MissionsDbContext dbContext,
-    MissionImageJobStore jobs,
+    IMissionImageJobTransaction jobTransaction,
+    IMissionImageJobStore jobs,
     IMissionDiseaseJobProcessor processor,
     ISystemManagerAccessService managerAccessService,
     IExecutionContext executionContext,
@@ -46,56 +44,50 @@ internal sealed class DetectMissionDiseasesCommandHandler(
                 AppError.Validation("DetectDiseases.InvalidInput", "Provide valid confidence, tolerances and GeoJSON."));
         }
 
-        await using var tx = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var locked = await dbContext.Database.SqlQuery<Guid>($"""
-            SELECT id AS "Value" FROM mission.drone_missions
-            WHERE id = {request.MissionId} AND tenant_id = {request.TenantId} AND farm_id = {request.FarmId}
-            FOR UPDATE
-            """).ToListAsync(cancellationToken);
-
-        if (locked.Count == 0)
-        {
-            return Result.Failure<MissionDiseaseJobResponse>(MissionError.NotFound(request.MissionId));
-        }
-
-        var input = JsonSerializer.Serialize(new MissionDiseaseInput(
-            actorId,
-            request.ConfidenceThreshold,
-            request.PolygonGeoJson,
-            request.MatchingToleranceMeters,
-            request.ZoneRadiusMeters,
-            request.MinDiseasedTrees));
-
-        var active = await jobs.FindActiveAsync(request.MissionId, MissionImageJobStore.Disease, cancellationToken);
-        if (active is not null)
-        {
-            if (!await jobs.MatchesAsync(active.Id, input, cancellationToken))
+        return await jobTransaction.ExecuteInMissionLockAsync(
+            request.TenantId,
+            request.FarmId,
+            request.MissionId,
+            async ct =>
             {
-                return Result.Failure<MissionDiseaseJobResponse>(AppError.Conflict(
-                    "Disease.JobAlreadyActive",
-                    "Wait for the current disease detection job before changing its inputs."));
-            }
+                var input = JsonSerializer.Serialize(new MissionDiseaseInput(
+                    actorId,
+                    request.ConfidenceThreshold,
+                    request.PolygonGeoJson,
+                    request.MatchingToleranceMeters,
+                    request.ZoneRadiusMeters,
+                    request.MinDiseasedTrees));
 
-            await tx.CommitAsync(cancellationToken);
-            return Result.Success(active.ToDiseaseResponse());
-        }
+                var active = await jobs.FindActiveAsync(request.MissionId, MissionImageJobKinds.Disease, ct);
+                if (active is not null)
+                {
+                    if (!await jobs.MatchesAsync(active.Id, input, ct))
+                    {
+                        return Result.Failure<MissionDiseaseJobResponse>(AppError.Conflict(
+                            "Disease.JobAlreadyActive",
+                            "Wait for the current disease detection job before changing its inputs."));
+                    }
 
-        var contextResult = await processor.PrepareContextAsync(
-            request.TenantId, request.FarmId, request.MissionId, cancellationToken);
-        if (contextResult.IsFailure)
-        {
-            return Result.Failure<MissionDiseaseJobResponse>(contextResult.Error);
-        }
+                    return Result.Success(active.ToDiseaseResponse());
+                }
 
-        var id = Guid.CreateVersion7();
-        var now = timeProvider.GetUtcNow();
-        await jobs.InsertAsync(
-            id, request.TenantId, request.FarmId, request.MissionId,
-            MissionImageJobStore.Disease, input, now, cancellationToken);
-        await tx.CommitAsync(cancellationToken);
+                var contextResult = await processor.PrepareContextAsync(
+                    request.TenantId, request.FarmId, request.MissionId, ct);
+                if (contextResult.IsFailure)
+                {
+                    return Result.Failure<MissionDiseaseJobResponse>(contextResult.Error);
+                }
 
-        return Result.Success(new MissionDiseaseJobResponse(
-            id, request.MissionId, "QUEUED", now, null, null, null, null));
+                var id = Guid.CreateVersion7();
+                var now = timeProvider.GetUtcNow();
+                await jobs.InsertAsync(
+                    id, request.TenantId, request.FarmId, request.MissionId,
+                    MissionImageJobKinds.Disease, input, now, ct);
+
+                return Result.Success(new MissionDiseaseJobResponse(
+                    id, request.MissionId, "QUEUED", now, null, null, null, null));
+            },
+            cancellationToken);
     }
 
     public async Task<Result<MissionDiseaseJobResponse>> Handle(
@@ -109,7 +101,7 @@ internal sealed class DetectMissionDiseasesCommandHandler(
 
         var job = await jobs.FindAsync(
             request.TenantId, request.FarmId, request.MissionId,
-            MissionImageJobStore.Disease, request.JobId, cancellationToken);
+            MissionImageJobKinds.Disease, request.JobId, cancellationToken);
 
         return job is null
             ? Result.Failure<MissionDiseaseJobResponse>(AppError.NotFound("Disease.JobNotFound", "Disease detection job was not found."))

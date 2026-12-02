@@ -34,4 +34,6 @@ internal interface IMissionTelemetryRepository
         MissionTelemetryImport telemetryImport,
         IReadOnlyCollection<MissionTelemetryPoint> points,
         CancellationToken cancellationToken = default);
+
+    Task RemoveForUploadResetAsync(Guid missionId, CancellationToken cancellationToken);
 }

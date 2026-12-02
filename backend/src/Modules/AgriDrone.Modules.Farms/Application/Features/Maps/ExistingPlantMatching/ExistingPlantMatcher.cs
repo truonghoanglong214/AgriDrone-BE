@@ -1,18 +1,9 @@
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
-using AgriDrone.Modules.Farms.Infrastructure.Persistence;
+using AgriDrone.Modules.Farms.Application.Abstractions.Maps;
 using AgriDrone.SharedKernel.Domain.Spatial;
-using Microsoft.EntityFrameworkCore;
 using NetTopologySuite.Geometries;
 
 namespace AgriDrone.Modules.Farms.Application.Features.Maps.ExistingPlantMatching;
-
-internal sealed record ExistingPlantRow(
-    Guid Id,
-    string PlantCode,
-    int? RowIndex,
-    int? ColumnIndex,
-    double Latitude,
-    double Longitude);
 
 internal enum PlantMatchMethod
 {
@@ -30,33 +21,6 @@ internal sealed record PlantMatch(ExistingPlantRow Plant, double DistanceM, Plan
 /// </summary>
 internal static class ExistingPlantMatcher
 {
-    /// <summary>
-    /// Cây có thể ghép: plant ACTIVE của farm, có plant profile Active cùng tenant. Vị trí lấy theo
-    /// plant_profiles.current_location, đúng vị trí bước duyệt nội bộ dùng để kiểm tra ngưỡng khoảng cách.
-    /// </summary>
-    public static Task<List<ExistingPlantRow>> LoadMatchablePlantsAsync(
-        FarmsDbContext dbContext,
-        Guid tenantId,
-        Guid farmId,
-        CancellationToken cancellationToken) =>
-        dbContext.Database.SqlQueryRaw<ExistingPlantRow>(
-            @"SELECT p.id AS ""Id"",
-                     p.plant_code AS ""PlantCode"",
-                     p.row_index AS ""RowIndex"",
-                     p.column_index AS ""ColumnIndex"",
-                     ST_Y(pp.current_location::geometry) AS ""Latitude"",
-                     ST_X(pp.current_location::geometry) AS ""Longitude""
-              FROM plant.plants p
-              JOIN plant.plant_profiles pp
-                ON pp.id = p.plant_profile_id
-               AND pp.farm_id = p.farm_id
-               AND pp.tenant_id = {1}
-               AND pp.status = 'Active'
-              WHERE p.farm_id = {0} AND p.lifecycle_status::text = 'ACTIVE'",
-            farmId,
-            tenantId)
-            .ToListAsync(cancellationToken);
-
     /// <summary>Điểm đã được người duyệt (hoặc lần auto-match trước) gắn với một cây cũ.</summary>
     public static bool HoldsExistingPlant(MappingCandidate candidate) =>
         (candidate.ReviewDecision is MappingCandidateReviewDecision.MatchExisting

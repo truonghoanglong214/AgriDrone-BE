@@ -101,6 +101,19 @@ internal sealed class MissionTelemetryRepository(
         return true;
     }
 
+    public async Task RemoveForUploadResetAsync(Guid missionId, CancellationToken cancellationToken)
+    {
+        var points = await dbContext.MissionTelemetryPoints
+            .Where(point => point.MissionId == missionId)
+            .ToListAsync(cancellationToken);
+        var imports = await dbContext.MissionTelemetryImports
+            .Where(import => import.MissionId == missionId)
+            .ToListAsync(cancellationToken);
+
+        dbContext.MissionTelemetryPoints.RemoveRange(points);
+        dbContext.MissionTelemetryImports.RemoveRange(imports);
+    }
+
     public async Task ReplaceAsync(
         MissionTelemetryImport telemetryImport,
         IReadOnlyCollection<MissionTelemetryPoint> points,

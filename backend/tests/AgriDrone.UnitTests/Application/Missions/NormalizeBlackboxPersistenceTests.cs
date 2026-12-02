@@ -127,6 +127,9 @@ public sealed class NormalizeBlackboxPersistenceTests
             IReadOnlyCollection<MissionTelemetryPoint> points, bool replaceExisting,
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+        public Task RemoveForUploadResetAsync(Guid missionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task ReplaceAsync(MissionTelemetryImport telemetryImport,
             IReadOnlyCollection<MissionTelemetryPoint> points,
             CancellationToken cancellationToken = default) =>

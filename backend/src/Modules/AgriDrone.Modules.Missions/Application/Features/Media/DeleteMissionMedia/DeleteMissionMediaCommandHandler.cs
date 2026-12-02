@@ -2,20 +2,19 @@ using System.Text.Json;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Modules.Missions.Application.Abstractions.Missions;
 using AgriDrone.Modules.Missions.Domain.Missions;
-using AgriDrone.Modules.Missions.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace AgriDrone.Modules.Missions.Application.Features.Media.DeleteMissionMedia;
 
 internal sealed class DeleteMissionMediaCommandHandler(
     IDroneMissionRepository missionRepository,
-    MissionsDbContext dbContext,
+    IMissionMediaRepository mediaRepository,
+    IMediaUploadSessionRepository uploadSessionRepository,
     IObjectStorage objectStorage,
     IMissionsUnitOfWork unitOfWork,
     IAuditWriter auditWriter,
@@ -73,10 +72,8 @@ internal sealed class DeleteMissionMediaCommandHandler(
 
         var distinctIds = request.MediaAssetIds.Distinct().ToList();
 
-        var mediaLinks = await dbContext.MissionMedia
-            .Include(mm => mm.Media)
-            .Where(mm => mm.MissionId == request.MissionId && distinctIds.Contains(mm.MediaId))
-            .ToListAsync(cancellationToken);
+        var mediaLinks = await mediaRepository.ListTrackedLinksAsync(
+            request.MissionId, distinctIds, cancellationToken);
 
         if (mediaLinks.Count == 0)
         {
@@ -105,16 +102,15 @@ internal sealed class DeleteMissionMediaCommandHandler(
         }
 
         // 3. Xóa liên kết khỏi MissionMedia để loại khỏi chuyến bay hiện tại
-        dbContext.MissionMedia.RemoveRange(mediaLinks);
+        mediaRepository.RemoveLinks(mediaLinks);
 
         // 4. Dọn dẹp upload sessions tương ứng nếu có
-        var uploadSessions = await dbContext.MediaUploadSessions
-            .Where(s => s.MissionId == request.MissionId && distinctIds.Contains(s.MediaAssetId))
-            .ToListAsync(cancellationToken);
+        var uploadSessions = await uploadSessionRepository.ListForMissionAsync(
+            request.MissionId, distinctIds, cancellationToken);
 
         if (uploadSessions.Count > 0)
         {
-            dbContext.MediaUploadSessions.RemoveRange(uploadSessions);
+            uploadSessionRepository.RemoveRange(uploadSessions);
         }
 
         AddAudit(mission, deletedMediaIds, actorId, now);
