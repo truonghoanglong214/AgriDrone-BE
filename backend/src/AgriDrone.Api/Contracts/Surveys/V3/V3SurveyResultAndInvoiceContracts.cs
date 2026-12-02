@@ -419,4 +419,7 @@ public sealed record V3TenantOwnerInvoiceApiResponse(
     decimal DueAmount,
     DateTimeOffset FinalizedAt,
     string? CheckoutToken = null,
-    V3ComboInvoicePricingApiResponse? ComboPricing = null);
+    V3ComboInvoicePricingApiResponse? ComboPricing = null,
+    decimal DepositCreditedAmount = 0m,
+    decimal PaidAmount = 0m,
+    decimal OverpaymentAmount = 0m);

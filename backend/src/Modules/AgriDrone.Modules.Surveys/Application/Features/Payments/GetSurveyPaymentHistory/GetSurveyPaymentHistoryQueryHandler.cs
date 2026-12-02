@@ -31,6 +31,7 @@ internal sealed class GetSurveyPaymentHistoryQueryHandler(
         var historyResult = await LoadOwnerHistoryAsync(
             query.SurveyOrderId,
             actorId,
+            query.RequiredScope,
             cancellationToken);
         return MapHistory(query.SurveyOrderId, historyResult);
     }
@@ -50,6 +51,7 @@ internal sealed class GetSurveyPaymentHistoryQueryHandler(
         var historyResult = await unitOfWork.ExecuteInTransactionAsync(
             token => repository.GetSystemAdminPaymentHistoryAsync(
                 query.SurveyOrderId,
+                query.RequiredScope,
                 token),
             cancellationToken);
         return MapHistory(query.SurveyOrderId, historyResult);
@@ -58,10 +60,12 @@ internal sealed class GetSurveyPaymentHistoryQueryHandler(
     private Task<Result<IReadOnlyList<SurveyPayment>>> LoadOwnerHistoryAsync(
         Guid surveyOrderId,
         Guid actorId,
+        ContractScope? requiredScope,
         CancellationToken cancellationToken) => unitOfWork.ExecuteInTransactionAsync(
         token => repository.GetOwnerPaymentHistoryAsync(
             surveyOrderId,
             actorId,
+            requiredScope,
             token),
         cancellationToken);
 

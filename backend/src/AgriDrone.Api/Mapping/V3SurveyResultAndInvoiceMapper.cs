@@ -352,7 +352,10 @@ internal static class V3SurveyResultAndInvoiceMapper
             response.DueAmount,
             response.FinalizedAt,
             response.CheckoutToken,
-            ToResponse(response.ComboPricing));
+            ToResponse(response.ComboPricing),
+            response.DepositCreditedAmount,
+            response.PaidAmount,
+            response.OverpaymentAmount);
 
     private static V3ComboInvoicePricingApiResponse? ToResponse(
         AgriDrone.Modules.Surveys.Application.Abstractions.Invoices.ComboInvoiceBreakdown? pricing) =>

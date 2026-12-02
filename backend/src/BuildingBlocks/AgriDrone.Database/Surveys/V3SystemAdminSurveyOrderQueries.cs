@@ -1,0 +1,275 @@
+using AgriDrone.Modules.Farms.Domain.Farms;
+using AgriDrone.Modules.Identity.Domain.SystemManagers;
+using AgriDrone.Modules.Identity.Domain.Tenants;
+using AgriDrone.Modules.Identity.Domain.Users;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
+using AgriDrone.Modules.Surveys.Domain;
+using AgriDrone.SharedInfrastructure.Persistence.Pagination;
+using AgriDrone.SharedKernel.Application.Pagination;
+using Microsoft.EntityFrameworkCore;
+
+namespace AgriDrone.Database.Surveys;
+
+internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext context)
+    : IV3SystemAdminSurveyOrderQueries
+{
+    public async Task<PagedResult<V3SystemAdminSurveyOrderItem>> GetPageAsync(
+        V3SystemAdminSurveyOrderFilter filter,
+        PagedRequest page,
+        CancellationToken cancellationToken)
+    {
+        var orders = await SelectOrders(filter).ToPagedResultAsync(page, cancellationToken);
+        var orderScopes = orders.Items.Select(o => (o.SurveyOrderId, o.CurrentInvoiceRevisionId)).ToArray();
+        var enrichment = await V3OrderSummaryEnrichment.LoadAsync(context, orderScopes, cancellationToken);
+
+        return new PagedResult<V3SystemAdminSurveyOrderItem>(
+            orders.Items.Select(order => order.ToItem(enrichment)).ToArray(),
+            orders.PageNumber,
+            orders.PageSize,
+            orders.TotalCount);
+    }
+
+    public async Task<V3SystemAdminSurveyOrderDetail?> GetByIdAsync(
+        Guid surveyOrderId,
+        CancellationToken cancellationToken)
+    {
+        var row = await SelectOrders(new V3SystemAdminSurveyOrderFilter(OrderId: surveyOrderId))
+            .SingleOrDefaultAsync(cancellationToken);
+        if (row is null)
+            return null;
+
+        var enrichment = await V3OrderSummaryEnrichment.LoadAsync(
+            context, [(row.SurveyOrderId, row.CurrentInvoiceRevisionId)], cancellationToken);
+        var orderAttempts = enrichment.GetAttempts(row.SurveyOrderId);
+
+        var scopedOrder = context.Set<SurveyOrder>().AsNoTracking()
+            .Where(order => order.Id == surveyOrderId && order.Scope == ContractScope.V3);
+        var currentAppointment = await SystemManagerSurveyOrderQueries.SelectCurrentAppointments(scopedOrder)
+            .Select(a => new TenantOwnerCurrentAppointmentItem(
+                a.Id,
+                a.Purpose,
+                a.ProposedStartAt,
+                a.ProposedEndAt,
+                a.Status,
+                a.Version,
+                null))
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (currentAppointment is not null)
+        {
+            currentAppointment = currentAppointment with
+            {
+                FlightType = V3OrderFlightRules.ResolveAppointmentFlightType(currentAppointment.Purpose, orderAttempts)
+            };
+        }
+
+        string? assignedManagerName = null;
+        if (row.AssignedManagerProfileId is Guid managerProfileId)
+        {
+            assignedManagerName = await (
+                from profile in context.Set<SystemManagerProfile>().AsNoTracking()
+                join user in context.Set<User>().AsNoTracking() on profile.UserId equals user.Id
+                where profile.Id == managerProfileId
+                select user.FullName)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        var item = row.ToItem(enrichment);
+        return new V3SystemAdminSurveyOrderDetail(
+            SurveyOrderId: item.SurveyOrderId,
+            OrderNumber: item.OrderNumber,
+            TenantId: item.TenantId,
+            TenantName: item.TenantName,
+            FarmId: item.FarmId,
+            FarmName: item.FarmName,
+            FarmCode: item.FarmCode,
+            ServiceCode: item.ServiceCode,
+            ServiceName: item.ServiceName,
+            RequestKind: item.RequestKind,
+            Status: item.Status,
+            OrderVersion: item.OrderVersion,
+            FlightCount: item.FlightCount,
+            CompletedFlightCount: item.CompletedFlightCount,
+            PricePerPole: item.PricePerPole,
+            MappingPricePerPole: item.MappingPricePerPole,
+            PlantHealthPricePerPole: item.PlantHealthPricePerPole,
+            MappingPoleCount: item.MappingPoleCount,
+            PlantHealthPoleCount: item.PlantHealthPoleCount,
+            MappingSubtotal: item.MappingSubtotal,
+            PlantHealthSubtotal: item.PlantHealthSubtotal,
+            DepositAmount: item.DepositAmount,
+            Currency: item.Currency,
+            InvoiceTotalAmount: item.InvoiceTotalAmount,
+            PaidAmount: item.PaidAmount,
+            DueAmount: item.DueAmount,
+            CreatedAt: item.CreatedAt,
+            UpdatedAt: item.UpdatedAt,
+            CurrentAppointment: currentAppointment,
+            Flights: V3OrderFlightRules.MapFlights(orderAttempts),
+            AssignedManagerProfileId: row.AssignedManagerProfileId,
+            AssignedManagerName: assignedManagerName);
+    }
+
+    private IQueryable<AdminOrderProjection> SelectOrders(V3SystemAdminSurveyOrderFilter filter)
+    {
+        var orderNumberTerm = string.IsNullOrWhiteSpace(filter.OrderNumber)
+            ? null
+            : EscapeLikePattern(filter.OrderNumber.Trim());
+        var serviceCodeUpper = string.IsNullOrWhiteSpace(filter.ServiceCode)
+            ? null
+            : filter.ServiceCode.Trim().ToUpperInvariant();
+
+        var scopedOrders = context.Set<SurveyOrder>().AsNoTracking()
+            .Where(order => order.Scope == ContractScope.V3);
+
+        if (filter.OrderId.HasValue)
+            scopedOrders = scopedOrders.Where(order => order.Id == filter.OrderId.Value);
+        if (orderNumberTerm is not null)
+            scopedOrders = scopedOrders.Where(order => EF.Functions.ILike(order.OrderNumber, $"%{orderNumberTerm}%", "\\"));
+        if (filter.Status.HasValue)
+            scopedOrders = scopedOrders.Where(order => order.Status == filter.Status.Value);
+        if (filter.TenantId.HasValue)
+            scopedOrders = scopedOrders.Where(order => order.TenantId == filter.TenantId.Value);
+        if (filter.FarmId.HasValue)
+            scopedOrders = scopedOrders.Where(order => order.FarmId == filter.FarmId.Value);
+
+        var tenants = context.Set<Tenant>().AsNoTracking();
+        var farms = context.Set<Farm>().AsNoTracking();
+        var services = context.Set<SurveyService>().AsNoTracking();
+        var snapshots = context.Set<SurveyOrderCommercialSnapshot>().AsNoTracking();
+        var requests = context.Set<SurveyRequest>().AsNoTracking();
+        var deposits = context.Set<SurveyDepositObligation>().AsNoTracking();
+        var invoices = context.Set<SurveyInvoiceRevision>().AsNoTracking();
+
+        return from order in scopedOrders
+               join tenant in tenants on order.TenantId equals tenant.Id
+               join farm in farms on new { order.TenantId, order.FarmId } equals new { farm.TenantId, FarmId = farm.Id }
+               join service in services on order.SurveyServiceId equals service.Id
+               join snapshot in snapshots on order.Id equals snapshot.SurveyOrderId into snapshotJoin
+               from commercial in snapshotJoin.DefaultIfEmpty()
+               join request in requests on order.SurveyRequestId equals request.Id into requestJoin
+               from surveyRequest in requestJoin.DefaultIfEmpty()
+               join deposit in deposits on order.DepositObligationId equals deposit.Id into depositJoin
+               from depositObligation in depositJoin.DefaultIfEmpty()
+               join invoice in invoices on order.CurrentInvoiceRevisionId equals invoice.Id into invoiceJoin
+               from currentInvoice in invoiceJoin.DefaultIfEmpty()
+               where service.Scope == ContractScope.V3
+                     && (serviceCodeUpper == null || service.Code == serviceCodeUpper)
+               orderby order.UpdatedAt descending, order.CreatedAt descending, order.Id descending
+               select new AdminOrderProjection(
+                   order.Id,
+                   order.OrderNumber,
+                   order.TenantId,
+                   tenant.Name,
+                   farm.Id,
+                   farm.Name,
+                   farm.Code,
+                   service.Code,
+                   service.Name,
+                   surveyRequest == null ? null : (SurveyRequestKind?)surveyRequest.Kind,
+                   order.Status,
+                   order.Version,
+                   commercial == null ? null : (decimal?)commercial.PricePerPole,
+                   commercial == null ? null : commercial.MappingPricePerPole,
+                   commercial == null ? null : commercial.PlantHealthPricePerPole,
+                   currentInvoice != null
+                       ? (int?)currentInvoice.VerifiedBillablePoleCount
+                       : order.VerifiedBillablePoleCount,
+                   currentInvoice == null ? null : currentInvoice.PlantHealthPoleCount,
+                   depositObligation != null
+                       ? (decimal?)depositObligation.Amount
+                       : commercial == null ? null : (decimal?)commercial.DepositAmount,
+                   commercial != null ? commercial.Currency : (order.Currency ?? "VND"),
+                   order.CurrentInvoiceRevisionId,
+                   currentInvoice == null ? null : (decimal?)currentInvoice.TotalAmount,
+                   order.CreatedAt,
+                   order.UpdatedAt,
+                   order.AssignedSystemManagerProfileId);
+    }
+
+    private static string EscapeLikePattern(string value) =>
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
+
+    private sealed record AdminOrderProjection(
+        Guid SurveyOrderId,
+        string OrderNumber,
+        Guid TenantId,
+        string TenantName,
+        Guid FarmId,
+        string FarmName,
+        string? FarmCode,
+        string ServiceCode,
+        string ServiceName,
+        SurveyRequestKind? RequestKind,
+        SurveyOrderStatus Status,
+        uint OrderVersion,
+        decimal? PricePerPole,
+        decimal? MappingPricePerPole,
+        decimal? PlantHealthPricePerPole,
+        int? MappingPoleCount,
+        int? PlantHealthPoleCount,
+        decimal? DepositAmount,
+        string Currency,
+        Guid? CurrentInvoiceRevisionId,
+        decimal? InvoiceTotalAmount,
+        DateTimeOffset CreatedAt,
+        DateTimeOffset UpdatedAt,
+        Guid? AssignedManagerProfileId)
+    {
+        public V3SystemAdminSurveyOrderItem ToItem(V3OrderSummaryEnrichment enrichment)
+        {
+            var orderAttempts = enrichment.GetAttempts(SurveyOrderId);
+            var (flightCount, completedFlightCount) = V3OrderFlightRules.CountFlights(orderAttempts);
+            var paidAmount = enrichment.GetPaidAmount(SurveyOrderId);
+            decimal? dueAmount = InvoiceTotalAmount.HasValue
+                ? Status == SurveyOrderStatus.Completed
+                    ? 0m
+                    : Math.Max(0m, InvoiceTotalAmount.Value - paidAmount)
+                : null;
+
+            var isCombo = string.Equals(ServiceCode, "COMBO", StringComparison.OrdinalIgnoreCase);
+            var mapRate = isCombo ? MappingPricePerPole : null;
+            var healthRate = isCombo ? PlantHealthPricePerPole : null;
+            var healthPoles = isCombo ? PlantHealthPoleCount : null;
+            decimal? mapSubtotal = isCombo && MappingPoleCount.HasValue && mapRate.HasValue
+                ? MappingPoleCount.Value * mapRate.Value
+                : null;
+            decimal? healthSubtotal = isCombo && healthPoles.HasValue && healthRate.HasValue
+                ? healthPoles.Value * healthRate.Value
+                : null;
+
+            return new V3SystemAdminSurveyOrderItem(
+                SurveyOrderId: SurveyOrderId,
+                OrderNumber: OrderNumber,
+                TenantId: TenantId,
+                TenantName: TenantName,
+                FarmId: FarmId,
+                FarmName: FarmName,
+                FarmCode: FarmCode,
+                ServiceCode: ServiceCode,
+                ServiceName: ServiceName,
+                RequestKind: V3OrderFlightRules.MapRequestKind(RequestKind),
+                Status: Status,
+                OrderVersion: OrderVersion,
+                FlightCount: flightCount,
+                CompletedFlightCount: completedFlightCount,
+                PricePerPole: PricePerPole,
+                MappingPricePerPole: mapRate,
+                PlantHealthPricePerPole: healthRate,
+                MappingPoleCount: MappingPoleCount,
+                PlantHealthPoleCount: healthPoles,
+                MappingSubtotal: mapSubtotal,
+                PlantHealthSubtotal: healthSubtotal,
+                DepositAmount: DepositAmount,
+                Currency: Currency,
+                InvoiceTotalAmount: InvoiceTotalAmount,
+                PaidAmount: paidAmount,
+                DueAmount: dueAmount,
+                CreatedAt: CreatedAt,
+                UpdatedAt: UpdatedAt);
+        }
+    }
+}

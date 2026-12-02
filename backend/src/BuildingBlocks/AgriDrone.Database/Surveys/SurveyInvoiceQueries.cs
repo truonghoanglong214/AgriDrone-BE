@@ -255,121 +255,18 @@ internal sealed class SurveyInvoiceQueries(
                 select o)
                 .SingleOrDefaultAsync(cancellationToken);
 
-            if (order is null ||
-                !order.CurrentInvoiceRevisionId.HasValue ||
-                !order.CurrentApprovedResultRevisionId.HasValue ||
-                !order.VerifiedPoleCountSnapshotId.HasValue)
+            if (order is null)
             {
                 return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
                     AppError.NotFound("Invoice.NotFound", "Survey invoice was not found."));
             }
 
-            var invoice = await db.Set<SurveyInvoiceRevision>().AsNoTracking()
-                .SingleOrDefaultAsync(r =>
-                    r.Id == order.CurrentInvoiceRevisionId.Value &&
-                    r.SurveyOrderId == order.Id &&
-                    r.TenantId == order.TenantId &&
-                    r.FarmId == order.FarmId &&
-                    r.Status == SurveyInvoiceRevision.StatusCurrent,
-                    cancellationToken);
-
-            var approval = invoice is null
-                ? null
-                : await db.Set<SurveyInternalApprovedResultRevision>().AsNoTracking()
-                    .Where(a =>
-                        a.Id == order.CurrentApprovedResultRevisionId.Value &&
-                        a.Id == invoice.ApprovedResultRevisionId &&
-                        a.SurveyOrderId == order.Id &&
-                        a.TenantId == order.TenantId &&
-                        a.FarmId == order.FarmId &&
-                        a.IsCurrent &&
-                        a.PoleCountSnapshotId == order.VerifiedPoleCountSnapshotId.Value)
-                    .Select(a => new { a.Id, a.EvidenceFingerprint })
-                    .SingleOrDefaultAsync(cancellationToken);
-
-            var snapshot = invoice is null
-                ? null
-                : await db.Set<SurveyOrderPoleCountSnapshot>().AsNoTracking()
-                    .Where(s =>
-                        s.Id == order.VerifiedPoleCountSnapshotId.Value &&
-                        s.Id == invoice.PoleCountSnapshotId &&
-                        s.SurveyOrderId == order.Id &&
-                        s.TenantId == order.TenantId &&
-                        s.FarmId == order.FarmId)
-                    .Select(s => new { s.Id, s.EvidenceFingerprint })
-                    .SingleOrDefaultAsync(cancellationToken);
-
-            if (invoice is null || approval is null || snapshot is null)
-            {
-                return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
-                    AppError.NotFound("Invoice.NotFound", "Survey invoice was not found."));
-            }
-
-            decimal currentDueAmount;
-            if (order.Status == SurveyOrderStatus.Completed)
-            {
-                currentDueAmount = 0m;
-            }
-            else
-            {
-                SurveyDepositObligation? depositObligation = null;
-                if (order.DepositObligationId is Guid obligationId)
-                {
-                    depositObligation = await db.Set<SurveyDepositObligation>().AsNoTracking()
-                        .SingleOrDefaultAsync(o => o.Id == obligationId && o.SurveyOrderId == order.Id, cancellationToken);
-                    if (depositObligation is null || depositObligation.Status == SurveyDepositObligationStatus.Cancelled)
-                    {
-                        return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
-                            AppError.Conflict("DepositObligation.Invalid", "Deposit obligation is missing or cancelled."));
-                    }
-                }
-
-                var funding = await SurveyInvoiceFunding.ReadAsync(
-                    db,
-                    order,
-                    depositObligation,
-                    currentInvoiceRevisionId: invoice.Id,
-                    lockRows: false,
-                    cancellationToken);
-                if (funding.IsFailure)
-                    return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(funding.Error);
-
-                currentDueAmount = funding.Value.ComputeInvoiceSettlement(invoice.TotalAmount).DueAmount;
-            }
-
-            string? checkoutToken = null;
-            if (order.Status == SurveyOrderStatus.AwaitingSettlement)
-            {
-                checkoutToken = checkoutTokenService.Protect(new BalanceCheckoutTokenPayload(
-                    ActorId: actorId,
-                    TenantId: order.TenantId,
-                    FarmId: order.FarmId,
-                    OrderId: order.Id,
-                    ExpectedOrderVersion: order.Version,
-                    ExpectedInvoiceRevisionId: invoice.Id,
-                    ExpectedInvoiceFingerprint: invoice.EvidenceFingerprint,
-                    ExpectedApprovedResultRevisionId: approval.Id,
-                    ExpectedApprovedResultFingerprint: approval.EvidenceFingerprint,
-                    ExpectedCountSnapshotId: snapshot.Id,
-                    ExpectedCountSnapshotFingerprint: snapshot.EvidenceFingerprint,
-                    IssuedAt: timeProvider.GetUtcNow()));
-            }
+            var response = await BuildOrderInvoiceResponseAsync(order, actorId, cancellationToken);
+            if (response.IsFailure)
+                return response;
 
             await tx.CommitAsync(cancellationToken);
-
-            return Result.Success(new TenantOwnerSurveyOrderInvoiceResponse(
-                OrderId: order.Id,
-                OrderNumber: order.OrderNumber,
-                OrderStatus: order.Status.ToString(),
-                InvoiceRevisionNumber: invoice.RevisionNumber,
-                VerifiedBillablePoleCount: invoice.VerifiedBillablePoleCount,
-                PricePerPole: invoice.PricePerPole,
-                Currency: invoice.Currency,
-                TotalAmount: invoice.TotalAmount,
-                DueAmount: currentDueAmount,
-                FinalizedAt: invoice.FinalizedAt,
-                CheckoutToken: checkoutToken,
-                ComboPricing: ReadComboPricing(invoice)));
+            return response;
         }
         catch (PostgresException exception) when (IsReadConflict(exception))
         {
@@ -380,6 +277,168 @@ internal sealed class SurveyInvoiceQueries(
         {
             db.ChangeTracker.Clear();
         }
+    }
+
+    public async Task<Result<TenantOwnerSurveyOrderInvoiceResponse>> GetSystemAdminInvoiceAsync(
+        Guid orderId,
+        CancellationToken cancellationToken = default)
+    {
+        if (orderId == Guid.Empty)
+            return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(AppError.Validation("OrderId.Required", "OrderId is required."));
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
+        try
+        {
+            var order = await db.Set<SurveyOrder>().AsNoTracking()
+                .SingleOrDefaultAsync(o =>
+                    o.Id == orderId
+                    && o.Scope == ContractScope.V3
+                    && o.Status != SurveyOrderStatus.Cancelled,
+                    cancellationToken);
+
+            if (order is null)
+            {
+                return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
+                    AppError.NotFound("Invoice.NotFound", "Survey invoice was not found."));
+            }
+
+            var response = await BuildOrderInvoiceResponseAsync(order, checkoutActorId: null, cancellationToken);
+            if (response.IsFailure)
+                return response;
+
+            await tx.CommitAsync(cancellationToken);
+            return response;
+        }
+        catch (PostgresException exception) when (IsReadConflict(exception))
+        {
+            return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(AppError.Conflict(
+                "Invoice.ConcurrencyConflict", "Invoice access changed concurrently. Reload and try again."));
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private async Task<Result<TenantOwnerSurveyOrderInvoiceResponse>> BuildOrderInvoiceResponseAsync(
+        SurveyOrder order,
+        Guid? checkoutActorId,
+        CancellationToken cancellationToken)
+    {
+        if (!order.CurrentInvoiceRevisionId.HasValue ||
+            !order.CurrentApprovedResultRevisionId.HasValue ||
+            !order.VerifiedPoleCountSnapshotId.HasValue)
+        {
+            return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
+                AppError.NotFound("Invoice.NotFound", "Survey invoice was not found."));
+        }
+
+        var invoice = await db.Set<SurveyInvoiceRevision>().AsNoTracking()
+            .SingleOrDefaultAsync(r =>
+                r.Id == order.CurrentInvoiceRevisionId.Value &&
+                r.SurveyOrderId == order.Id &&
+                r.TenantId == order.TenantId &&
+                r.FarmId == order.FarmId &&
+                r.Status == SurveyInvoiceRevision.StatusCurrent,
+                cancellationToken);
+
+        var approval = invoice is null
+            ? null
+            : await db.Set<SurveyInternalApprovedResultRevision>().AsNoTracking()
+                .Where(a =>
+                    a.Id == order.CurrentApprovedResultRevisionId.Value &&
+                    a.Id == invoice.ApprovedResultRevisionId &&
+                    a.SurveyOrderId == order.Id &&
+                    a.TenantId == order.TenantId &&
+                    a.FarmId == order.FarmId &&
+                    a.IsCurrent &&
+                    a.PoleCountSnapshotId == order.VerifiedPoleCountSnapshotId.Value)
+                .Select(a => new { a.Id, a.EvidenceFingerprint })
+                .SingleOrDefaultAsync(cancellationToken);
+
+        var snapshot = invoice is null
+            ? null
+            : await db.Set<SurveyOrderPoleCountSnapshot>().AsNoTracking()
+                .Where(s =>
+                    s.Id == order.VerifiedPoleCountSnapshotId.Value &&
+                    s.Id == invoice.PoleCountSnapshotId &&
+                    s.SurveyOrderId == order.Id &&
+                    s.TenantId == order.TenantId &&
+                    s.FarmId == order.FarmId)
+                .Select(s => new { s.Id, s.EvidenceFingerprint })
+                .SingleOrDefaultAsync(cancellationToken);
+
+        if (invoice is null || approval is null || snapshot is null)
+        {
+            return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
+                AppError.NotFound("Invoice.NotFound", "Survey invoice was not found."));
+        }
+
+        SurveyDepositObligation? depositObligation = null;
+        if (order.DepositObligationId is Guid obligationId)
+        {
+            depositObligation = await db.Set<SurveyDepositObligation>().AsNoTracking()
+                .SingleOrDefaultAsync(o => o.Id == obligationId && o.SurveyOrderId == order.Id, cancellationToken);
+            if (depositObligation is null || depositObligation.Status == SurveyDepositObligationStatus.Cancelled)
+            {
+                return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(
+                    AppError.Conflict("DepositObligation.Invalid", "Deposit obligation is missing or cancelled."));
+            }
+        }
+
+        var funding = await SurveyInvoiceFunding.ReadAsync(
+            db,
+            order,
+            depositObligation,
+            currentInvoiceRevisionId: invoice.Id,
+            lockRows: false,
+            cancellationToken,
+            allowHistoricalUnlinkedRefunds: order.Status == SurveyOrderStatus.Completed);
+        if (funding.IsFailure)
+            return Result.Failure<TenantOwnerSurveyOrderInvoiceResponse>(funding.Error);
+
+        var settlement = funding.Value.ComputeInvoiceSettlement(invoice.TotalAmount);
+        var currentDueAmount = order.Status == SurveyOrderStatus.Completed
+            ? 0m
+            : settlement.DueAmount;
+        var currentOverpaymentAmount = order.Status == SurveyOrderStatus.Completed
+            ? Math.Max(0m, funding.Value.ConfirmedNetPaid - invoice.TotalAmount)
+            : settlement.ExcessAmount;
+
+        string? checkoutToken = null;
+        if (checkoutActorId is Guid actorId && order.Status == SurveyOrderStatus.AwaitingSettlement)
+        {
+            checkoutToken = checkoutTokenService.Protect(new BalanceCheckoutTokenPayload(
+                ActorId: actorId,
+                TenantId: order.TenantId,
+                FarmId: order.FarmId,
+                OrderId: order.Id,
+                ExpectedOrderVersion: order.Version,
+                ExpectedInvoiceRevisionId: invoice.Id,
+                ExpectedInvoiceFingerprint: invoice.EvidenceFingerprint,
+                ExpectedApprovedResultRevisionId: approval.Id,
+                ExpectedApprovedResultFingerprint: approval.EvidenceFingerprint,
+                ExpectedCountSnapshotId: snapshot.Id,
+                ExpectedCountSnapshotFingerprint: snapshot.EvidenceFingerprint,
+                IssuedAt: timeProvider.GetUtcNow()));
+        }
+
+        return Result.Success(new TenantOwnerSurveyOrderInvoiceResponse(
+            OrderId: order.Id,
+            OrderNumber: order.OrderNumber,
+            OrderStatus: order.Status.ToString(),
+            InvoiceRevisionNumber: invoice.RevisionNumber,
+            VerifiedBillablePoleCount: invoice.VerifiedBillablePoleCount,
+            PricePerPole: invoice.PricePerPole,
+            Currency: invoice.Currency,
+            TotalAmount: invoice.TotalAmount,
+            DueAmount: currentDueAmount,
+            FinalizedAt: invoice.FinalizedAt,
+            CheckoutToken: checkoutToken,
+            ComboPricing: ReadComboPricing(invoice),
+            DepositCreditedAmount: invoice.ValidAllocatedDepositNet,
+            PaidAmount: funding.Value.ConfirmedNetPaid,
+            OverpaymentAmount: currentOverpaymentAmount));
     }
 
     private static ComboInvoiceBreakdown? ReadComboPricing(SurveyInvoiceRevision invoice) =>

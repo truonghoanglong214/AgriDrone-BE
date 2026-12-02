@@ -217,7 +217,13 @@ internal sealed class SurveyCatalogueQueries(SurveysDbContext context)
                 PriceVersionNumber: price.VersionNumber!.Value,
                 PricePerPole: price.PricePerPole!.Value.Amount,
                 Currency: price.Currency,
-                PreliminaryLimitations: preliminaryLimitations));
+                PreliminaryLimitations: preliminaryLimitations,
+                MappingPricePerPole: string.Equals(service.Code, "COMBO", StringComparison.OrdinalIgnoreCase)
+                    ? price.MappingPricePerPole
+                    : null,
+                PlantHealthPricePerPole: string.Equals(service.Code, "COMBO", StringComparison.OrdinalIgnoreCase)
+                    ? price.PlantHealthPricePerPole
+                    : null));
         }
 
         var isBookable = activation.PublicIntakeEnabled && activation.CaptureEnabled && activation.ReleaseEnabled;

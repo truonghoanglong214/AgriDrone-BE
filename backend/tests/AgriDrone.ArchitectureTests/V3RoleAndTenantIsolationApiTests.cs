@@ -127,6 +127,10 @@ public sealed class V3RoleAndTenantIsolationApiTests
                 FarmName = "Vườn sầu riêng Bà Tư",
                 FarmCode = "F-001",
                 OrderCreatedAt = DateTimeOffset.Parse("2026-11-01T03:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+                IsLegacy = false,
+                ServiceName = "Chỉ bay bản đồ",
+                PricePerPole = 3_000m,
+                MappingPoleCount = 50,
                 ComplaintRefunds = 20_000m
             }
         };
@@ -181,6 +185,30 @@ public sealed class V3RoleAndTenantIsolationApiTests
         Assert.Equal("Vườn sầu riêng Bà Tư", orderRow[2]);
         Assert.Equal("MAP", orderRow[3]);
         Assert.Equal("150000", orderRow[4]);
+        Assert.Equal("ServiceName", headerRow[23]);
+        Assert.Equal("IsLegacy", headerRow[24]);
+        Assert.Equal("MappingPoleCount", headerRow[25]);
+        Assert.Equal("PricePerPole", headerRow[27]);
+        Assert.Equal("Chỉ bay bản đồ", orderRow[23]);
+        Assert.Equal("False", orderRow[24]);
+        Assert.Equal("50", orderRow[25]);
+        Assert.Equal("3000", orderRow[27]);
+    }
+
+    [Fact]
+    public void V3DashboardOrderEndpointsRequireExpectedPolicies()
+    {
+        var adminAuth = Assert.Single(typeof(V3SystemAdminSurveyOrdersController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>());
+        Assert.Equal(AccessAuthorizationPolicies.SystemAdmin, adminAuth.Policy);
+        Assert.NotNull(typeof(V3SystemAdminSurveyOrdersController).GetMethod(nameof(V3SystemAdminSurveyOrdersController.GetOrders)));
+        Assert.NotNull(typeof(V3SystemAdminSurveyOrdersController).GetMethod(nameof(V3SystemAdminSurveyOrdersController.GetOrder)));
+        Assert.NotNull(typeof(V3SystemAdminSurveyOrdersController).GetMethod(nameof(V3SystemAdminSurveyOrdersController.GetPaymentHistory)));
+        Assert.NotNull(typeof(V3SystemAdminSurveyOrdersController).GetMethod(nameof(V3SystemAdminSurveyOrdersController.GetInvoice)));
+
+        Assert.NotNull(typeof(V3TenantOwnerSurveyOrdersController).GetMethod(nameof(V3TenantOwnerSurveyOrdersController.GetFlights)));
+        Assert.NotNull(typeof(V3TenantOwnerSurveyOrdersController).GetMethod(nameof(V3TenantOwnerSurveyOrdersController.GetPaymentHistory)));
     }
 
     private sealed class StubReportQuery(MonthlyFinancialReport? report) : IMonthlyFinancialReportQuery

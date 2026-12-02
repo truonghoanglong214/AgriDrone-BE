@@ -76,6 +76,36 @@ internal static class FinancialReportCalculator
                 .Sum(x => x.Money("approved_amount"));
         // Complaint refunds do not manufacture new arrears against an already released invoice.
         var outstanding = !cancelled && !released && !unpriced ? Math.Max(0, total - netFunding) : 0;
+        var isLegacy = string.Equals(order.Text("scope"), "LEGACY", StringComparison.OrdinalIgnoreCase);
+        var serviceName = order.Text("service_name") ?? service switch
+        {
+            "MAP" => "Chỉ bay bản đồ",
+            "COMBO" => "Combo bản đồ + khảo sát sức khỏe cây",
+            _ => string.Empty
+        };
+        decimal? pricePerPole = null;
+        decimal? mappingPricePerPole = null;
+        decimal? plantHealthPricePerPole = null;
+        int? mappingPoleCount = null;
+        int? plantHealthPoleCount = null;
+        decimal? mappingSubtotal = null;
+        decimal? plantHealthSubtotal = null;
+        if (!isLegacy)
+        {
+            pricePerPole = snapshot?.NullableMoney("price_per_pole");
+            mappingPoleCount = order.NullableInt("invoice_verified_billable_pole_count")
+                ?? order.NullableInt("verified_billable_pole_count");
+            if (service == "COMBO")
+            {
+                mappingPricePerPole = snapshot?.NullableMoney("mapping_price_per_pole");
+                plantHealthPricePerPole = snapshot?.NullableMoney("plant_health_price_per_pole");
+                plantHealthPoleCount = order.NullableInt("invoice_plant_health_pole_count");
+                if (mappingPoleCount.HasValue && mappingPricePerPole.HasValue)
+                    mappingSubtotal = mappingPoleCount.Value * mappingPricePerPole.Value;
+                if (plantHealthPoleCount.HasValue && plantHealthPricePerPole.HasValue)
+                    plantHealthSubtotal = plantHealthPoleCount.Value * plantHealthPricePerPole.Value;
+            }
+        }
         return new(order.OrderId, order.Text("order_number") ?? order.OrderId.ToString(), service,
             period.Contains(saleAt) ? invoice : 0, serviceRefunds, cashIn, cashOut, held, excess, payable,
             retentions.Where(x => period.Contains(x.Time("recorded_at"))).Sum(x => x.Money("amount")),
@@ -84,6 +114,15 @@ internal static class FinancialReportCalculator
             FarmName = order.Text("farm_name") ?? string.Empty,
             FarmCode = order.Text("farm_code"),
             OrderCreatedAt = order.Time("created_at")?.ToUniversalTime(),
+            IsLegacy = isLegacy,
+            ServiceName = serviceName,
+            PricePerPole = pricePerPole,
+            MappingPricePerPole = mappingPricePerPole,
+            PlantHealthPricePerPole = plantHealthPricePerPole,
+            MappingPoleCount = mappingPoleCount,
+            PlantHealthPoleCount = plantHealthPoleCount,
+            MappingSubtotal = mappingSubtotal,
+            PlantHealthSubtotal = plantHealthSubtotal,
             OverpaymentRefunds = overpayment,
             CancellationRefunds = cancellation,
             ServiceFailureRefunds = serviceFailure,

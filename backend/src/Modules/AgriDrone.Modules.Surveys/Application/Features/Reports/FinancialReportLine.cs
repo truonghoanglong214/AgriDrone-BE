@@ -9,6 +9,15 @@ public sealed record FinancialReportLine(
     public string FarmName { get; init; } = string.Empty;
     public string? FarmCode { get; init; }
     public DateTimeOffset? OrderCreatedAt { get; init; }
+    public bool IsLegacy { get; init; }
+    public string ServiceName { get; init; } = string.Empty;
+    public decimal? PricePerPole { get; init; }
+    public decimal? MappingPricePerPole { get; init; }
+    public decimal? PlantHealthPricePerPole { get; init; }
+    public int? MappingPoleCount { get; init; }
+    public int? PlantHealthPoleCount { get; init; }
+    public decimal? MappingSubtotal { get; init; }
+    public decimal? PlantHealthSubtotal { get; init; }
     public decimal OverpaymentRefunds { get; init; }
     public decimal CancellationRefunds { get; init; }
     public decimal ServiceFailureRefunds { get; init; }

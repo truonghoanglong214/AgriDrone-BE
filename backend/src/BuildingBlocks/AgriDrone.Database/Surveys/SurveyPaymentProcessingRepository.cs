@@ -17,10 +17,11 @@ internal sealed class SurveyPaymentProcessingRepository(
         GetOwnerPaymentHistoryAsync(
             Guid surveyOrderId,
             Guid actorUserId,
+            ContractScope? requiredScope = null,
             CancellationToken cancellationToken = default)
     {
         context.EnsureTransaction();
-        if (!await LockOrderAsync(surveyOrderId, cancellationToken))
+        if (!await LockOrderAsync(surveyOrderId, cancellationToken, requiredScope))
         {
             return Result.Failure<IReadOnlyList<SurveyPayment>>(
                 SurveyOrderError.NotFound(surveyOrderId));
@@ -43,10 +44,11 @@ internal sealed class SurveyPaymentProcessingRepository(
     public async Task<Result<IReadOnlyList<SurveyPayment>>>
         GetSystemAdminPaymentHistoryAsync(
             Guid surveyOrderId,
+            ContractScope? requiredScope = null,
             CancellationToken cancellationToken = default)
     {
         context.EnsureTransaction();
-        if (!await LockOrderAsync(surveyOrderId, cancellationToken))
+        if (!await LockOrderAsync(surveyOrderId, cancellationToken, requiredScope))
         {
             return Result.Failure<IReadOnlyList<SurveyPayment>>(
                 SurveyOrderError.NotFound(surveyOrderId));
@@ -644,7 +646,20 @@ internal sealed class SurveyPaymentProcessingRepository(
 
     private Task<bool> LockOrderAsync(
         Guid surveyOrderId,
-        CancellationToken cancellationToken) => ExistsAsync(
+        CancellationToken cancellationToken,
+        ContractScope? requiredScope = null) => requiredScope.HasValue
+        ? ExistsAsync(
+            """
+            SELECT survey_order.id
+            FROM survey.survey_orders AS survey_order
+            WHERE survey_order.id = @order_id
+              AND survey_order.scope = @scope::system.contract_scope
+            FOR UPDATE OF survey_order
+            """,
+            cancellationToken,
+            Id("order_id", surveyOrderId),
+            Text("scope", requiredScope.Value == ContractScope.V3 ? "V3" : "LEGACY"))
+        : ExistsAsync(
             """
             SELECT survey_order.id
             FROM survey.survey_orders AS survey_order
