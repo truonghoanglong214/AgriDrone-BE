@@ -1,3 +1,4 @@
+using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.IntegrationContracts.Mapping;
 
 namespace AgriDrone.IntegrationContracts.Surveys;
@@ -32,6 +33,8 @@ public sealed record V3OwnerSurveyFinding(
     string SuspectedClassCode, decimal Confidence, string Uncertainty, IReadOnlyList<string> Limitations)
 {
     public IReadOnlyList<Guid> EvidenceMediaIds { get; init; } = [];
+    // Cùng thứ tự với EvidenceMediaIds, kèm loại ảnh (crop_image / annotated_image / source_image).
+    public IReadOnlyList<EvidenceMediaReferenceV4> EvidenceMedia { get; init; } = [];
 }
 
 public sealed record V3OwnerSurveyZone(

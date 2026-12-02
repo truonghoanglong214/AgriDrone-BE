@@ -47,12 +47,14 @@ internal sealed class V3ReviewedComboFindings(
     }
 
     public static Guid[] ReadEvidenceMediaIds(ComboFindingV1 finding, IReadOnlySet<Guid> releasedIds) =>
+        ReadEvidenceMedia(finding, releasedIds).Select(media => media.MediaAssetId).ToArray();
+
+    public static EvidenceMediaReferenceV4[] ReadEvidenceMedia(ComboFindingV1 finding, IReadOnlySet<Guid> releasedIds) =>
         finding.EvidenceMedia
             .Where(media => IsDerivedImage(media) || media.Role == "source_image")
             .Where(media => releasedIds.Contains(media.MediaAssetId))
             .OrderBy(media => media.Role switch { "crop_image" => 0, "annotated_image" => 1, _ => 2 })
-            .Select(media => media.MediaAssetId)
-            .Distinct()
+            .DistinctBy(media => media.MediaAssetId)
             .ToArray();
 
     public static bool IsDerivedImage(EvidenceMediaReferenceV4 media) =>
