@@ -35,7 +35,10 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                             || CASE WHEN legacy.is_combo THEN '{"booked_service_code":"COMBO"}'::jsonb ELSE '{}'::jsonb END
                             || jsonb_strip_nulls(jsonb_build_object(
                                 'farm_name', f.name,
-                                'farm_code', f.code))
+                                'farm_code', f.code,
+                                'service_name', ss.name,
+                                'invoice_verified_billable_pole_count', inv.verified_billable_pole_count,
+                                'invoice_plant_health_pole_count', inv.plant_health_pole_count))
                         ELSE h.data
                     END)::text,
                     h.is_deleted, c.started_at
@@ -49,6 +52,11 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                 LEFT JOIN legacy_orders legacy ON h.source = 'survey_orders' AND legacy.id = h.order_id
                 LEFT JOIN survey.survey_orders o ON h.source = 'survey_orders' AND o.id = h.order_id
                 LEFT JOIN farm.farms f ON f.id = o.farm_id AND f.tenant_id = o.tenant_id
+                LEFT JOIN survey.survey_services ss ON h.source = 'survey_orders' AND ss.id = o.survey_service_id
+                LEFT JOIN survey.survey_invoice_revisions inv
+                    ON h.source = 'survey_orders'
+                    AND (h.data->>'current_invoice_revision_id') IS NOT NULL
+                    AND inv.id = (h.data->>'current_invoice_revision_id')::uuid
                 WHERE c.id = 1
 
                 UNION ALL

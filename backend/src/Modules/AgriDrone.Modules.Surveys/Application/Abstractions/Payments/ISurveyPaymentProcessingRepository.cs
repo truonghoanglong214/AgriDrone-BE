@@ -8,10 +8,12 @@ public interface ISurveyPaymentProcessingRepository
     Task<Result<IReadOnlyList<SurveyPayment>>> GetOwnerPaymentHistoryAsync(
         Guid surveyOrderId,
         Guid actorUserId,
+        ContractScope? requiredScope = null,
         CancellationToken cancellationToken = default);
 
     Task<Result<IReadOnlyList<SurveyPayment>>> GetSystemAdminPaymentHistoryAsync(
         Guid surveyOrderId,
+        ContractScope? requiredScope = null,
         CancellationToken cancellationToken = default);
 
     Task<Result<SurveyPaymentOwnerState>> GetForOwnerInitiationAsync(

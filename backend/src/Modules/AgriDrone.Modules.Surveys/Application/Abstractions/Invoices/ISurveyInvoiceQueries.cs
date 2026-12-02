@@ -16,4 +16,8 @@ public interface ISurveyInvoiceQueries
         Guid actorId,
         Guid tenantId,
         CancellationToken cancellationToken = default);
+
+    Task<Result<TenantOwnerSurveyOrderInvoiceResponse>> GetSystemAdminInvoiceAsync(
+        Guid orderId,
+        CancellationToken cancellationToken = default);
 }

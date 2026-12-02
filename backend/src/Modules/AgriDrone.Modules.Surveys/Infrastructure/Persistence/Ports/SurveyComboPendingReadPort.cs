@@ -329,7 +329,8 @@ internal sealed class SurveyComboPendingReadPort(SurveysDbContext db) : ISurveyC
             Confidence: f.Confidence,
             Uncertainty: f.Uncertainty,
             Limitations: f.Limitations,
-            EvidenceMediaIds: f.EvidenceMedia.Select(m => m.MediaAssetId).ToList()
+            EvidenceMediaIds: f.EvidenceMedia.Select(m => m.MediaAssetId).ToList(),
+            EvidenceMedia: f.EvidenceMedia.ToList()
         )).ToList();
 
         var exceptions = payload.BoundaryExceptions.Select(e => new ComboPendingBoundaryExceptionDto(
@@ -339,7 +340,8 @@ internal sealed class SurveyComboPendingReadPort(SurveysDbContext db) : ISurveyC
             BoundaryClassification: e.BoundaryClassification,
             MeasuredBoundaryDistanceM: e.MeasuredBoundaryDistanceM,
             BoundaryThresholdM: e.BoundaryThresholdM,
-            EvidenceMediaIds: e.EvidenceMedia.Select(m => m.MediaAssetId).ToList()
+            EvidenceMediaIds: e.EvidenceMedia.Select(m => m.MediaAssetId).ToList(),
+            EvidenceMedia: e.EvidenceMedia.ToList()
         )).ToList();
 
         var zones = payload.DiseaseZones.Select(z => new ComboPendingDiseaseZoneDto(
@@ -359,7 +361,8 @@ internal sealed class SurveyComboPendingReadPort(SurveysDbContext db) : ISurveyC
                 Code: g.Code,
                 SourceReference: g.SourceReference
             )).ToList(),
-            EvidenceMediaIds: z.EvidenceMedia.Select(m => m.MediaAssetId).ToList()
+            EvidenceMediaIds: z.EvidenceMedia.Select(m => m.MediaAssetId).ToList(),
+            EvidenceMedia: z.EvidenceMedia.ToList()
         )).ToList();
 
         if (batch.BlockingItems == null || batch.BlockingItems.RootElement.ValueKind != JsonValueKind.Array)

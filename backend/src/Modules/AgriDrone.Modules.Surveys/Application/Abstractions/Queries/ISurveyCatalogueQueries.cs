@@ -86,7 +86,9 @@ internal sealed record PublicCatalogueV3ServiceItem(
     int PriceVersionNumber,
     decimal PricePerPole,
     string Currency,
-    IReadOnlyList<string> PreliminaryLimitations);
+    IReadOnlyList<string> PreliminaryLimitations,
+    decimal? MappingPricePerPole = null,
+    decimal? PlantHealthPricePerPole = null);
 
 internal sealed record SurveyServiceCatalogueItem(
     Guid SurveyServiceId,

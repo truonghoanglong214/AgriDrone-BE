@@ -2206,7 +2206,8 @@ internal sealed class SurveyResultReviewTransaction(
                 f.EvidenceMedia.Select(m => m.MediaAssetId).ToList(),
                 f.PlantProfileId is Guid profileId && plantIdsByProfile is not null && plantIdsByProfile.TryGetValue(profileId, out var plantId)
                     ? plantId
-                    : null)).ToList(),
+                    : null,
+                EvidenceMedia: f.EvidenceMedia.ToList())).ToList(),
             BoundaryExceptions: payload.BoundaryExceptions.Select(e => new ComboPendingBoundaryExceptionDto(
                 e.SourceReferenceId,
                 e.OriginalPosition.Coordinates[0],
@@ -2214,7 +2215,8 @@ internal sealed class SurveyResultReviewTransaction(
                 e.BoundaryClassification,
                 e.MeasuredBoundaryDistanceM,
                 e.BoundaryThresholdM,
-                e.EvidenceMedia.Select(m => m.MediaAssetId).ToList())).ToList(),
+                e.EvidenceMedia.Select(m => m.MediaAssetId).ToList(),
+                EvidenceMedia: e.EvidenceMedia.ToList())).ToList(),
             DiseaseZones: payload.DiseaseZones.Select(z => new ComboPendingDiseaseZoneDto(
                 z.SourceProposalId,
                 z.Geometry,
@@ -2230,7 +2232,8 @@ internal sealed class SurveyResultReviewTransaction(
                     g.VersionNumber,
                     g.Code,
                     g.SourceReference)).ToList(),
-                z.EvidenceMedia.Select(m => m.MediaAssetId).ToList())).ToList());
+                z.EvidenceMedia.Select(m => m.MediaAssetId).ToList(),
+                EvidenceMedia: z.EvidenceMedia.ToList())).ToList());
 
     private async Task<(double BoundaryReviewThresholdMeters, double MaxSnapDistanceMeters)> ReadActiveComboThresholdsAsync(
         CancellationToken cancellationToken)

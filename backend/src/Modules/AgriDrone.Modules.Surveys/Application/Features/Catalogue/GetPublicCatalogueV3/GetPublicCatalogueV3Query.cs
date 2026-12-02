@@ -44,4 +44,6 @@ public sealed record PublicServiceItemResponse(
     int PriceVersionNumber,
     decimal PricePerPole,
     string Currency,
-    IReadOnlyList<string> PreliminaryLimitations);
+    IReadOnlyList<string> PreliminaryLimitations,
+    decimal? MappingPricePerPole = null,
+    decimal? PlantHealthPricePerPole = null);

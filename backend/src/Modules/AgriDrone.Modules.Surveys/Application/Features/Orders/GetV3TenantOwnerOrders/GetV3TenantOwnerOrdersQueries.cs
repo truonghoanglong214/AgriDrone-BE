@@ -18,6 +18,9 @@ public sealed record GetV3TenantOwnerOrdersQuery(
 public sealed record GetV3TenantOwnerOrderQuery(Guid SurveyOrderId)
     : IRequest<Result<V3TenantOwnerSurveyOrderItem>>;
 
+public sealed record GetV3TenantOwnerOrderFlightsQuery(Guid SurveyOrderId)
+    : IRequest<Result<IReadOnlyList<V3OrderFlightItem>>>;
+
 internal sealed class GetV3TenantOwnerOrdersQueryValidator : AbstractValidator<GetV3TenantOwnerOrdersQuery>
 {
     public GetV3TenantOwnerOrdersQueryValidator()
@@ -41,11 +44,20 @@ internal sealed class GetV3TenantOwnerOrderQueryValidator : AbstractValidator<Ge
     }
 }
 
+internal sealed class GetV3TenantOwnerOrderFlightsQueryValidator : AbstractValidator<GetV3TenantOwnerOrderFlightsQuery>
+{
+    public GetV3TenantOwnerOrderFlightsQueryValidator()
+    {
+        RuleFor(query => query.SurveyOrderId).NotEmpty();
+    }
+}
+
 internal sealed class GetV3TenantOwnerOrdersQueryHandler(
     IV3TenantOwnerSurveyOrderQueries queries,
     IExecutionContext executionContext)
     : IRequestHandler<GetV3TenantOwnerOrdersQuery, Result<PagedResult<V3TenantOwnerSurveyOrderItem>>>,
-      IRequestHandler<GetV3TenantOwnerOrderQuery, Result<V3TenantOwnerSurveyOrderItem>>
+      IRequestHandler<GetV3TenantOwnerOrderQuery, Result<V3TenantOwnerSurveyOrderItem>>,
+      IRequestHandler<GetV3TenantOwnerOrderFlightsQuery, Result<IReadOnlyList<V3OrderFlightItem>>>
 {
     public async Task<Result<PagedResult<V3TenantOwnerSurveyOrderItem>>> Handle(
         GetV3TenantOwnerOrdersQuery request,
@@ -73,5 +85,18 @@ internal sealed class GetV3TenantOwnerOrdersQueryHandler(
         return order is null
             ? Result.Failure<V3TenantOwnerSurveyOrderItem>(SurveyOrderError.NotFound(request.SurveyOrderId))
             : Result.Success(order);
+    }
+
+    public async Task<Result<IReadOnlyList<V3OrderFlightItem>>> Handle(
+        GetV3TenantOwnerOrderFlightsQuery request,
+        CancellationToken cancellationToken)
+    {
+        if (executionContext.TenantId is not Guid tenantId || tenantId == Guid.Empty)
+            return Result.Failure<IReadOnlyList<V3OrderFlightItem>>(SurveyOrderError.Forbidden());
+
+        var flights = await queries.GetFlightsAsync(tenantId, request.SurveyOrderId, cancellationToken);
+        return flights is null
+            ? Result.Failure<IReadOnlyList<V3OrderFlightItem>>(SurveyOrderError.NotFound(request.SurveyOrderId))
+            : Result.Success(flights);
     }
 }

@@ -292,9 +292,9 @@ public sealed class SurveyPaymentHandlerRegressionTests
             CancellationToken cancellationToken = default) => Task.FromResult(Result.Success(
                 new SurveyPaymentOwnerState(order, Guid.NewGuid(), payment, null)));
         public Task<Result<IReadOnlyList<SurveyPayment>>> GetOwnerPaymentHistoryAsync(Guid surveyOrderId,
-            Guid actorUserId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            Guid actorUserId, ContractScope? requiredScope = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<IReadOnlyList<SurveyPayment>>> GetSystemAdminPaymentHistoryAsync(Guid surveyOrderId,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            ContractScope? requiredScope = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<SurveyPaymentEventState>> GetForProviderEventAsync(string provider,
             string providerReference, string deduplicationKey, string? providerTransactionId = null,
             (decimal Amount, string Currency)? receivedMoney = null,

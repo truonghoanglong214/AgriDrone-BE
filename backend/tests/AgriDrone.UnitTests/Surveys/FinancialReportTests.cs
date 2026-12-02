@@ -265,6 +265,113 @@ public sealed class FinancialReportTests
         Assert.NotEqual(reportA.ReportFingerprint, reportB.ReportFingerprint);
     }
 
+    [Fact]
+    public void V3ComboOrderLineIncludesSplitRatesPolesAndSubtotalsWithoutDiscount()
+    {
+        var rows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new
+            {
+                order_number = "SO-V3-COMBO-01",
+                scope = "V3",
+                farm_name = "Vườn sầu riêng Bà Tư",
+                farm_code = "F-001",
+                service_name = "Combo bản đồ + khảo sát sức khỏe cây",
+                invoice_verified_billable_pole_count = 480,
+                invoice_plant_health_pole_count = 400,
+                final_price = 2_240_000,
+                status = "COMPLETED",
+                created_at = "2026-11-01T03:00:00Z"
+            }),
+            Row(2, "order_commercial_snapshots", new
+            {
+                service_code = "COMBO",
+                price_per_pole = 5000,
+                mapping_price_per_pole = 3000,
+                plant_health_price_per_pole = 2000
+            }),
+            Row(3, "original_service_publication", new { amount = 2_240_000, published_at = "2026-11-10T00:00:00Z" })
+        };
+
+        var line = Calculate(rows);
+
+        Assert.False(line.IsLegacy);
+        Assert.Equal("COMBO", line.Service);
+        Assert.Equal("Combo bản đồ + khảo sát sức khỏe cây", line.ServiceName);
+        Assert.Equal(5000m, line.PricePerPole);
+        Assert.Equal(3000m, line.MappingPricePerPole);
+        Assert.Equal(2000m, line.PlantHealthPricePerPole);
+        Assert.Equal(480, line.MappingPoleCount);
+        Assert.Equal(400, line.PlantHealthPoleCount);
+        Assert.Equal(1_440_000m, line.MappingSubtotal);
+        Assert.Equal(800_000m, line.PlantHealthSubtotal);
+        Assert.Equal(line.PublishedServiceValue, line.MappingSubtotal + line.PlantHealthSubtotal);
+    }
+
+    [Fact]
+    public void V3MapOrderLineKeepsComboComponentRatesAndSubtotalsNull()
+    {
+        var rows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new
+            {
+                order_number = "SO-V3-MAP-01",
+                scope = "V3",
+                service_name = "Chỉ bay bản đồ",
+                verified_billable_pole_count = 300,
+                final_price = 900_000,
+                status = "AWAITING_SETTLEMENT",
+                created_at = "2026-11-02T00:00:00Z"
+            }),
+            Row(2, "order_commercial_snapshots", new
+            {
+                service_code = "MAP",
+                price_per_pole = 3000
+            })
+        };
+
+        var line = Calculate(rows);
+
+        Assert.False(line.IsLegacy);
+        Assert.Equal("Chỉ bay bản đồ", line.ServiceName);
+        Assert.Equal(3000m, line.PricePerPole);
+        Assert.Equal(300, line.MappingPoleCount);
+        Assert.Null(line.MappingPricePerPole);
+        Assert.Null(line.PlantHealthPricePerPole);
+        Assert.Null(line.PlantHealthPoleCount);
+        Assert.Null(line.MappingSubtotal);
+        Assert.Null(line.PlantHealthSubtotal);
+    }
+
+    [Fact]
+    public void LegacyOrderSetsIsLegacyFlagAndSkipsV3PricingFields()
+    {
+        var rows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new
+            {
+                order_number = "SO-LEGACY-01",
+                scope = "LEGACY",
+                booked_service_code = "COMBO",
+                final_price = 60_000,
+                status = "COMPLETED",
+                created_at = "2026-10-01T00:00:00Z"
+            }),
+            Row(2, "legacy_service_publication", new { amount = 60_000, published_at = "2026-11-04T00:00:00Z" })
+        };
+
+        var line = Calculate(rows);
+
+        Assert.True(line.IsLegacy);
+        Assert.Null(line.PricePerPole);
+        Assert.Null(line.MappingPricePerPole);
+        Assert.Null(line.PlantHealthPricePerPole);
+        Assert.Null(line.MappingPoleCount);
+        Assert.Null(line.PlantHealthPoleCount);
+        Assert.Null(line.MappingSubtotal);
+        Assert.Null(line.PlantHealthSubtotal);
+    }
+
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>
         FinancialReportCalculator.Calculate(rows.ToArray(), FinancialReportPeriod.Create(2026, 11), Coverage)!;
     private static List<FinancialHistoryRow> BaseRows() =>

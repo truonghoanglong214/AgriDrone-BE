@@ -35,20 +35,24 @@ internal static class RevenueWorkbook
             Row(xml, "UnpricedOrders", report.UnpricedOrders, "ReconciliationOrders", report.ReconciliationOrders);
             Row(xml, "OrderId", "Order", "Nông trại", "Service", "ServiceValue", "ServiceRefunds", "NetRevenue", "CashReceipts", "CashRefunds",
                 "OverpaymentRefunds", "CancellationRefunds", "ServiceFailureRefunds", "ComplaintRefunds", "UnclassifiedRefunds", "FundingReversals",
-                "DepositsHeld", "RefundableExcess", "RefundPayable", "Retention", "Outstanding", "Published", "Unpriced", "Reconciliation");
+                "DepositsHeld", "RefundableExcess", "RefundPayable", "Retention", "Outstanding", "Published", "Unpriced", "Reconciliation",
+                "ServiceName", "IsLegacy", "MappingPoleCount", "PlantHealthPoleCount", "PricePerPole", "MappingPricePerPole", "PlantHealthPricePerPole",
+                "MappingSubtotal", "PlantHealthSubtotal");
             foreach (var line in report.Lines)
             {
                 Row(xml, line.OrderId.ToString(), line.OrderNumber, line.FarmName, line.Service, line.PublishedServiceValue, line.ServiceRefunds, line.NetRevenue,
                     line.CashReceipts, line.CashRefunds, line.OverpaymentRefunds, line.CancellationRefunds, line.ServiceFailureRefunds,
                     line.ComplaintRefunds, line.UnclassifiedRefunds, line.FundingReversals, line.DepositsHeld, line.RefundableExcess,
                     line.RefundPayable, line.CancellationRetention, line.OutstandingBalance, line.PublishedInPeriod.ToString(),
-                    line.Unpriced.ToString(), line.NeedsReconciliation.ToString());
+                    line.Unpriced.ToString(), line.NeedsReconciliation.ToString(),
+                    line.ServiceName, line.IsLegacy.ToString(), line.MappingPoleCount, line.PlantHealthPoleCount, line.PricePerPole,
+                    line.MappingPricePerPole, line.PlantHealthPricePerPole, line.MappingSubtotal, line.PlantHealthSubtotal);
             }
             xml.WriteEndElement(); xml.WriteEndElement();
         }
         return stream.ToArray();
     }
-    private static void Row(XmlWriter xml, params object[] values)
+    private static void Row(XmlWriter xml, params object?[] values)
     {
         xml.WriteStartElement("row");
         foreach (var value in values)

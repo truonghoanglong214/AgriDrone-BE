@@ -19,4 +19,7 @@ public sealed record TenantOwnerSurveyOrderInvoiceResponse(
     decimal DueAmount,
     DateTimeOffset FinalizedAt,
     string? CheckoutToken = null,
-    ComboInvoiceBreakdown? ComboPricing = null);
+    ComboInvoiceBreakdown? ComboPricing = null,
+    decimal DepositCreditedAmount = 0m,
+    decimal PaidAmount = 0m,
+    decimal OverpaymentAmount = 0m);

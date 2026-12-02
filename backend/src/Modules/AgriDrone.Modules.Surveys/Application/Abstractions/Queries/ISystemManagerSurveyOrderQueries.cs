@@ -89,4 +89,5 @@ public sealed record TenantOwnerCurrentAppointmentItem(
     DateTimeOffset StartAt,
     DateTimeOffset EndAt,
     SurveyAppointmentStatus Status,
-    uint AppointmentVersion);
+    uint AppointmentVersion,
+    string? FlightType = null);

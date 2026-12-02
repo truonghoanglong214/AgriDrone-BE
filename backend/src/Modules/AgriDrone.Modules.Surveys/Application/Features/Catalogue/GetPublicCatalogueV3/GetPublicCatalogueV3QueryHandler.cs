@@ -56,7 +56,9 @@ internal sealed class GetPublicCatalogueV3QueryHandler(
                 s.PriceVersionNumber,
                 s.PricePerPole,
                 s.Currency,
-                s.PreliminaryLimitations)).ToArray());
+                s.PreliminaryLimitations,
+                s.MappingPricePerPole,
+                s.PlantHealthPricePerPole)).ToArray());
 
         return Result.Success<PublicCatalogueV3Response?>(response);
     }

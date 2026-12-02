@@ -1,3 +1,5 @@
+using AgriDrone.IntegrationContracts.Health;
+
 namespace AgriDrone.Modules.Plants.Application.Features.GetPlantLifecycleHistory;
 
 public sealed record GeoPointDto(double Lat, double Lon);
@@ -31,7 +33,9 @@ public sealed record PlantLifecycleDiseaseFindingDto(
     IReadOnlyList<string> Limitations,
     DateTimeOffset ObservedAt,
     IReadOnlyList<Guid> EvidenceMediaIds,
-    string? Notes = null);
+    string? Notes = null,
+    // Cùng thứ tự với EvidenceMediaIds, kèm loại ảnh để FE đặt tên (ảnh cắt / khoanh vùng / gốc).
+    IReadOnlyList<EvidenceMediaReferenceV4>? EvidenceMedia = null);
 
 public sealed record PlantLifecycleDiseaseVersionDto(
     Guid? FarmBaseMapVersionId,

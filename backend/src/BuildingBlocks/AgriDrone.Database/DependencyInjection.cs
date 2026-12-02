@@ -75,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<ISystemManagerSurveyOrderQueries,
             SystemManagerSurveyOrderQueries>();
         services.AddScoped<IV3TenantOwnerSurveyOrderQueries, V3TenantOwnerSurveyOrderQueries>();
+        services.AddScoped<IV3SystemAdminSurveyOrderQueries, V3SystemAdminSurveyOrderQueries>();
         services.AddScoped<ISurveyCaptureAttemptQueries,
             SurveyCaptureAttemptQueries>();
         services.AddScoped<IV3FollowUpBaselineQuery,

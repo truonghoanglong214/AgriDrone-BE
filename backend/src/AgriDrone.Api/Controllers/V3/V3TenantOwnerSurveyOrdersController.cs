@@ -9,6 +9,7 @@ using AgriDrone.Modules.Surveys.Application.Features.Appointments.ConfirmSurveyA
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.RequestSurveyAppointmentReschedule;
 using AgriDrone.Modules.Surveys.Application.Features.Invoices.GetTenantOwnerSurveyOrderInvoice;
 using AgriDrone.Modules.Surveys.Application.Features.Orders.GetV3TenantOwnerOrders;
+using AgriDrone.Modules.Surveys.Application.Features.Payments.GetSurveyPaymentHistory;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.InitiateBalanceCheckout;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.InitiateSurveyPayment;
 using AgriDrone.Modules.Surveys.Domain;
@@ -61,6 +62,38 @@ public sealed class V3TenantOwnerSurveyOrdersController(
     {
         var result = await sender.Send(new GetV3TenantOwnerOrderQuery(orderId), cancellationToken);
         return result.ToHttpResult(HttpContext, order => Results.Ok(order));
+    }
+
+    /// <summary>Lấy danh sách các lượt bay an toàn cho Chủ vườn theo thứ tự attemptIndex.</summary>
+    [HttpGet("{orderId:guid}/flights")]
+    [ProducesResponseType<IReadOnlyList<V3OrderFlightItem>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFlights(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetV3TenantOwnerOrderFlightsQuery(orderId), cancellationToken);
+        return result.ToHttpResult(HttpContext, flights => Results.Ok(flights));
+    }
+
+    /// <summary>Chủ vườn xem lịch sử thanh toán của đơn khảo sát V3.</summary>
+    [HttpGet("{orderId:guid}/payments")]
+    [ProducesResponseType<SurveyPaymentHistoryApiResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetPaymentHistory(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new GetSurveyPaymentHistoryQuery(orderId, ContractScope.V3),
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Ok(SurveyPaymentResponseMapper.ToResponse(response)));
     }
 
     [HttpPost("{orderId:guid}/capture-appointments/{appointmentId:guid}/confirm")]
