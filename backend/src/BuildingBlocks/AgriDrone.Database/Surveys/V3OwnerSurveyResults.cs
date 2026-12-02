@@ -66,7 +66,8 @@ internal sealed class V3OwnerSurveyResults(
                     x.Finding.ObservedAt, x.Finding.SuspectedClassCode, x.Finding.Confidence, x.Finding.Uncertainty,
                     x.Finding.Limitations)
                 {
-                    EvidenceMediaIds = V3ReviewedComboFindings.ReadEvidenceMediaIds(x.Finding, releasedImageIds)
+                    EvidenceMediaIds = V3ReviewedComboFindings.ReadEvidenceMediaIds(x.Finding, releasedImageIds),
+                    EvidenceMedia = V3ReviewedComboFindings.ReadEvidenceMedia(x.Finding, releasedImageIds)
                 }).ToArray();
 
             var approvedZones = reviewed.Decisions.ZoneDecisions

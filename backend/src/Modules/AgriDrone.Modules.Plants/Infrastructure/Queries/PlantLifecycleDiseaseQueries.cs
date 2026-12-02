@@ -258,13 +258,13 @@ internal static class PlantLifecycleDiseaseQueries
             if (effectiveProfileId is not Guid pid || !lineageProfileSet.Contains(pid))
                 continue;
 
-            var mediaIds = f.EvidenceMedia
+            var media = f.EvidenceMedia
                 .Where(m => m.Role is "crop_image" or "annotated_image" or "source_image")
                 .Where(m => canReadInternal || releasedMediaSet is null || releasedMediaSet.Contains(m.MediaAssetId))
                 .OrderBy(m => m.Role switch { "crop_image" => 0, "annotated_image" => 1, _ => 2 })
-                .Select(m => m.MediaAssetId)
-                .Distinct()
+                .DistinctBy(m => m.MediaAssetId)
                 .ToArray();
+            var mediaIds = media.Select(m => m.MediaAssetId).ToArray();
 
             findings.Add(new PlantLifecycleDiseaseFindingDto(
                 FindingId: f.FindingId,
@@ -274,7 +274,8 @@ internal static class PlantLifecycleDiseaseQueries
                 Limitations: f.Limitations,
                 ObservedAt: f.ObservedAt,
                 EvidenceMediaIds: mediaIds,
-                Notes: decision.Reason));
+                Notes: decision.Reason,
+                EvidenceMedia: media));
         }
 
         return findings;

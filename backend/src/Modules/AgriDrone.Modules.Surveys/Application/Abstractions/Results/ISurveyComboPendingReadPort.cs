@@ -1,3 +1,4 @@
+using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application;
@@ -48,7 +49,9 @@ public sealed record ComboPendingFindingDto(
     string Uncertainty,
     IReadOnlyList<string> Limitations,
     IReadOnlyList<Guid> EvidenceMediaIds,
-    Guid? PlantId = null);
+    Guid? PlantId = null,
+    // Ảnh minh chứng kèm loại (crop_image / annotated_image / source_image); EvidenceMediaIds giữ nguyên cho payload duyệt.
+    IReadOnlyList<EvidenceMediaReferenceV4>? EvidenceMedia = null);
 
 public sealed record ComboPendingBoundaryExceptionDto(
     string SourceReferenceId,
@@ -57,7 +60,8 @@ public sealed record ComboPendingBoundaryExceptionDto(
     string BoundaryClassification,
     decimal MeasuredBoundaryDistanceM,
     decimal BoundaryThresholdM,
-    IReadOnlyList<Guid> EvidenceMediaIds);
+    IReadOnlyList<Guid> EvidenceMediaIds,
+    IReadOnlyList<EvidenceMediaReferenceV4>? EvidenceMedia = null);
 
 public sealed record ComboPendingDiseaseZoneDto(
     string SourceProposalId,
@@ -66,7 +70,8 @@ public sealed record ComboPendingDiseaseZoneDto(
     int MembershipVersion,
     IReadOnlyList<ComboPendingZoneMembershipDto> Memberships,
     IReadOnlyList<ComboPendingGuidanceCandidateDto> GuidanceCandidates,
-    IReadOnlyList<Guid> EvidenceMediaIds);
+    IReadOnlyList<Guid> EvidenceMediaIds,
+    IReadOnlyList<EvidenceMediaReferenceV4>? EvidenceMedia = null);
 
 public sealed record ComboPendingGuidanceCandidateDto(
     Guid GuidanceId,
