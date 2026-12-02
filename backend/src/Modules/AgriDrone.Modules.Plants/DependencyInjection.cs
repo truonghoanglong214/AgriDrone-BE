@@ -96,6 +96,7 @@ public static class DependencyInjection
         services.AddScoped<IPlantReferenceSource, PlantReferenceSource>();
         services.AddScoped<IPlantConditionQueries, PlantConditionQueries>();
         services.AddScoped<IPlantHealthMasterDataQueries, PlantHealthMasterDataQueries>();
+        services.AddScoped<IPlantLifecycleQueries, PlantLifecycleQueries>();
         services.AddScoped<IPlantConditionRepository, PlantConditionRepository>();
         services.AddScoped<IPlantRepository, PlantRepository>();
         services.AddScoped<IPlantProfileRepository, PlantProfileRepository>();

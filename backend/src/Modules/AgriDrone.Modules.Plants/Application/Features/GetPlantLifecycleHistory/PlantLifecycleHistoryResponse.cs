@@ -18,7 +18,32 @@ public sealed record PlantLifecycleEventItemDto(
     string? MissionCode,
     Guid? CreatedBy,
     DateTimeOffset CreatedAt,
-    Guid? FarmBaseMapVersionId = null);
+    Guid? FarmBaseMapVersionId = null,
+    int? VersionNumber = null,
+    Guid? PlantId = null,
+    string? PlantCode = null);
+
+public sealed record PlantLifecycleDiseaseFindingDto(
+    Guid FindingId,
+    string SuspectedClassCode,
+    decimal Confidence,
+    string? Uncertainty,
+    IReadOnlyList<string> Limitations,
+    DateTimeOffset ObservedAt,
+    IReadOnlyList<Guid> EvidenceMediaIds,
+    string? Notes = null);
+
+public sealed record PlantLifecycleDiseaseVersionDto(
+    Guid? FarmBaseMapVersionId,
+    int? VersionNumber,
+    Guid? SurveyOrderId,
+    Guid? MissionId,
+    string? MissionCode,
+    string Scope,
+    string ServiceCode,
+    string AssessmentStatus,
+    DateTimeOffset? RecordedAt,
+    IReadOnlyList<PlantLifecycleDiseaseFindingDto> Findings);
 
 public sealed record PlantLifecycleHistoryResponse(
     Guid PlantId,
@@ -31,5 +56,6 @@ public sealed record PlantLifecycleHistoryResponse(
     Guid? CurrentMapVersionId,
     DateTimeOffset? MappedAt,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<PlantLifecycleEventItemDto> Timeline);
+    IReadOnlyList<PlantLifecycleEventItemDto> Timeline,
+    IReadOnlyList<PlantLifecycleDiseaseVersionDto>? DiseaseHistory = null);
 
