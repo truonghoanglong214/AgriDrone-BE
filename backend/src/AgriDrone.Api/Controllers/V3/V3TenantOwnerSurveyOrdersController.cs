@@ -130,6 +130,7 @@ public sealed class V3TenantOwnerSurveyOrdersController(
 
     [HttpPost("{orderId:guid}/cancellation")]
     [ProducesResponseType<V3CancellationRequestView>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IResult> CancelBeforeCapture(
         [FromRoute] Guid orderId,
         [FromBody] CancelV3OwnerOrderRequest request,
@@ -171,7 +172,10 @@ public sealed class V3TenantOwnerSurveyOrdersController(
             : Results.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: result.ErrorCode ?? "V3 cancellation conflict",
-                detail: result.ErrorMessage);
+                detail: result.ErrorMessage,
+                extensions: result.CancellationDeadlineAt is { } deadline
+                    ? new Dictionary<string, object?> { ["cancellationDeadlineAt"] = deadline }
+                    : null);
     }
 
     /// <summary>Đọc metadata hóa đơn hiện hành tối giản dành cho Owner trước phát hành.</summary>

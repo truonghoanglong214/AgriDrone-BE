@@ -22,7 +22,8 @@ public sealed record PublicPolicySummaryResponse(
     bool ExcludeNoticeDate,
     bool RefundableBeforeCapture,
     bool RetainDepositAfterCapture,
-    int AllowedFreeNoShowReschedules);
+    int AllowedFreeNoShowReschedules,
+    int OwnerCancellationCutoffHours);
 
 public sealed record PublicSharedDepositResponse(
     Guid DepositPolicyId,

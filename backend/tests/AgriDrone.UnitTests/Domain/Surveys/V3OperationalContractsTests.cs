@@ -46,6 +46,7 @@ public sealed class V3OperationalContractsTests
             RefundableBeforeCapture: true,
             RetainDepositAfterCapture: true,
             AllowedFreeNoShowReschedules: 1,
+            OwnerCancellationCutoffHours: 0,
             EvaluatedAt: Now);
     }
 

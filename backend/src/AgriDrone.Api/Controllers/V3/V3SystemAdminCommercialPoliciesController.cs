@@ -235,6 +235,7 @@ public sealed class V3SystemAdminCommercialPoliciesController(ISender sender) : 
                 request.RefundableBeforeCapture,
                 request.RetainDepositAfterCapture,
                 request.AllowedFreeNoShowReschedules,
+                request.OwnerCancellationCutoffHours!.Value,
                 request.OperationalPostponementRefundable,
                 request.ServiceFailureRefundable,
                 request.ExpectedLatestVersion,

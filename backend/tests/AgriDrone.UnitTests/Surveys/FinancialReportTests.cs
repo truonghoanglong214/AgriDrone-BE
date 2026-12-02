@@ -212,6 +212,59 @@ public sealed class FinancialReportTests
         Assert.Equal(0m, line.OutstandingBalance);
     }
 
+    [Fact]
+    public void OrderLineIncludesFarmMetadataAndUtcCreatedAt()
+    {
+        var rows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new
+            {
+                order_number = "SO-01a2185e7a4e7cde884eb01628e40c54",
+                farm_name = "Vườn sầu riêng Bà Tư",
+                farm_code = "F-001",
+                final_price = 60500,
+                status = "AWAITING_SETTLEMENT",
+                created_at = "2026-11-01T10:00:00+07:00"
+            }),
+            Row(2, "order_commercial_snapshots", new { service_code = "COMBO" })
+        };
+
+        var line = Calculate(rows);
+
+        Assert.Equal("Vườn sầu riêng Bà Tư", line.FarmName);
+        Assert.Equal("F-001", line.FarmCode);
+        Assert.Equal(
+            DateTimeOffset.Parse("2026-11-01T03:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+            line.OrderCreatedAt);
+        Assert.Equal(TimeSpan.Zero, line.OrderCreatedAt!.Value.Offset);
+    }
+
+    [Fact]
+    public void MissingFarmMetadataFallsBackSafelyWithoutBreakingReport()
+    {
+        var line = Calculate(BaseRows());
+
+        Assert.Equal(string.Empty, line.FarmName);
+        Assert.Null(line.FarmCode);
+        Assert.Equal(
+            DateTimeOffset.Parse("2026-10-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+            line.OrderCreatedAt);
+    }
+
+    [Fact]
+    public void ReportFingerprintReflectsFarmNameChanges()
+    {
+        var period = FinancialReportPeriod.Create(2026, 11);
+        var lineA = Calculate(BaseRows()) with { FarmName = "Vườn A", FarmCode = "F-001" };
+        var lineB = lineA with { FarmName = "Vườn B" };
+
+        var reportA = new MonthlyFinancialReport(2026, 11, null, "BR-FIN-v3.2",
+            period.StartUtc, period.EndUtc, period.EndUtc, Coverage, true, [lineA]);
+        var reportB = reportA with { Lines = [lineB] };
+
+        Assert.NotEqual(reportA.ReportFingerprint, reportB.ReportFingerprint);
+    }
+
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>
         FinancialReportCalculator.Calculate(rows.ToArray(), FinancialReportPeriod.Create(2026, 11), Coverage)!;
     private static List<FinancialHistoryRow> BaseRows() =>

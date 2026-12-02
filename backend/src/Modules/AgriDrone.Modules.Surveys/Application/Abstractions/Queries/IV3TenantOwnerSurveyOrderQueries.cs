@@ -28,4 +28,7 @@ public sealed record V3TenantOwnerSurveyOrderItem(
     uint OrderVersion,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    TenantOwnerCurrentAppointmentItem? CurrentAppointment);
+    TenantOwnerCurrentAppointmentItem? CurrentAppointment,
+    bool CanCancelDirectly,
+    DateTimeOffset? CancellationDeadlineAt,
+    DateTimeOffset? ProposedAppointmentCancellationDeadlineAt);

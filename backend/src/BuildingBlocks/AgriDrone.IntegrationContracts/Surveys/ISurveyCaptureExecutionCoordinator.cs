@@ -291,7 +291,8 @@ public record CancelCaptureOrderResult(
     Guid? CancellationDecisionId = null,
     Guid? RefundObligationId = null,
     string? ErrorCode = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null,
+    DateTimeOffset? CancellationDeadlineAt = null);
 
 public record RecordCaptureNoShowRequest(
     Guid OrderId,

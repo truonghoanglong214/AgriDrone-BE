@@ -123,6 +123,8 @@ internal sealed class ConfirmSurveyAppointmentCommandHandler(
                 {
                     order.TransitionToAwaitingDepositV3(confirmedAt);
                 }
+
+                order.RecordOwnerConfirmedCaptureStart(appointment.ProposedStartAt);
             }
             else if (appointment.Purpose == SurveyAppointmentPurpose.BaselineMapping)
             {

@@ -34,6 +34,7 @@ public sealed class SurveyOrderCommercialSnapshot
     public bool RefundableBeforeCapture { get; private set; }
     public bool RetainDepositAfterCapture { get; private set; }
     public int AllowedFreeNoShowReschedules { get; private set; }
+    public int OwnerCancellationCutoffHours { get; private set; }
     public DateTimeOffset EvaluatedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
@@ -71,6 +72,8 @@ public sealed class SurveyOrderCommercialSnapshot
             throw new ArgumentOutOfRangeException(nameof(snapshot), "Allowed free reschedules cannot be negative.");
         }
 
+        CancellationPolicy.ValidateOwnerCancellationCutoffHours(snapshot.OwnerCancellationCutoffHours);
+
         return new SurveyOrderCommercialSnapshot
         {
             SurveyOrderId = surveyOrderId,
@@ -100,6 +103,7 @@ public sealed class SurveyOrderCommercialSnapshot
             RefundableBeforeCapture = snapshot.RefundableBeforeCapture,
             RetainDepositAfterCapture = snapshot.RetainDepositAfterCapture,
             AllowedFreeNoShowReschedules = snapshot.AllowedFreeNoShowReschedules,
+            OwnerCancellationCutoffHours = snapshot.OwnerCancellationCutoffHours,
             EvaluatedAt = snapshot.EvaluatedAt,
             CreatedAt = createdAt
         };

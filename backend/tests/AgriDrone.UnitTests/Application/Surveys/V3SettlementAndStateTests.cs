@@ -178,6 +178,7 @@ public sealed class V3SettlementAndStateTests
             RefundableBeforeCapture: true,
             RetainDepositAfterCapture: true,
             AllowedFreeNoShowReschedules: 1,
+            OwnerCancellationCutoffHours: 0,
             EvaluatedAt: Now);
 
         return SurveyOrder.CreateV3CaptureOrder(

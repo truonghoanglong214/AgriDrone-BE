@@ -198,3 +198,40 @@ Commercial snapshot resolution pins price/deposit/claim/cancellation versions at
 - Inventory legacy Orders/source jobs/queues; explicit disposition rather than automatic PlantHealth→COMBO money/data rewrite.
 - Consumer-compatible deploy before producer, separate shadow queues, drain/replay/retention evidence, roll-forward for durable finance/publication facts.
 - Meaningful tests: cross-tenant, schema mismatch, duplicate/conflicting fingerprints, approval/payment races, atomic release/notice/revenue rollback, capped refunds and exact historical source revisions.
+
+## 11. Hạn tự hủy của Owner V3
+
+`GET /api/v3/tenant-owner/survey-orders?pageNumber=1&pageSize=20` và `GET /api/v3/tenant-owner/survey-orders/{orderId}` trả cùng ba trường trên mỗi đơn.
+
+| Trường | Ý nghĩa |
+| --- | --- |
+| `canCancelDirectly` | Quyền tự hủy tại lúc đọc theo trạng thái đơn, lịch sử bắt đầu bay, snapshot và hạn. Thiếu snapshot hoặc thiếu mốc đã xác nhận trên đơn có cutoff dương và lịch CAPTURE đã xác nhận thì giá trị là `false`. POST kiểm lại quyền, version, hạn và điều kiện tài chính. |
+| `cancellationDeadlineAt` | Hạn đang áp dụng, tính từ giờ bắt đầu của lịch CAPTURE gần nhất Owner đã xác nhận trừ số giờ chốt trên đơn. Giá trị có thể là `null`. Xin đổi lịch hoặc nhận đề xuất thay thế giữ nguyên hạn đang áp dụng. |
+| `proposedAppointmentCancellationDeadlineAt` | Hạn sẽ áp dụng nếu Owner xác nhận lịch CAPTURE đang ở trạng thái `Proposed`. Trả `null` nếu chưa có lịch đề xuất hoặc cutoff bằng 0. |
+
+Ví dụ đơn đã qua hạn cũ và đang chờ Owner xác nhận lịch thay thế. Hai mốc UTC bên dưới tương ứng 00:00 ngày 09/12 và 00:00 ngày 12/12 theo giờ Việt Nam.
+
+```json
+{
+  "canCancelDirectly": false,
+  "cancellationDeadlineAt": "2026-12-08T17:00:00Z",
+  "proposedAppointmentCancellationDeadlineAt": "2026-12-11T17:00:00Z"
+}
+```
+
+Web và app hiển thị các mốc theo `Asia/Ho_Chi_Minh`. Nút tự hủy cần có `canCancelDirectly = true` và chưa tới `cancellationDeadlineAt` nếu có mốc. Nếu hạn dự kiến đã qua, báo cho Owner trước khi xác nhận lịch. Lịch đề xuất đầu tiên có thể có hạn dự kiến dù hạn đang áp dụng là `null`.
+
+`POST /api/v3/tenant-owner/survey-orders/{orderId}/cancellation` trả `200` khi đã hủy hoặc khi replay thành công và trả `202` khi đã gửi yêu cầu Admin xem xét. Hiển thị lần lượt **Đã hủy** và **Đã gửi yêu cầu xem xét**. Khi đồng hồ server đã tới hạn, POST trả `409` kể cả nếu màn hình đang dùng danh sách cũ.
+
+```json
+{
+  "status": 409,
+  "title": "CANCELLATION_DEADLINE_PASSED",
+  "detail": "The deadline for Owner cancellation has passed.",
+  "cancellationDeadlineAt": "2026-12-08T17:00:00Z"
+}
+```
+
+Sau lỗi này, cập nhật hạn theo phản hồi, vô hiệu hóa nút tự hủy và tải lại đơn. `409 OWNER_CANCELLATION_SCHEDULE_INCONSISTENT` báo đơn có cutoff dương và lịch CAPTURE đã xác nhận nhưng thiếu mốc. Hai lỗi này không tạo yêu cầu xem xét, quyết định hủy hay nghĩa vụ hoàn tiền.
+
+System Admin gửi `ownerCancellationCutoffHours` là số nguyên từ `0` đến `168` trong `POST /api/v3/system-admin/commercial-policies/cancellation-policies`. Số `0` tắt cutoff theo giờ. GET cùng route và phản hồi publish trả giá trị theo từng phiên bản. Web Admin yêu cầu nhập tường minh và giữ `expectedLatestVersion` khi phát hành. Sau khi tạo policy, phát hành bundle tham chiếu policy mới và kích hoạt bundle để áp dụng cho các đơn duyệt tiếp theo.

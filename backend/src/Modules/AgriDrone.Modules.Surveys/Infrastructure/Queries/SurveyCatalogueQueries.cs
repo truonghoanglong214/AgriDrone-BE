@@ -232,7 +232,8 @@ internal sealed class SurveyCatalogueQueries(SurveysDbContext context)
             ExcludeNoticeDate: claim.ExcludeNoticeDate,
             RefundableBeforeCapture: cancellation.RefundableBeforeCapture,
             RetainDepositAfterCapture: cancellation.RetainDepositAfterCapture,
-            AllowedFreeNoShowReschedules: cancellation.AllowedFreeNoShowReschedules);
+            AllowedFreeNoShowReschedules: cancellation.AllowedFreeNoShowReschedules,
+            OwnerCancellationCutoffHours: cancellation.OwnerCancellationCutoffHours);
 
         var sharedDeposit = new PublicCatalogueV3SharedDeposit(
             DepositPolicyId: deposit.Id,

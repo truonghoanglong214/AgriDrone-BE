@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Database;
 using AgriDrone.Database.Surveys;
 using AgriDrone.IntegrationContracts.Surveys;
@@ -21,6 +22,14 @@ namespace AgriDrone.IntegrationTests;
 
 public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
 {
+    private static readonly string[] ConfirmConflictCodes =
+    [
+        SurveyOrderError.VersionConflictCode,
+        SurveyAppointmentError.VersionConflictCode,
+        SurveyAppointmentError.PersistenceConflictCode,
+        SurveyOrderError.InvalidTransitionCode
+    ];
+
     public V303H2AppointmentRaceTests() : base("v303h2_appt")
     {
     }
@@ -28,7 +37,7 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
     [Fact]
     public async Task FailedPreflightCanBePostponedAndPreparedAgainWithTheSameChecklistDefinition()
     {
-        var seeded = await SeedV3OrderGraphAsync(DatabaseName);
+        var seeded = await SeedV3OrderGraphAsync(DatabaseName, hasRecordedConfirmedCaptureStart: true);
         await using var context = CreateContext(DatabaseName);
         var coordinator = CreateCoordinator(context);
         var orderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
@@ -75,6 +84,7 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
             .SingleAsync(value => value.Id == originalAppointment.Id);
         var closedMission = await context.Set<DroneMission>().AsNoTracking().SingleAsync(value => value.Id == first.MissionId);
         Assert.Equal(SurveyOrderStatus.AwaitingAppointment, order.Status);
+        Assert.Equal(originalAppointment.ProposedStartAt, order.LastOwnerConfirmedCaptureStartAt);
         Assert.Equal(CaptureAttemptStatus.Cancelled, attempt.Status);
         Assert.Equal($"MISSION_PREFLIGHT:{failedChecklist.ClientOperationId}", attempt.CancellationEvidenceReference);
         Assert.Equal(MissionStatus.Cancelled, closedMission.Status);
@@ -160,6 +170,150 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
             context.Add(completed);
             return completed;
         }
+    }
+
+    [Fact]
+    public async Task OwnerConfirmedCaptureStartChangesOnlyWhenOwnerConfirmsReplacement()
+    {
+        const int cutoffHours = 24;
+        var clock = new TestClock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddDays(1));
+        var firstStart = clock.UtcNow.AddHours(26);
+        var seeded = await SeedV3OrderGraphAsync(
+            DatabaseName, initialStatus: SurveyOrderStatus.AwaitingAppointment, hasConfirmedAppointment: false,
+            ownerCancellationCutoffHours: cutoffHours, proposedCaptureStartAt: firstStart);
+
+        await using var context = CreateContext(DatabaseName);
+        var firstProposal = await context.Set<SurveyAppointment>().AsNoTracking()
+            .SingleAsync(row => row.SurveyOrderId == seeded.OrderId);
+        var orderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
+        Assert.Null((await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
+
+        var owner = CreateSchedulingServices(DatabaseName, seeded.OwnerUserId, clock);
+        await using var ownerContext = owner.DbContext;
+        var firstConfirmation = await owner.ConfirmHandler.Handle(new ConfirmSurveyAppointmentCommand(
+            seeded.OrderId, firstProposal.Id, orderVersion, firstProposal.Version, ContractScope.V3), CancellationToken.None);
+        Assert.True(firstConfirmation.IsSuccess, firstConfirmation.Error.Description);
+        Assert.NotEqual(orderVersion, firstConfirmation.Value.OrderVersion);
+        Assert.Equal(firstStart, (await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
+
+        clock.UtcNow = firstStart.AddHours(-cutoffHours).AddMinutes(1);
+        var reschedule = await owner.RescheduleHandler.Handle(new RequestSurveyAppointmentRescheduleCommand(
+            seeded.OrderId, firstProposal.Id, "Owner needs a later appointment",
+            firstConfirmation.Value.OrderVersion, firstConfirmation.Value.AppointmentVersion, ContractScope.V3),
+            CancellationToken.None);
+        Assert.True(reschedule.IsSuccess, reschedule.Error.Description);
+        Assert.Equal(firstStart, (await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
+
+        var coordinator = CreateCoordinator(context, timeProvider: clock);
+        var whileRescheduling = await coordinator.CancelOrderAsync(
+            CreateOwnerCancellation(seeded, reschedule.Value.OrderVersion));
+        Assert.Equal(CancellationDomainErrorCodes.OwnerCancellationDeadlinePassed, whileRescheduling.ErrorCode);
+        Assert.Equal(firstStart.AddHours(-cutoffHours), whileRescheduling.CancellationDeadlineAt);
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        var replacementStart = firstStart.AddDays(2);
+        var manager = CreateSchedulingServices(DatabaseName, seeded.ManagerUserId, clock);
+        await using var managerContext = manager.DbContext;
+        var replacement = await manager.ProposeHandler.Handle(new ProposeSurveyAppointmentCommand(
+            seeded.OrderId, SurveyAppointmentPurpose.Capture, replacementStart, replacementStart.AddHours(4),
+            reschedule.Value.OrderVersion, firstProposal.Id, reschedule.Value.AppointmentVersion, ContractScope.V3),
+            CancellationToken.None);
+        Assert.True(replacement.IsSuccess, replacement.Error.Description);
+        Assert.Equal(firstStart, (await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
+        var original = await context.Set<SurveyAppointment>().AsNoTracking().SingleAsync(row => row.Id == firstProposal.Id);
+        Assert.Equal(SurveyAppointmentStatus.Superseded, original.Status);
+
+        var whileProposed = await coordinator.CancelOrderAsync(
+            CreateOwnerCancellation(seeded, replacement.Value.OrderVersion));
+        Assert.Equal(CancellationDomainErrorCodes.OwnerCancellationDeadlinePassed, whileProposed.ErrorCode);
+        Assert.Equal(firstStart.AddHours(-cutoffHours), whileProposed.CancellationDeadlineAt);
+        var ownerOrder = await new V3TenantOwnerSurveyOrderQueries(context, clock)
+            .GetByIdAsync(seeded.TenantId, seeded.OrderId, CancellationToken.None);
+        Assert.NotNull(ownerOrder);
+        Assert.False(ownerOrder.CanCancelDirectly);
+        Assert.Equal(firstStart.AddHours(-cutoffHours), ownerOrder.CancellationDeadlineAt);
+        Assert.Equal(replacementStart.AddHours(-cutoffHours), ownerOrder.ProposedAppointmentCancellationDeadlineAt);
+        Assert.False(await context.Set<SurveyCancellationDecision>().AnyAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.False(await context.Set<SurveyRefundObligation>().AnyAsync(row => row.SurveyOrderId == seeded.OrderId));
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(1);
+        var secondConfirmation = await owner.ConfirmHandler.Handle(new ConfirmSurveyAppointmentCommand(
+            seeded.OrderId, replacement.Value.AppointmentId, replacement.Value.OrderVersion,
+            replacement.Value.AppointmentVersion, ContractScope.V3), CancellationToken.None);
+        Assert.True(secondConfirmation.IsSuccess, secondConfirmation.Error.Description);
+        Assert.Equal(replacementStart, (await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
+
+        var cancelled = await coordinator.CancelOrderAsync(CreateOwnerCancellation(seeded, secondConfirmation.Value.OrderVersion));
+        Assert.True(cancelled.Success, cancelled.ErrorMessage);
+        Assert.Equal(100_000m, cancelled.RefundAmount);
+        var cancelledOrder = await ReadOrderAsync();
+        Assert.Equal(SurveyOrderStatus.Cancelled, cancelledOrder.Status);
+        Assert.Equal(replacementStart, cancelledOrder.LastOwnerConfirmedCaptureStartAt);
+        Assert.Equal(1, await context.Set<SurveyCancellationDecision>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.Equal(1, await context.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+
+        Task<SurveyOrder> ReadOrderAsync() =>
+            context.Set<SurveyOrder>().AsNoTracking().SingleAsync(row => row.Id == seeded.OrderId);
+    }
+
+    [Fact]
+    public async Task OwnerConfirmationAndCancellationCommitOnlyOneOutcomeForTheSameOrderVersion()
+    {
+        const int cutoffHours = 24;
+        var clock = new TestClock(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()).AddDays(1));
+        var captureStart = clock.UtcNow.AddHours(2);
+        var seeded = await SeedV3OrderGraphAsync(
+            DatabaseName, initialStatus: SurveyOrderStatus.AwaitingAppointment, hasConfirmedAppointment: false,
+            ownerCancellationCutoffHours: cutoffHours, proposedCaptureStartAt: captureStart);
+
+        await using var verify = CreateContext(DatabaseName);
+        var proposal = await verify.Set<SurveyAppointment>().AsNoTracking().SingleAsync(row => row.SurveyOrderId == seeded.OrderId);
+        var orderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
+        var confirmCommand = new ConfirmSurveyAppointmentCommand(
+            seeded.OrderId, proposal.Id, orderVersion, proposal.Version, ContractScope.V3);
+        var cancelRequest = CreateOwnerCancellation(seeded, orderVersion);
+        using var barrier = new BarrierCaptureProbe(2);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var confirmTask = Task.Run(async () =>
+        {
+            var owner = CreateSchedulingServices(DatabaseName, seeded.OwnerUserId, clock);
+            await using var ownerContext = owner.DbContext;
+            barrier.SignalAndWait(timeout.Token);
+            return await owner.ConfirmHandler.Handle(confirmCommand, timeout.Token);
+        });
+        var cancelTask = Task.Run(async () =>
+        {
+            await using var context = CreateContext(DatabaseName);
+            return await CreateCoordinator(context, barrier, timeProvider: clock).CancelOrderAsync(cancelRequest, timeout.Token);
+        });
+        await Task.WhenAll(confirmTask, cancelTask);
+        var confirmation = await confirmTask;
+        var cancellation = await cancelTask;
+        Assert.True(confirmation.IsSuccess ^ cancellation.Success,
+            $"Confirmation: {confirmation.Error.Code}; cancellation: {cancellation.ErrorCode}.");
+
+        var order = await verify.Set<SurveyOrder>().AsNoTracking().SingleAsync(row => row.Id == seeded.OrderId);
+        var appointment = await verify.Set<SurveyAppointment>().AsNoTracking().SingleAsync(row => row.Id == proposal.Id);
+        Assert.Equal(confirmation.IsSuccess ? SurveyOrderStatus.ReadyForCapture : SurveyOrderStatus.Cancelled, order.Status);
+        Assert.Equal(confirmation.IsSuccess ? SurveyAppointmentStatus.Confirmed : SurveyAppointmentStatus.Cancelled, appointment.Status);
+        Assert.Equal(confirmation.IsSuccess ? captureStart : null, order.LastOwnerConfirmedCaptureStartAt);
+        if (confirmation.IsSuccess)
+        {
+            Assert.Contains(cancellation.ErrorCode, CancelConflictCodes);
+            var freshCancellation = await CreateCoordinator(verify, timeProvider: clock).CancelOrderAsync(
+                CreateOwnerCancellation(seeded, order.Version));
+            Assert.Equal(CancellationDomainErrorCodes.OwnerCancellationDeadlinePassed, freshCancellation.ErrorCode);
+            Assert.Equal(captureStart.AddHours(-cutoffHours), freshCancellation.CancellationDeadlineAt);
+        }
+        else
+        {
+            Assert.Contains(confirmation.Error.Code, ConfirmConflictCodes);
+        }
+
+        var expectedFacts = cancellation.Success ? 1 : 0;
+        Assert.Equal(expectedFacts, await verify.Set<SurveyCancellationDecision>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.Equal(expectedFacts, await verify.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
     }
 
     [Fact]
@@ -279,7 +433,8 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
         Assert.Equal("SurveyAppointment.Forbidden", result.Error.Code);
     }
 
-    private static SchedulingServices CreateSchedulingServices(string databaseName, Guid actorId)
+    private static SchedulingServices CreateSchedulingServices(
+        string databaseName, Guid actorId, TimeProvider? timeProvider = null)
     {
         var builder = new NpgsqlDataSourceBuilder(BuildConnectionString(databaseName));
         PostgreSqlEnumMappings.ConfigureDataSource(builder);
@@ -295,7 +450,7 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
 
         var dbContext = new SurveyAppointmentSchedulingDbContext(options);
         var repository = new SurveyAppointmentSchedulingRepository(dbContext);
-        var clock = TimeProvider.System;
+        var clock = timeProvider ?? TimeProvider.System;
         var outbox = new SurveyAppointmentSchedulingOutbox(
             dbContext,
             new OutboxMessageFactory(new SystemTextJsonIntegrationMessageSerializer(), clock));

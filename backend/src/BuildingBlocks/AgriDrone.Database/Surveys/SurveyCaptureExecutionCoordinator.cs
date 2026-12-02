@@ -2064,7 +2064,6 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 return CancelFailure(request.OrderId, "ORDER_NOT_FOUND", "Survey Order was not found.");
             }
 
-            var now = clock.GetUtcNow();
             var order = await db.Set<SurveyOrder>().SingleAsync(
                 value => value.Id == request.OrderId, token);
             if (order.TenantId != scope.TenantId)
@@ -2103,7 +2102,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
 
             if (order.Scope != ContractScope.V3 ||
                 order.Version != request.ExpectedOrderVersion ||
-                order.Status == SurveyOrderStatus.Cancelled)
+                order.Status is SurveyOrderStatus.Cancelled or SurveyOrderStatus.Completed)
             {
                 return CancelFailure(order.Id, "CANCELLATION_VERSION_CONFLICT", "The V3 Order is already terminal or its expected version is stale.");
             }
@@ -2114,12 +2113,18 @@ internal sealed class SurveyCaptureExecutionCoordinator(
 
             if (ownerDecision)
             {
-                if (order.Status is not (
-                    SurveyOrderStatus.AwaitingAppointment or
-                    SurveyOrderStatus.AwaitingDeposit or
-                    SurveyOrderStatus.ReadyForCapture))
+                if (!SurveyOrder.IsDirectOwnerCancellationStatus(order.Status))
                 {
                     return CancelFailure(order.Id, "ADMIN_DECISION_REQUIRED", "Cancellation after capture execution requires an evidence-based System Admin decision.");
+                }
+
+                // The Order lock serializes this history check with StartFlight.
+                var hasStartedCapture = await db.Set<CaptureAttempt>()
+                    .AsNoTracking()
+                    .AnyAsync(attempt => attempt.OrderId == order.Id && attempt.StartedAt != null, token);
+                if (hasStartedCapture)
+                {
+                    return CancelFailure(order.Id, "ADMIN_DECISION_REQUIRED", "A capture flight has started for this order.");
                 }
             }
 
@@ -2137,21 +2142,6 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (snapshot is null || policy is null)
             {
                 return CancelFailure(order.Id, "PINNED_POLICY_NOT_FOUND", "The exact pinned cancellation policy is unavailable.");
-            }
-
-            CaptureInputApproval? inputApproval = null;
-            if (request.InputApprovalEvidenceId.HasValue)
-            {
-                inputApproval = await db.Set<CaptureInputApproval>()
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync(value =>
-                        value.Id == request.InputApprovalEvidenceId.Value &&
-                        value.SurveyOrderId == order.Id,
-                        token);
-                if (inputApproval is null)
-                {
-                    return CancelFailure(order.Id, "INPUT_APPROVAL_NOT_FOUND", "Acceptable-capture evidence does not belong to this Order.");
-                }
             }
 
             // ADR 0020 Rank 4: Lock active capture appointments before Rank 5 funding/deposit locks
@@ -2179,6 +2169,48 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                          value.Status == SurveyAppointmentStatus.RescheduleRequested))
                     .OrderBy(value => value.Id)
                     .ToListAsync(token);
+
+            // The deadline uses server time after the Order and appointment locks.
+            var now = clock.GetUtcNow();
+            if (ownerDecision && snapshot.OwnerCancellationCutoffHours > 0)
+            {
+                if (order.LastOwnerConfirmedCaptureStartAt is null &&
+                    activeAppointments.Any(appointment =>
+                        appointment.Purpose == SurveyAppointmentPurpose.Capture &&
+                        appointment.Status == SurveyAppointmentStatus.Confirmed))
+                {
+                    return CancelFailure(
+                        order.Id,
+                        CancellationDomainErrorCodes.OwnerCancellationScheduleInconsistent,
+                        "The confirmed capture appointment has no recorded Owner confirmation start time.");
+                }
+
+                var deadline = OwnerCancellationDeadline.Calculate(
+                    order.LastOwnerConfirmedCaptureStartAt, snapshot.OwnerCancellationCutoffHours);
+                if (deadline is { } deadlineAt && now >= deadlineAt)
+                {
+                    return CancelFailure(
+                        order.Id,
+                        CancellationDomainErrorCodes.OwnerCancellationDeadlinePassed,
+                        "The deadline for Owner cancellation has passed.",
+                        deadlineAt);
+                }
+            }
+
+            CaptureInputApproval? inputApproval = null;
+            if (request.InputApprovalEvidenceId.HasValue)
+            {
+                inputApproval = await db.Set<CaptureInputApproval>()
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(value =>
+                        value.Id == request.InputApprovalEvidenceId.Value &&
+                        value.SurveyOrderId == order.Id,
+                        token);
+                if (inputApproval is null)
+                {
+                    return CancelFailure(order.Id, "INPUT_APPROVAL_NOT_FOUND", "Acceptable-capture evidence does not belong to this Order.");
+                }
+            }
 
             // ADR 0020 Rank 5: Lock DepositObligation (FOR UPDATE) + shared funding/reversal/refund ledger
             SurveyDepositObligation? deposit = null;
@@ -2879,8 +2911,9 @@ internal sealed class SurveyCaptureExecutionCoordinator(
     private static CancelCaptureOrderResult CancelFailure(
         Guid orderId,
         string code,
-        string message) =>
-        new(false, orderId, "UNCHANGED", 0m, 0m, null, null, code, message);
+        string message,
+        DateTimeOffset? cancellationDeadlineAt = null) =>
+        new(false, orderId, "UNCHANGED", 0m, 0m, null, null, code, message, cancellationDeadlineAt);
     private static CancelCaptureOrderResult CancelException(
         Guid orderId,
         Exception exception) =>

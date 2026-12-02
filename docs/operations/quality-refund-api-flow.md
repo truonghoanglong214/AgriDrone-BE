@@ -1,18 +1,21 @@
 # Luồng API báo sai kết quả cây và hoàn tiền
 
-Tài liệu này mô tả luồng hiện có trong BE: Owner chọn cây của một farm, báo kết quả Plant Health sai; Manager xác minh; System Admin quyết định và ghi nhận khoản hoàn đã chuyển qua ứng dụng ngân hàng.
+Owner báo sai dữ liệu từng trụ trong kết quả đã phát hành. Manager xác minh từng trụ. System Admin quyết định và ghi nhận khoản hoàn đã chuyển qua ứng dụng ngân hàng.
 
 ## Điều kiện trước khi thử
 
 - Survey Order thuộc tenant của Owner, có trạng thái `COMPLETED`.
-- Đơn có kết quả `PLANT_HEALTH` đã `PUBLISHED` và chưa bị vô hiệu hóa.
-- Đơn có ít nhất một khoản thanh toán `PAID` đã xác nhận.
-- Chưa có hồ sơ hoàn tiền đang hoạt động hoặc đã hoàn cho đơn. Hồ sơ `REJECTED` không chặn việc gửi hồ sơ mới.
+- Đơn V3 có publication hiện hành, còn cửa sổ khiếu nại, có số dư hoàn khả dụng và đã đối soát funding. Đơn Legacy có kết quả `PLANT_HEALTH` đã `PUBLISHED`, còn hiệu lực và có khoản tiền đã thu.
+- Chưa có hồ sơ hoàn tiền đang hoạt động hoặc đã hoàn cho đơn. Sau khi hồ sơ chuyển `REJECTED`, Owner có thể gửi hồ sơ mới trong thời hạn ban đầu.
 - BE đã chạy phiên bản chứa endpoint `GET /api/farms/{farmId}/plants` và các migration của luồng hoàn tiền đã được áp dụng trên môi trường thử nghiệm.
 
 Trong các URL bên dưới, thay `{orderId}`, `{farmId}`, `{caseId}` bằng ID thực tế. Mỗi request dùng `Authorization: Bearer <token>` của đúng vai trò; các request có JSON dùng thêm `Content-Type: application/json`.
 
-## 1. Owner lấy farm của đơn
+## 1. Owner lấy ngữ cảnh của đơn
+
+Đơn V3 dùng `GET /api/v3/tenant-owner/survey-orders/{orderId}` để đọc đơn và `GET /api/v3/tenant-owner/survey-orders/{orderId}/published-result` để lấy `summary.publicationId` và danh sách trụ đúng với kết quả. Sau đó đến bước 3.
+
+Đơn Plant Health Legacy đọc đơn theo route sau.
 
 ```http
 GET /api/tenant-owner/survey-orders/{orderId}
@@ -20,7 +23,7 @@ GET /api/tenant-owner/survey-orders/{orderId}
 
 Lấy `farmId`, `serviceType` và `status` từ response. Chỉ đi tiếp khi `serviceType` là `PLANT_HEALTH` và đơn đủ điều kiện báo sai.
 
-## 2. Owner lấy cây theo farm
+## 2. Owner lấy cây theo farm cho luồng Legacy
 
 ```http
 GET /api/farms/{farmId}/plants
@@ -55,9 +58,16 @@ Trước khi mở form, FE gọi:
 GET /api/tenant-owner/survey-orders/{orderId}/quality-refunds/claim-window
 ```
 
-Response gồm `serverTime`, `noticeCreatedAt`, `deadlineExclusive`, `canReport`, `reason`. Luồng Plant Health hiện tại lấy thông báo `PLANT_HEALTH_PUBLISHED` đã lưu, gắn với publication có đúng tenant/farm/result/approved batch/fingerprint; lấy mốc sớm nhất để không gia hạn do thông báo trùng. Thiếu thông báo thì không suy ra từ ngày bay, ngày review, thời điểm hiện tại hoặc lần Owner đọc thông báo.
+Response gồm `serverTime`, `noticeCreatedAt`, `deadlineExclusive`, `canReport`, `reason` và `v3PublicationId`. Client hiển thị `deadlineExclusive` theo giờ Việt Nam và mở form khi `canReport === true`. Với V3, `v3PublicationId` phải khớp publication mà Owner đang xem.
 
-Thời hạn là 7 ngày lịch UTC+7, không tính ngày thông báo. Ví dụ thông báo lúc 14:00 ngày 10/11 thì nhận đến hết 17/11; `deadlineExclusive` là 00:00 ngày 18/11 UTC+7 (17:00Z ngày 17/11). Backend kiểm tra thời điểm nhận khi POST, frontend hiển thị hạn và chỉ mở form khi `canReport=true`. Hồ sơ đã nhận đúng hạn vẫn được Manager/Admin xử lý sau hạn; bị từ chối rồi gửi lại không tạo hạn mới. Đây là kiểm tra trên thông báo đã lưu của luồng hiện tại, không thay thế transaction release/notice canonical của V3-06.
+| Luồng | Cách xác định hạn |
+| --- | --- |
+| V3 | Dùng `deadlineExclusive` đã lưu khi phát hành kết quả. Backend tính từ thông báo phát hành theo số ngày, múi giờ và quy tắc tính ngày thông báo đã chốt khi duyệt đơn. |
+| Legacy | Dùng 7 ngày lịch theo `Asia/Ho_Chi_Minh`, bỏ qua ngày gửi. Mốc là thông báo `PLANT_HEALTH_PUBLISHED` sớm nhất khớp với tenant, farm, kết quả, batch đã duyệt và fingerprint. |
+
+Ví dụ cùng gửi lúc 14:00 ngày 10/11/2026 tại Việt Nam và đều bỏ qua ngày thông báo. Đơn Legacy hết hạn lúc 00:00 ngày 18/11. Đơn V3 đã chốt 14 ngày hết hạn lúc 00:00 ngày 25/11. Giá trị tương ứng trong API lần lượt là `2026-11-17T17:00:00Z` và `2026-11-24T17:00:00Z`.
+
+Backend đối chiếu thời điểm nhận POST với hạn đã xác định. Nếu đã qua các kiểm tra về đơn, hồ sơ, kết quả và funding, POST từ đúng `deadlineExclusive` trả `409 QualityRefund.ClaimWindowClosed`. Hồ sơ đã gửi đúng hạn vẫn được xử lý sau hạn và việc gửi lại hồ sơ đã bị từ chối vẫn dùng hạn ban đầu.
 
 
 ```http
@@ -86,7 +96,9 @@ Content-Type: application/json
 }
 ```
 
-`issueType` nhận `FALSE_POSITIVE`, `FALSE_NEGATIVE` hoặc `WRONG_POLE`. Mỗi cây có một `poleCode` và `details`; mã trong cùng báo cáo không được trùng, không phân biệt chữ hoa/thường. BE yêu cầu ít nhất một cây và hiện **không đặt giới hạn số cây theo nghiệp vụ**. `description` là mô tả chung. `evidenceReference` là trường tùy chọn nên có thể bỏ khỏi JSON.
+Ví dụ trên dùng cho báo cáo Plant Health Legacy. Với V3, thêm `publicationId` bằng `v3PublicationId` nhận từ GET ở trên. Nếu publication đã thay đổi, POST trả `409 QualityRefund.PublicationChanged` và client tải lại kết quả cùng cửa sổ khiếu nại.
+
+`issueType` nhận `FALSE_POSITIVE`, `FALSE_NEGATIVE` hoặc `WRONG_POLE`. Đơn V3 MAP chỉ nhận `WRONG_POLE`. Mỗi cây có một `poleCode` và `details`. Mã trong cùng báo cáo phải duy nhất khi đối chiếu không phân biệt chữ hoa/thường. BE yêu cầu ít nhất một cây. `description` là mô tả chung và `evidenceReference` là trường tùy chọn.
 
 Response `201 Created` chứa hồ sơ có `id` (`caseId`), `status: "SUBMITTED"` và `version`. Lưu `caseId`; các bước sau luôn lấy `version` mới nhất từ response hoặc API GET, không dùng lại phiên bản cũ.
 
@@ -94,7 +106,7 @@ Response `201 Created` chứa hồ sơ có `id` (`caseId`), `status: "SUBMITTED"
 GET /api/tenant-owner/survey-orders/{orderId}/quality-refunds
 ```
 
-Owner dùng GET này để xem báo cáo và trạng thái xử lý. Tại thời điểm viết tài liệu, BE kiểm tra định dạng và tính duy nhất của `poleCode` nhưng **chưa đối chiếu mã được POST với bảng `plant.plants`**. FE nên lấy mã từ bước 2; request tự gửi vẫn có thể chứa mã không tồn tại.
+Owner dùng GET này để xem báo cáo và trạng thái xử lý. Backend đối chiếu `poleCode` với trụ thuộc kết quả đã phát hành. Mã nằm ngoài kết quả trả `QualityRefund.PoleOutsideReleasedResult`.
 
 ## 4. Manager xác minh từng cây
 
@@ -208,9 +220,38 @@ netCollected = grossPaid - refunded
 
 Hồ sơ mới `APPROVED` nhưng chưa ghi nhận chuyển khoản **chưa được cộng vào `refunded`**.
 
+## System Admin thay đổi thời hạn V3
+
+Trong web Admin, mở trang **Dịch vụ khảo sát**, tìm hàng **Khiếu nại** và chọn **Ban hành phiên bản**. Form gửi số ngày lịch, múi giờ, cờ bỏ qua ngày gửi thông báo, version kỳ vọng và lý do. Cột **Phiên bản mới nhất** hiển thị bản được phát hành gần nhất. Để xác định bản đang áp dụng, xem bundle đang kích hoạt và `claimPolicyId` mà bundle đó tham chiếu.
+
+Mọi route dưới đây dùng prefix `/api/v3/system-admin/commercial-policies`.
+
+| Bước | Route và dữ liệu |
+| --- | --- |
+| Đọc phiên bản hiện hành | GET `/claim-policies`, `/bundle-versions` và `/activations`. Lấy policy và bundle mới nhất theo stream, cùng `lastDecisionId` và các cờ của activation hiện tại. |
+| Phát hành policy | POST `/claim-policies`. Nhập `calendarWindowDays` từ 1 đến 365, `timeZoneId`, `excludeNoticeDate`, `expectedLatestVersion` và `reasonCode`. Đọc `policyId` từ phản hồi `201`. Catalogue vẫn áp dụng policy mà bundle hiện tại tham chiếu. |
+| Phát hành bundle | POST `/bundle-versions`. Gửi `claimPolicyId` mới, `streamKey`, `depositPolicyId`, `cancellationPolicyId`, `serviceRevisionIds`, `pricingCurrency`, `expectedLatestVersion` và `reasonCode`. Nếu chỉ đổi hạn khiếu nại, lấy các tham chiếu khác từ bundle đang dùng và kiểm lại trước khi gửi. |
+| Kích hoạt bundle | POST `/activations`. Gửi `targetPolicyVersionId` bằng `policyVersionId` trả từ bước trước, `expectedLastDecisionId`, `decisionReasonCode` và các cờ vận hành hiện hành. Giữ `publicIntakeEnabled: false` và cấu hình thanh toán theo cổng nghiệm thu. |
+
+Ví dụ phát hành bản 14 ngày khi policy mới nhất là phiên bản 1.
+
+```json
+{
+  "calendarWindowDays": 14,
+  "timeZoneId": "Asia/Ho_Chi_Minh",
+  "excludeNoticeDate": true,
+  "expectedLatestVersion": 1,
+  "reasonCode": "CLAIM_WINDOW_UPDATED"
+}
+```
+
+Đối soát bằng `GET /api/v3/catalog/survey-services`. Sau publish, `policySummary.claimWindowDays` vẫn theo bundle cũ. Sau activate, catalogue và các đơn duyệt mới nhận số ngày mới. Đơn đã duyệt giữ policy chốt trên đơn, kể cả khi phát hành kết quả sau ngày chuyển bundle.
+
+Nếu bundle đang chạy trỏ tới một policy đã hết hiệu lực từ dữ liệu trước bản vá, đối chiếu `activeBusinessPolicyVersionId`, `claimPolicyId` và `effectiveTo` qua GET. Sau đó phát hành hoặc chọn một bundle có đầy đủ policy và dịch vụ còn hiệu lực rồi kích hoạt để khôi phục catalogue và duyệt đơn. Giữ nguyên snapshot, thông báo và hạn đã lưu.
+
 ## Lưu ý khi nối FE và thử API
 
-- FE dùng `plants[].plantCode` để tự điền `issues[].poleCode`; không dùng `Plant ID` hoặc mã tự tạo.
+- FE dùng `poles[].plantCode` từ kết quả V3 hoặc `plants[].plantCode` từ API cây của luồng Legacy để điền `issues[].poleCode`.
 - BE không còn giới hạn 50 cây trong một báo cáo. Form FE hiện tại vẫn khóa nút thêm cây ở 50; thay đổi FE là bước riêng.
 - Danh sách cây là dữ liệu hiện tại của farm, chưa phải snapshot riêng của kết quả theo `orderId`. Khi một farm có nhiều đợt khảo sát, FE cần hiển thị đúng kết quả mà Owner đang khiếu nại.
 - Mỗi request thay đổi trạng thái phải dùng `expectedVersion` mới nhất; phiên bản cũ sẽ gây xung đột.

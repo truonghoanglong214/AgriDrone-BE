@@ -4,6 +4,8 @@ namespace AgriDrone.Modules.Surveys.Domain;
 
 public sealed class CancellationPolicy : Entity
 {
+    internal const int MaxOwnerCancellationCutoffHours = 168;
+
     private CancellationPolicy() { }
 
     public int VersionNumber { get; private set; }
@@ -11,6 +13,7 @@ public sealed class CancellationPolicy : Entity
     public bool RefundableBeforeCapture { get; private set; }
     public bool RetainDepositAfterCapture { get; private set; }
     public int AllowedFreeNoShowReschedules { get; private set; }
+    public int OwnerCancellationCutoffHours { get; private set; }
     public bool OperationalPostponementRefundable { get; private set; }
     public bool ServiceFailureRefundable { get; private set; }
     public DateTimeOffset EffectiveFrom { get; private set; }
@@ -27,6 +30,7 @@ public sealed class CancellationPolicy : Entity
         bool refundableBeforeCapture,
         bool retainDepositAfterCapture,
         int allowedFreeNoShowReschedules,
+        int ownerCancellationCutoffHours,
         bool operationalPostponementRefundable,
         bool serviceFailureRefundable,
         DateTimeOffset effectiveFrom,
@@ -51,6 +55,8 @@ public sealed class CancellationPolicy : Entity
                 "Allowed free no-show reschedules cannot be negative.");
         }
 
+        ValidateOwnerCancellationCutoffHours(ownerCancellationCutoffHours);
+
         var normalizedReasonCode = PolicyValidationGuard.NormalizeRequired(reasonCode, 100, nameof(reasonCode));
         var normalizedEvidence = PolicyValidationGuard.NormalizeOptional(evidenceReference, 500, nameof(evidenceReference));
 
@@ -62,6 +68,7 @@ public sealed class CancellationPolicy : Entity
             RefundableBeforeCapture = refundableBeforeCapture,
             RetainDepositAfterCapture = retainDepositAfterCapture,
             AllowedFreeNoShowReschedules = allowedFreeNoShowReschedules,
+            OwnerCancellationCutoffHours = ownerCancellationCutoffHours,
             OperationalPostponementRefundable = operationalPostponementRefundable,
             ServiceFailureRefundable = serviceFailureRefundable,
             EffectiveFrom = effectiveFrom,
@@ -71,6 +78,12 @@ public sealed class CancellationPolicy : Entity
             ReasonCode = normalizedReasonCode,
             EvidenceReference = normalizedEvidence
         };
+    }
+
+    internal static void ValidateOwnerCancellationCutoffHours(int ownerCancellationCutoffHours)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(ownerCancellationCutoffHours);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(ownerCancellationCutoffHours, MaxOwnerCancellationCutoffHours);
     }
 
     public bool IsEffectiveAt(DateTimeOffset evaluatedAt)

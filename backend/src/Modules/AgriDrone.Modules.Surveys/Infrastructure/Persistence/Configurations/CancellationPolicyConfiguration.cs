@@ -20,6 +20,9 @@ public sealed class CancellationPolicyConfiguration : IEntityTypeConfiguration<C
                     "ck_cancellation_policies_no_shows",
                     "allowed_free_no_show_reschedules >= 0");
                 table.HasCheckConstraint(
+                    "ck_cancellation_policies_owner_cutoff_hours",
+                    "owner_cancellation_cutoff_hours BETWEEN 0 AND 168");
+                table.HasCheckConstraint(
                     "ck_cancellation_policies_version",
                     "version_number >= 1");
             });
@@ -31,6 +34,7 @@ public sealed class CancellationPolicyConfiguration : IEntityTypeConfiguration<C
         builder.Property(policy => policy.RefundableBeforeCapture).HasColumnName("refundable_before_capture").HasColumnType("boolean").IsRequired();
         builder.Property(policy => policy.RetainDepositAfterCapture).HasColumnName("retain_deposit_after_capture").HasColumnType("boolean").IsRequired();
         builder.Property(policy => policy.AllowedFreeNoShowReschedules).HasColumnName("allowed_free_no_show_reschedules").HasColumnType("integer").IsRequired();
+        builder.Property(policy => policy.OwnerCancellationCutoffHours).HasColumnName("owner_cancellation_cutoff_hours").HasColumnType("integer").IsRequired();
         builder.Property(policy => policy.OperationalPostponementRefundable).HasColumnName("operational_postponement_refundable").HasColumnType("boolean").IsRequired();
         builder.Property(policy => policy.ServiceFailureRefundable).HasColumnName("service_failure_refundable").HasColumnType("boolean").IsRequired();
         builder.Property(policy => policy.EffectiveFrom).HasColumnName("effective_from").HasColumnType("timestamp with time zone").IsRequired();

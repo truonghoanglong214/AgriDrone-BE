@@ -208,6 +208,7 @@ public sealed class SurveyCommercialSnapshotResolver(
             cancellation.RefundableBeforeCapture,
             cancellation.RetainDepositAfterCapture,
             cancellation.AllowedFreeNoShowReschedules,
+            cancellation.OwnerCancellationCutoffHours,
             evaluatedAt,
             price.MappingPricePerPole,
             price.PlantHealthPricePerPole));

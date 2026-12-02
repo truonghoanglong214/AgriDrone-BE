@@ -7547,6 +7547,10 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("operational_postponement_refundable");
 
+                    b.Property<int>("OwnerCancellationCutoffHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_cancellation_cutoff_hours");
+
                     b.Property<Guid?>("PredecessorVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("predecessor_version_id");
@@ -7589,6 +7593,8 @@ namespace AgriDrone.Database.Migrations
                     b.ToTable("cancellation_policies", "survey", t =>
                         {
                             t.HasCheckConstraint("ck_cancellation_policies_no_shows", "allowed_free_no_show_reschedules >= 0");
+
+                            t.HasCheckConstraint("ck_cancellation_policies_owner_cutoff_hours", "owner_cancellation_cutoff_hours BETWEEN 0 AND 168");
 
                             t.HasCheckConstraint("ck_cancellation_policies_version", "version_number >= 1");
 
@@ -11539,6 +11545,10 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("final_price");
 
+                    b.Property<DateTimeOffset?>("LastOwnerConfirmedCaptureStartAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_owner_confirmed_capture_start_at");
+
                     b.Property<decimal?>("MappingSubtotal")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -11939,6 +11949,10 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("mapping_price_per_pole");
 
+                    b.Property<int>("OwnerCancellationCutoffHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_cancellation_cutoff_hours");
+
                     b.Property<decimal?>("PlantHealthPricePerPole")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -11963,6 +11977,8 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_order_commercial_snapshots_currency", "currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_order_commercial_snapshots_deposit", "deposit_amount > 0 AND deposit_amount = FLOOR(deposit_amount)");
+
+                            t.HasCheckConstraint("ck_order_commercial_snapshots_owner_cutoff_hours", "owner_cancellation_cutoff_hours BETWEEN 0 AND 168");
 
                             t.HasCheckConstraint("ck_order_commercial_snapshots_price", "price_per_pole > 0 AND price_per_pole = FLOOR(price_per_pole)");
                             t.HasCheckConstraint("ck_order_commercial_snapshots_component_rates", "(mapping_price_per_pole IS NULL AND plant_health_price_per_pole IS NULL) OR (service_code = 'COMBO' AND mapping_price_per_pole IS NOT NULL AND plant_health_price_per_pole IS NOT NULL AND mapping_price_per_pole > 0 AND mapping_price_per_pole = FLOOR(mapping_price_per_pole) AND plant_health_price_per_pole > 0 AND plant_health_price_per_pole = FLOOR(plant_health_price_per_pole) AND price_per_pole = mapping_price_per_pole + plant_health_price_per_pole)");

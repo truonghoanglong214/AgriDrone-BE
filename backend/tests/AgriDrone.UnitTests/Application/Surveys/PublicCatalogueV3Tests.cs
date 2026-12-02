@@ -14,6 +14,7 @@ public sealed class PublicCatalogueV3Tests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 10, 8, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset T1 = new(2026, 11, 11, 9, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset T2 = T1.AddHours(1);
     private static readonly Guid ActorId = Guid.NewGuid();
 
     private static SurveysDbContext CreateContext()
@@ -82,7 +83,7 @@ public sealed class PublicCatalogueV3Tests
 
         // 6. Cancellation Policy
         var cancellation = CancellationPolicy.Create(
-            Guid.NewGuid(), 1, null, true, true, 1, true, true, T0, null, ActorId, T0, "INIT");
+            Guid.NewGuid(), 1, null, true, true, 1, 24, true, true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddCancellationPolicy(cancellation);
 
         // 7. Bundle Version
@@ -96,6 +97,17 @@ public sealed class PublicCatalogueV3Tests
             bundle.Id, Guid.NewGuid(), ActorId, T0, "INIT");
         policyRepo.AddActivation(activation);
         policyRepo.AddActivationDecision(initialDecision);
+
+        var nextClaim = ClaimPolicy.Create(
+            Guid.NewGuid(), 2, claim.Id, 14, "Asia/Ho_Chi_Minh", true, T1, null, ActorId, T1, "NEXT");
+        var nextCancellation = CancellationPolicy.Create(
+            Guid.NewGuid(), 2, cancellation.Id, true, true, 1, 48, true, true, T1, null, ActorId, T1, "NEXT");
+        var nextBundle = BusinessPolicyVersion.Create(
+            Guid.NewGuid(), bundle.StreamKey, 2, bundle.Id, deposit.Id, nextClaim.Id, nextCancellation.Id,
+            [mapRev.Id, comboRev.Id], CurrencyCode.Vnd, T1, null, ActorId, T1, "NEXT");
+        policyRepo.AddClaimPolicy(nextClaim);
+        policyRepo.AddCancellationPolicy(nextCancellation);
+        policyRepo.AddBundleVersion(nextBundle);
 
         await context.SaveChangesAsync();
 
@@ -127,6 +139,7 @@ public sealed class PublicCatalogueV3Tests
         Assert.True(catalogue.PolicySummary.RefundableBeforeCapture);
         Assert.True(catalogue.PolicySummary.RetainDepositAfterCapture);
         Assert.Equal(1, catalogue.PolicySummary.AllowedFreeNoShowReschedules);
+        Assert.Equal(24, catalogue.PolicySummary.OwnerCancellationCutoffHours);
 
         // Verify services (MAP and COMBO)
         Assert.Equal(2, catalogue.Services.Count);
@@ -147,6 +160,42 @@ public sealed class PublicCatalogueV3Tests
         Assert.True(comboItem.MapsPoles);
         Assert.True(comboItem.ScreensDisease);
         Assert.Contains("Findings require expert agronomist review before confirmation.", comboItem.PreliminaryLimitations);
+
+        var activationDecision = activation.ApplyDecision(
+            Guid.NewGuid(), nextBundle.Id, false, false, false, ActorId, T2, "ACTIVATE_NEXT");
+        policyRepo.AddActivationDecision(activationDecision);
+        await context.SaveChangesAsync();
+
+        var activeCatalogue = await new GetPublicCatalogueV3QueryHandler(queries, new FixedTimeProvider(T2))
+            .Handle(new GetPublicCatalogueV3Query(), CancellationToken.None);
+        Assert.True(activeCatalogue.IsSuccess);
+        Assert.NotNull(activeCatalogue.Value);
+        Assert.Equal(nextBundle.Id, activeCatalogue.Value.PolicySummary.BundleVersionId);
+        Assert.Equal(14, activeCatalogue.Value.PolicySummary.ClaimWindowDays);
+        Assert.Equal(48, activeCatalogue.Value.PolicySummary.OwnerCancellationCutoffHours);
+        Assert.False(activeCatalogue.Value.IsBookable);
+
+        // Existing data may already contain a closed policy for the active bundle.
+        var expiredAt = T2.AddHours(1);
+        nextClaim.CloseAt(expiredAt);
+        await context.SaveChangesAsync();
+        var expiredCatalogue = await new GetPublicCatalogueV3QueryHandler(queries, new FixedTimeProvider(expiredAt))
+            .Handle(new GetPublicCatalogueV3Query(), CancellationToken.None);
+        Assert.True(expiredCatalogue.IsSuccess);
+        Assert.Null(expiredCatalogue.Value);
+
+        var recoveredAt = expiredAt.AddMinutes(1);
+        var recover = activation.ApplyDecision(
+            Guid.NewGuid(), bundle.Id, false, false, false, ActorId, recoveredAt, "ACTIVATE_VALID_BUNDLE");
+        policyRepo.AddActivationDecision(recover);
+        await context.SaveChangesAsync();
+
+        var recoveredCatalogue = await new GetPublicCatalogueV3QueryHandler(queries, new FixedTimeProvider(recoveredAt))
+            .Handle(new GetPublicCatalogueV3Query(), CancellationToken.None);
+        Assert.True(recoveredCatalogue.IsSuccess);
+        Assert.NotNull(recoveredCatalogue.Value);
+        Assert.Equal(bundle.Id, recoveredCatalogue.Value.PolicySummary.BundleVersionId);
+        Assert.Equal(7, recoveredCatalogue.Value.PolicySummary.ClaimWindowDays);
     }
 
     [Fact]
@@ -173,7 +222,7 @@ public sealed class PublicCatalogueV3Tests
             Guid.NewGuid(), 1, null, 7, "Asia/Ho_Chi_Minh", true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddClaimPolicy(claim);
         var cancellation = CancellationPolicy.Create(
-            Guid.NewGuid(), 1, null, true, true, 1, true, true, T0, null, ActorId, T0, "INIT");
+            Guid.NewGuid(), 1, null, true, true, 1, 0, true, true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddCancellationPolicy(cancellation);
 
         var bundle = BusinessPolicyVersion.Create(
@@ -244,7 +293,7 @@ public sealed class PublicCatalogueV3Tests
             Guid.NewGuid(), 1, null, 7, "Asia/Ho_Chi_Minh", true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddClaimPolicy(claim);
         var cancellation = CancellationPolicy.Create(
-            Guid.NewGuid(), 1, null, true, true, 1, true, true, T0, null, ActorId, T0, "INIT");
+            Guid.NewGuid(), 1, null, true, true, 1, 0, true, true, T0, null, ActorId, T0, "INIT");
         policyRepo.AddCancellationPolicy(cancellation);
 
         var bundle = BusinessPolicyVersion.Create(

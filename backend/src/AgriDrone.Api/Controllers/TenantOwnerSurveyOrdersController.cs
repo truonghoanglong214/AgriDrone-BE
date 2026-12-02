@@ -179,9 +179,11 @@ public sealed class TenantOwnerSurveyOrdersController(
                 SurveyPaymentResponseMapper.ToResponse(response)));
     }
 
-    /// <summary>Owner báo kết quả Plant Health đã công bố sai theo từng trụ cây.</summary>
+    /// <summary>Owner gửi khiếu nại theo từng trụ trong kết quả đã phát hành.</summary>
+    /// <remarks>Đơn V3 yêu cầu publicationId hiện hành từ claim-window. Hồ sơ hợp lệ gửi từ đúng deadlineExclusive bị từ chối với QualityRefund.ClaimWindowClosed.</remarks>
     [HttpPost("{orderId:guid}/quality-refunds")]
-    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType<QualityRefundCaseView>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IResult> ReportQualityRefund(
         [FromRoute] Guid orderId,
         [FromBody] ReportQualityRefundRequest request,
@@ -198,9 +200,14 @@ public sealed class TenantOwnerSurveyOrdersController(
             response => Results.Json(response, statusCode: StatusCodes.Status201Created));
     }
 
-    /// <summary>Owner xem thời hạn 7 ngày gửi khiếu nại theo lịch UTC+7.</summary>
+    /// <summary>Owner xem quyền gửi khiếu nại và mốc hết hạn của kết quả đã phát hành.</summary>
+    /// <remarks>
+    /// V3 dùng hạn đã lưu theo ClaimPolicy chốt trên đơn. Legacy dùng 7 ngày lịch tại Asia/Ho_Chi_Minh, bỏ qua ngày thông báo.
+    /// Client dùng canReport để mở form và hiển thị deadlineExclusive là mốc hết hạn.
+    /// </remarks>
     [HttpGet("{orderId:guid}/quality-refunds/claim-window")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType<QualityRefundClaimWindowView>(StatusCodes.Status200OK)]
     public async Task<IResult> GetClaimWindow(Guid orderId, CancellationToken cancellationToken)
     {
         var result = await qualityRefunds.GetOwnerClaimWindowAsync(orderId, cancellationToken);
