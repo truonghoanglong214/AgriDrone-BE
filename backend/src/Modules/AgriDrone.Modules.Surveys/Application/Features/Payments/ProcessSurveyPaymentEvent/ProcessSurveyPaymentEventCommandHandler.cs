@@ -533,21 +533,6 @@ internal sealed class ProcessSurveyPaymentEventCommandHandler(
         if (order.Status == SurveyOrderStatus.Cancelled ||
             obligation.Status == SurveyDepositObligationStatus.Cancelled)
         {
-            if (cancellationDecision is not null)
-            {
-                repository.AddRefundObligation(SurveyRefundObligation.Create(
-                    Guid.CreateVersion7(),
-                    order.Id,
-                    order.TenantId,
-                    cancellationDecision.DecisionKind == CancellationDecisionKind.ServiceFailure
-                        ? SurveyRefundOriginKind.ServiceFailure
-                        : SurveyRefundOriginKind.CancellationReturn,
-                    cancellationDecision.DecisionId,
-                    command.Amount,
-                    command.Currency,
-                    command.ReceivedAt,
-                    receipt.Id));
-            }
             return (true, "LATE_RECEIPT_AFTER_CANCELLATION", null);
         }
 
