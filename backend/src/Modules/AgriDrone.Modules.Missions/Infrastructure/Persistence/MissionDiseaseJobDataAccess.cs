@@ -316,6 +316,49 @@ internal sealed class MissionDiseaseJobDataAccess(
                 farmId)
                 .ToListAsync(cancellationToken);
 
+        public Task<List<DiseaseGuideItem>> ListActiveDiseaseGuidesAsync(
+            IReadOnlyCollection<string> suspectedClassCodes,
+            DateTimeOffset evaluatedAt,
+            CancellationToken cancellationToken)
+        {
+            if (suspectedClassCodes.Count == 0 || !dbContext.Database.IsRelational())
+            {
+                return Task.FromResult(new List<DiseaseGuideItem>());
+            }
+
+            var codes = suspectedClassCodes
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => c.Trim().ToUpperInvariant())
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            if (codes.Length == 0)
+            {
+                return Task.FromResult(new List<DiseaseGuideItem>());
+            }
+
+            return dbContext.Database.SqlQuery<DiseaseGuideItem>($"""
+                SELECT g.id AS "GuidanceId",
+                       g.code AS "Code",
+                       g.version_number AS "VersionNumber",
+                       g.suspected_class_code AS "SuspectedClassCode",
+                       g.source_title AS "SourceTitle",
+                       g.source_reference AS "SourceReference",
+                       g.guidance_text AS "GuidanceText"
+                FROM plant.sourced_guidance g
+                JOIN plant.plant_conditions c
+                  ON c.id = g.plant_condition_id
+                 AND c.revision_number = g.plant_condition_revision_number
+                WHERE c.is_active = TRUE
+                  AND c.plant_health_label_kind = 'SuspectedDisease'
+                  AND g.status = 'Active'
+                  AND g.effective_from <= {evaluatedAt}
+                  AND (g.effective_to IS NULL OR {evaluatedAt} < g.effective_to)
+                  AND UPPER(g.suspected_class_code) = ANY({codes})
+                ORDER BY g.suspected_class_code, g.code, g.version_number DESC
+                """).ToListAsync(cancellationToken);
+        }
+
         public async Task SaveCompletedRunAsync(
             AiProcessingJob aiJob,
             IReadOnlyCollection<MediaAsset> derivedAssets,

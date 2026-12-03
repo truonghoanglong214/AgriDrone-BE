@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Farms.Domain.Farms;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
@@ -89,9 +90,46 @@ internal sealed class V3OwnerSurveyResults(
             .Where(i => i.Id == proof.InvoiceRevisionId && i.SurveyOrderId == orderId &&
                 i.EvidenceFingerprint == proof.InvoiceFingerprint)
             .Select(i => i.VerifiedBillablePoleCount).SingleAsync(cancellationToken);
+        var guides = await ReadApprovedGuidesAsync(proof, findings, zones, cancellationToken);
         return new V3OwnerSurveyResult(Summary(proof), count, boundary, poles, approval.HealthAssessmentStatus,
             approval.LimitationNotice, findings, zones,
-            images.Where(image => image.IsAlbumImage).Select(image => image.MediaId).ToArray());
+            images.Where(image => image.IsAlbumImage).Select(image => image.MediaId).ToArray())
+        {
+            Guides = guides
+        };
+    }
+
+    private async Task<IReadOnlyList<V3OwnerSurveyGuide>> ReadApprovedGuidesAsync(
+        V3ResultReleaseProof proof, IReadOnlyList<V3OwnerSurveyFinding> findings, IReadOnlyList<V3OwnerSurveyZone> zones,
+        CancellationToken cancellationToken)
+    {
+        if (!proof.ScreensDisease || (findings.Count == 0 && zones.Count == 0) || !db.Database.IsRelational())
+            return [];
+
+        var selectedIds = zones.Where(z => z.GuidanceId is Guid).Select(z => z.GuidanceId!.Value).Distinct().ToArray();
+        var classCodes = findings.Select(f => ComboAnalysisV1Values.NormalizeSuspectedClassCode(f.SuspectedClassCode))
+            .Concat(zones.Select(z => ComboAnalysisV1Values.NormalizeSuspectedClassCode(z.SuspectedClassCode)))
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (selectedIds.Length == 0 && classCodes.Length == 0)
+            return [];
+
+        return await db.Database.SqlQuery<V3OwnerSurveyGuide>($"""
+            SELECT g.id AS "GuidanceId", g.code AS "Code", g.version_number AS "VersionNumber",
+                UPPER(g.suspected_class_code) AS "SuspectedClassCode",
+                g.source_title AS "SourceTitle", g.source_reference AS "SourceReference",
+                g.guidance_text AS "GuidanceText"
+            FROM plant.sourced_guidance g
+            JOIN plant.plant_conditions c ON c.code = UPPER(g.suspected_class_code)
+            WHERE (g.id = ANY({selectedIds}::uuid[]))
+               OR (c.is_active = TRUE AND c.plant_health_label_kind = 'SuspectedDisease'
+                   AND g.status = 'Active'
+                   AND g.effective_from <= {proof.PublishedAt}
+                   AND (g.effective_to IS NULL OR {proof.PublishedAt} < g.effective_to)
+                   AND UPPER(g.suspected_class_code) = ANY({classCodes}))
+            ORDER BY UPPER(g.suspected_class_code), g.code, g.version_number DESC
+            """).ToListAsync(cancellationToken);
     }
 
     public async Task<V3OwnerSurveyComparison?> CompareAsync(
