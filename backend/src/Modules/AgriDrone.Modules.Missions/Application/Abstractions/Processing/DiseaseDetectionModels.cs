@@ -33,6 +33,18 @@ public sealed record ImageInferenceOutcome(
     string? ErrorMessage = null);
 
 /// <summary>
+/// General sourced guidance matched to suspected disease classes detected in this run.
+/// </summary>
+public sealed record DiseaseGuideItem(
+    Guid GuidanceId,
+    string Code,
+    int VersionNumber,
+    string SuspectedClassCode,
+    string SourceTitle,
+    string SourceReference,
+    string GuidanceText);
+
+/// <summary>
 /// Result of running disease detection across mission photos.
 /// </summary>
 public sealed record DetectMissionDiseasesResult(
@@ -48,4 +60,5 @@ public sealed record DetectMissionDiseasesResult(
     string? ErrorMessage = null,
     IReadOnlyList<ImageInferenceOutcome>? ImageOutcomes = null,
     Guid? JobId = null,
-    int? SourceRevision = null);
+    int? SourceRevision = null,
+    IReadOnlyList<DiseaseGuideItem>? Guides = null);

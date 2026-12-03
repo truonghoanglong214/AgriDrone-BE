@@ -5,7 +5,8 @@ public enum CaptureCancellationDecisionKind
     CustomerBeforeCapture,
     CustomerAfterAcceptableCapture,
     OperationalPostponement,
-    ServiceFailure
+    ServiceFailure,
+    CustomerViolation
 }
 
 public record PrepareCaptureAttemptRequest(

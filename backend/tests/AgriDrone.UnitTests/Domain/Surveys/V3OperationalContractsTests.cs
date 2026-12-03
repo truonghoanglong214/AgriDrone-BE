@@ -615,6 +615,56 @@ public sealed class V3OperationalContractsTests
     }
 
     [Fact]
+    public void CustomerViolationCancellationRetainsDepositAndNeverRefunds()
+    {
+        var orderId = Guid.NewGuid();
+        var requesterId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var fullyRefundablePolicy = PinnedCancellationPolicyTerms.Create(
+            CancellationPolicyId,
+            versionNumber: 1,
+            refundableBeforeCapture: true,
+            retainDepositAfterCapture: true,
+            allowedFreeNoShowReschedules: 1,
+            operationalPostponementRefundable: true,
+            serviceFailureRefundable: true);
+
+        var retained = SurveyCancellationDecision.Create(
+            Guid.NewGuid(), orderId, 2, requesterId, adminId,
+            fullyRefundablePolicy, CancellationDecisionKind.CustomerViolation,
+            "CUSTOMER_TERMS_VIOLATION", "Customer refused garden access",
+            confirmedReceiptsAmount: 5_000m,
+            completedRefundsAmount: 0m,
+            activeRefundReservationsAmount: 0m,
+            pinnedDepositAmount: 5_000m,
+            retainedAmount: 5_000m,
+            refundAmount: 0m,
+            currency: "VND",
+            payloadFingerprint: "fingerprint-customer-violation",
+            createdAt: Now);
+        Assert.Equal(CancellationDecisionKind.CustomerViolation, retained.DecisionKind);
+        Assert.Equal(5_000m, retained.RetainedAmount);
+        Assert.Equal(0m, retained.RefundAmount);
+        Assert.Null(retained.InputApprovalEvidenceId);
+
+        var refundError = Assert.Throws<SurveyDomainException>(() =>
+            SurveyCancellationDecision.Create(
+                Guid.NewGuid(), orderId, 2, requesterId, adminId,
+                fullyRefundablePolicy, CancellationDecisionKind.CustomerViolation,
+                "CUSTOMER_TERMS_VIOLATION", "Refund must never be allowed",
+                confirmedReceiptsAmount: 5_000m,
+                completedRefundsAmount: 0m,
+                activeRefundReservationsAmount: 0m,
+                pinnedDepositAmount: 5_000m,
+                retainedAmount: 0m,
+                refundAmount: 5_000m,
+                currency: "VND",
+                payloadFingerprint: "fingerprint-customer-violation-refund",
+                createdAt: Now));
+        Assert.Equal(CancellationDomainErrorCodes.PolicyDoesNotPermitRefund, refundError.Code);
+    }
+
+    [Fact]
     public void SurveyRefundObligationFollowsStrictLifecycle()
     {
         var orderId = Guid.NewGuid();

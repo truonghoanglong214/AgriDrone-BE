@@ -5,5 +5,6 @@ public enum CancellationDecisionKind
     CustomerBeforeCapture,
     CustomerAfterAcceptableCapture,
     OperationalPostponement,
-    ServiceFailure
+    ServiceFailure,
+    CustomerViolation
 }

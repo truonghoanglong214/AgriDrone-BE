@@ -581,7 +581,10 @@ internal sealed class MissionDiseaseJobProcessor(
                     trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
                     missionObservedAt, matched.Prepared);
 
-                var finalResult = result with { JobId = aiJob.Id, SourceRevision = version };
+                var detectedClassCodes = ExtractDetectedSuspectedClassCodes(result);
+                var guides = await session.ListActiveDiseaseGuidesAsync(detectedClassCodes, completedAt, ct);
+
+                var finalResult = result with { JobId = aiJob.Id, SourceRevision = version, Guides = guides };
                 await session.SaveCompletedRunAsync(
                     aiJob,
                     derived.Assets,
@@ -639,7 +642,10 @@ internal sealed class MissionDiseaseJobProcessor(
                     trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
                     missionObservedAt, matched.Prepared);
 
-                var finalResult = result with { JobId = aiJob.Id, SourceRevision = version };
+                var detectedClassCodes = ExtractDetectedSuspectedClassCodes(result);
+                var guides = await session.ListActiveDiseaseGuidesAsync(detectedClassCodes, completedAt, ct);
+
+                var finalResult = result with { JobId = aiJob.Id, SourceRevision = version, Guides = guides };
                 await session.SaveCompletedRunAsync(
                     aiJob,
                     derived.Assets,
@@ -756,6 +762,27 @@ internal sealed class MissionDiseaseJobProcessor(
             MatchConf: matchConf);
     }
 
+    private static bool IsSuspectedDiseaseLabel(string? label) =>
+        !string.IsNullOrWhiteSpace(label) &&
+        (label.StartsWith("Disease", StringComparison.OrdinalIgnoreCase) ||
+         !label.StartsWith("Healthy", StringComparison.OrdinalIgnoreCase));
+
+    private static string[] ExtractDetectedSuspectedClassCodes(DetectMissionDiseasesResult result)
+    {
+        var rawLabels = result.DiseaseSummary
+            .Where(kv => kv.Value > 0)
+            .Select(kv => kv.Key)
+            .Concat(result.Detections.Select(d => d.ClassName));
+
+        return rawLabels
+            .Where(IsSuspectedDiseaseLabel)
+            .Select(ComboAnalysisV1Values.NormalizeSuspectedClassCode)
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(code => code, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     private static Task<List<PlantMatchTarget>> LoadMatchTargetsAsync(
         IMissionDiseaseJobSaveSession session,
         Guid farmId,
@@ -791,8 +818,7 @@ internal sealed class MissionDiseaseJobProcessor(
 
         foreach (var detection in detections)
         {
-            var isDisease = detection.ClassName.StartsWith("Disease", StringComparison.OrdinalIgnoreCase) ||
-                            (!detection.ClassName.StartsWith("Healthy", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(detection.ClassName));
+            var isDisease = IsSuspectedDiseaseLabel(detection.ClassName);
 
             var match = MatchDetectionToPoles(detection.Lat, detection.Lon, farmPlants, matchingToleranceM);
 

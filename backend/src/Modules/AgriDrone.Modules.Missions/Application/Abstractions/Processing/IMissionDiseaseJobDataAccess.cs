@@ -164,6 +164,11 @@ internal interface IMissionDiseaseJobSaveSession
         Guid farmId,
         CancellationToken cancellationToken);
 
+    Task<List<DiseaseGuideItem>> ListActiveDiseaseGuidesAsync(
+        IReadOnlyCollection<string> suspectedClassCodes,
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken);
+
     Task SaveCompletedRunAsync(
         AiProcessingJob aiJob,
         IReadOnlyCollection<MediaAsset> derivedAssets,
