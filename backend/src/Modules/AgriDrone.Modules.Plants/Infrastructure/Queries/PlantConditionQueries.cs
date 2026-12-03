@@ -24,6 +24,7 @@ internal sealed class PlantConditionQueries(
                 condition.ConditionType,
                 condition.Description,
                 condition.RevisionNumber,
+                condition.Version,
                 condition.PlantHealthLabelKind,
                 condition.DatasetVersion,
                 condition.AnnotationRuleVersion,

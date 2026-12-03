@@ -10,6 +10,7 @@ public sealed record PlantConditionCatalogResponse(
     ConditionType ConditionType,
     string? Description,
     int RevisionNumber,
+    long Version,
     PlantHealthLabelKind? PlantHealthLabelKind = null,
     string? DatasetVersion = null,
     string? AnnotationRuleVersion = null,

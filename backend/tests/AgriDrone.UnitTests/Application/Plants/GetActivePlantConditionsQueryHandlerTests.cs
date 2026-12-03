@@ -17,7 +17,8 @@ public sealed class GetActivePlantConditionsQueryHandlerTests
             ScientificName: null,
             ConditionType.AbioticDamage,
             "Sun damage",
-            RevisionNumber: 2);
+            RevisionNumber: 2,
+            Version: 7);
         var queries = new FakePlantConditionQueries([expected]);
         var handler = new GetActivePlantConditionsQueryHandler(queries);
 

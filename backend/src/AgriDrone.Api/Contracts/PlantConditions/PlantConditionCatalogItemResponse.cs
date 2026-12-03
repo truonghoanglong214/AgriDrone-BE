@@ -11,4 +11,5 @@ public sealed record PlantConditionCatalogItemResponse(
     PlantHealthLabelKindValue? PlantHealthLabelKind,
     string? DatasetVersion,
     string? AnnotationRuleVersion,
-    string? TeamLabelLimitation);
+    string? TeamLabelLimitation,
+    long Version);

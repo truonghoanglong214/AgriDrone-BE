@@ -57,7 +57,8 @@ public sealed class PlantCatalogController(
                 : null,
             response.DatasetVersion,
             response.AnnotationRuleVersion,
-            response.TeamLabelLimitation);
+            response.TeamLabelLimitation,
+            response.Version);
 
     private static PlantConditionTypeValue MapConditionType(
         ConditionType conditionType) =>
