@@ -194,7 +194,7 @@ public sealed class ComboSnapReviewTests
     }
 
     [Fact]
-    public void ValidateWhenTwoSameClassFindingsClaimSamePoleWithSnapFailsWithSnapConflict()
+    public void ValidateWhenTwoSameClassFindingsClaimSamePoleWithSnapSucceeds()
     {
         var existingFindingId = Guid.NewGuid();
         var snappedFindingId = Guid.NewGuid();
@@ -213,8 +213,7 @@ public sealed class ComboSnapReviewTests
             new Dictionary<Guid, ComboSnapTargetPoint> { [profileId] = new(profileId, 10.75001, 106.66000) },
             new HashSet<Guid> { EvidenceId });
 
-        Assert.True(result.IsFailure);
-        Assert.Equal("ComboReview.SnapConflict", result.Error.Code);
+        Assert.True(result.IsSuccess);
     }
 
     [Fact]

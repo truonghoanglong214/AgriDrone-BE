@@ -33,7 +33,7 @@ public static class ComboSnapReviewValidator
             decisionByFinding.TryAdd(fd.FindingId, fd);
         }
 
-        // 1. Validate individual snapped findings against all SNAP prerequisites
+        // Validate individual snapped findings against all SNAP prerequisites.
         foreach (var fd in findingDecisions)
         {
             if (!fd.ReviewedPlantProfileId.HasValue)
@@ -114,48 +114,6 @@ public static class ComboSnapReviewValidator
                 return Result.Failure(AppError.Validation(
                     "ComboReview.SnapTooFar",
                     $"Finding '{finding.FindingId}' is {distanceMeters:F2}m away from pole '{targetProfileId}', exceeding the {maxSnapDistanceMeters:F1}m snap threshold."));
-            }
-        }
-
-        // 2. Enforce uniqueness of (effectiveProfileId, suspectedClassCode) whenever a SNAP participates
-        var claimsByProfileAndClass = new Dictionary<(Guid ProfileId, string ClassCode), (Guid FindingId, bool IsSnapped)>();
-        foreach (var fd in findingDecisions)
-        {
-            if (!string.Equals(
-                    SurveyComboReviewRevision.CanonicalizeFindingDecision(fd.Decision),
-                    SurveyComboReviewRevision.FindingDecisionAccept,
-                    StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (!findingsById.TryGetValue(fd.FindingId, out var finding))
-            {
-                continue;
-            }
-
-            var effectiveProfileId = fd.ReviewedPlantProfileId ?? finding.PlantProfileId;
-            if (!effectiveProfileId.HasValue || effectiveProfileId.Value == Guid.Empty)
-            {
-                continue;
-            }
-
-            var normalizedClass = ComboAnalysisV1Values.NormalizeSuspectedClassCode(finding.SuspectedClassCode);
-            var key = (effectiveProfileId.Value, normalizedClass);
-            var isSnapped = fd.ReviewedPlantProfileId.HasValue;
-
-            if (claimsByProfileAndClass.TryGetValue(key, out var existing))
-            {
-                if (isSnapped || existing.IsSnapped)
-                {
-                    return Result.Failure(AppError.Validation(
-                        "ComboReview.SnapConflict",
-                        $"Multiple accepted '{normalizedClass}' findings ('{existing.FindingId}' and '{fd.FindingId}') cannot be assigned to the same pole '{effectiveProfileId.Value}'."));
-                }
-            }
-            else
-            {
-                claimsByProfileAndClass[key] = (fd.FindingId, isSnapped);
             }
         }
 
