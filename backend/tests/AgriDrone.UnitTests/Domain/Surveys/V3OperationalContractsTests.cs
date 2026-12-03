@@ -563,23 +563,22 @@ public sealed class V3OperationalContractsTests
         Assert.Equal(CancellationDecisionKind.CustomerAfterAcceptableCapture, validRetained.DecisionKind);
 
         var nonRetainingPolicy = PinnedCancellationPolicyTerms.Create(
-            Guid.NewGuid(), 2, true, false, 1, true, true);
-        var policyError = Assert.Throws<SurveyDomainException>(() =>
-            SurveyCancellationDecision.Create(
-                Guid.NewGuid(), orderId, 2, requesterId, decisionActorId,
-                nonRetainingPolicy, CancellationDecisionKind.CustomerAfterAcceptableCapture,
-                "AFTER_CAPTURE_CANCEL", "Customer decided not to proceed",
-                confirmedReceiptsAmount: 10_000m,
-                completedRefundsAmount: 0m,
-                activeRefundReservationsAmount: 0m,
-                pinnedDepositAmount: 5_000m,
-                retainedAmount: 5_000m,
-                refundAmount: 5_000m,
-                currency: "VND",
-                payloadFingerprint: "fingerprint-policy-retention-denied",
-                createdAt: Now,
-                inputApprovalEvidenceId: inputEvidenceId));
-        Assert.Equal(CancellationDomainErrorCodes.PolicyDoesNotPermitRetention, policyError.Code);
+            Guid.NewGuid(), 2, false, false, 1, false, false);
+        var retainedWithoutRefund = SurveyCancellationDecision.Create(
+            Guid.NewGuid(), orderId, 2, requesterId, decisionActorId,
+            nonRetainingPolicy, CancellationDecisionKind.OperationalPostponement,
+            "CUSTOMER_VIOLATION", "Customer breached terms; retain deposit without refund",
+            confirmedReceiptsAmount: 5_000m,
+            completedRefundsAmount: 0m,
+            activeRefundReservationsAmount: 0m,
+            pinnedDepositAmount: 5_000m,
+            retainedAmount: 5_000m,
+            refundAmount: 0m,
+            currency: "VND",
+            payloadFingerprint: "fingerprint-policy-retention-allowed",
+            createdAt: Now);
+        Assert.Equal(5_000m, retainedWithoutRefund.RetainedAmount);
+        Assert.Equal(0m, retainedWithoutRefund.RefundAmount);
 
         var nonRefundableBeforeCapturePolicy = PinnedCancellationPolicyTerms.Create(
             Guid.NewGuid(), 3, false, true, 1, true, true);

@@ -110,7 +110,7 @@ public sealed class SurveyCancellationDecision : Entity
             _ => false
         };
 
-        if (!policyAllowsRefund && unreserved > 0)
+        if (refundAmount > 0 && !policyAllowsRefund)
         {
             throw new SurveyDomainException(
                 CancellationDomainErrorCodes.PolicyDoesNotPermitRefund,
@@ -120,23 +120,12 @@ public sealed class SurveyCancellationDecision : Entity
         var isAcceptableCaptureCancellation =
             decisionKind == CancellationDecisionKind.CustomerAfterAcceptableCapture;
 
-        if (retainedAmount > 0 &&
-            (!isAcceptableCaptureCancellation || !policyTerms.RetainDepositAfterCapture))
+        if (isAcceptableCaptureCancellation &&
+            (!inputApprovalEvidenceId.HasValue || inputApprovalEvidenceId.Value == Guid.Empty))
         {
             throw new SurveyDomainException(
-                CancellationDomainErrorCodes.PolicyDoesNotPermitRetention,
-                $"Pinned cancellation policy does not permit retention for '{decisionKind}'.");
-        }
-
-        if (isAcceptableCaptureCancellation)
-        {
-            if (!inputApprovalEvidenceId.HasValue || inputApprovalEvidenceId.Value == Guid.Empty)
-            {
-                throw new SurveyDomainException(
-                    CancellationDomainErrorCodes.RetentionRequiresAcceptableCapture,
-                    "Retaining deposit on cancellation requires verified acceptable capture / input approval evidence.");
-            }
-
+                CancellationDomainErrorCodes.RetentionRequiresAcceptableCapture,
+                "Retaining deposit on cancellation requires verified acceptable capture / input approval evidence.");
         }
 
         var maxRetention = Math.Min(pinnedDepositAmount, unreserved);
