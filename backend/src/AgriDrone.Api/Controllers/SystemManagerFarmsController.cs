@@ -256,5 +256,6 @@ public sealed class SystemManagerFarmsController(ISender sender) : ControllerBas
                     response.PublishedBaseMap.SourceSurveyOrderId,
                     response.PublishedBaseMap.PublishedAt,
                     response.PublishedBaseMap.PublishedBy,
-                    response.PublishedBaseMap.Version));
+                    response.PublishedBaseMap.Version),
+            GeoJsonGeometryMapper.FromPoint(response.CenterPoint));
 }

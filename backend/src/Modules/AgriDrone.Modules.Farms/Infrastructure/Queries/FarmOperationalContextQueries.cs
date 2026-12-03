@@ -26,7 +26,8 @@ internal sealed class FarmOperationalContextQueries(FarmsDbContext context)
                 f.Address,
                 Status = f.Status.ToString(),
                 f.AreaHectares,
-                f.Version
+                f.Version,
+                f.CenterPoint
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -94,6 +95,7 @@ internal sealed class FarmOperationalContextQueries(FarmsDbContext context)
             farm.Version,
             approvedBoundary,
             zones,
-            publishedBaseMap);
+            publishedBaseMap,
+            farm.CenterPoint);
     }
 }

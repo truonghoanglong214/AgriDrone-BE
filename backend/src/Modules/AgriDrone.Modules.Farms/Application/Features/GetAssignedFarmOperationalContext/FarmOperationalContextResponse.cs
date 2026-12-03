@@ -13,7 +13,8 @@ public sealed record FarmOperationalContextResponse(
     long Version,
     ApprovedBoundarySummaryResponse? ApprovedBoundary,
     IReadOnlyList<OperationalZoneSummaryResponse> Zones,
-    PublishedBaseMapSummaryResponse? PublishedBaseMap);
+    PublishedBaseMapSummaryResponse? PublishedBaseMap,
+    Point? CenterPoint = null);
 
 public sealed record ApprovedBoundarySummaryResponse(
     Guid Id,

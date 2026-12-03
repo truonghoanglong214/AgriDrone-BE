@@ -111,7 +111,8 @@ public sealed class GetAssignedFarmOperationalContextHandlerTests
                 Guid.NewGuid(),
                 DateTimeOffset.UtcNow,
                 Guid.NewGuid(),
-                1));
+                1),
+            new Point(106.6907968, 10.8000769) { SRID = 4326 });
 
         var fixture = new TestFixture
         {
@@ -133,6 +134,9 @@ public sealed class GetAssignedFarmOperationalContextHandlerTests
         Assert.Single(result.Value.Zones);
         Assert.NotNull(result.Value.PublishedBaseMap);
         Assert.Equal(1, result.Value.PublishedBaseMap!.VersionNumber);
+        Assert.NotNull(result.Value.CenterPoint);
+        Assert.Equal(106.6907968, result.Value.CenterPoint!.X);
+        Assert.Equal(10.8000769, result.Value.CenterPoint.Y);
     }
 
     private sealed class TestFixture

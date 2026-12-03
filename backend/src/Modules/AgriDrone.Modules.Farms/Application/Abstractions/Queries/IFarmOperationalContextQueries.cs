@@ -21,7 +21,8 @@ public sealed record FarmOperationalContextDto(
     long Version,
     ApprovedBoundaryDto? ApprovedBoundary,
     IReadOnlyList<OperationalZoneDto> Zones,
-    PublishedBaseMapSummaryDto? PublishedBaseMap);
+    PublishedBaseMapSummaryDto? PublishedBaseMap,
+    Point? CenterPoint = null);
 
 public sealed record ApprovedBoundaryDto(
     Guid Id,
