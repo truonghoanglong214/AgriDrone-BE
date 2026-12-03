@@ -1,3 +1,4 @@
+using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Application.Features.Processing;
 using AgriDrone.Modules.Missions.Domain.Media;
@@ -350,7 +351,8 @@ internal sealed class MissionDiseaseJobDataAccess(
                   ON c.id = g.plant_condition_id
                  AND c.revision_number = g.plant_condition_revision_number
                 WHERE c.is_active = TRUE
-                  AND c.plant_health_label_kind = 'SuspectedDisease'
+                  AND (c.plant_health_label_kind = 'SuspectedDisease'
+                    OR (c.plant_health_label_kind = 'ConfusingNonDisease' AND c.code = {PlantHealthV4Values.SunburnClassCode}))
                   AND g.status = 'Active'
                   AND g.effective_from <= {evaluatedAt}
                   AND (g.effective_to IS NULL OR {evaluatedAt} < g.effective_to)

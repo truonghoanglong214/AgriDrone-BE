@@ -1,3 +1,4 @@
+using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.Modules.Plants.Application.Abstractions.Queries;
 using AgriDrone.Modules.Plants.Application.Features.GetPlantHealthMasterData;
 using AgriDrone.Modules.Plants.Domain.Conditions;
@@ -44,8 +45,9 @@ internal sealed class PlantHealthMasterDataQueries(PlantsDbContext context)
                 item.PlantConditionRevisionNumber != null &&
                 item.PlantCondition != null &&
                 item.PlantCondition.IsActive &&
-                item.PlantCondition.PlantHealthLabelKind ==
-                    PlantHealthLabelKind.SuspectedDisease &&
+                (item.PlantCondition.PlantHealthLabelKind == PlantHealthLabelKind.SuspectedDisease ||
+                    (item.PlantCondition.PlantHealthLabelKind == PlantHealthLabelKind.ConfusingNonDisease &&
+                        item.PlantCondition.Code == PlantHealthV4Values.SunburnClassCode)) &&
                 item.Status == SourcedGuidanceStatus.Active &&
                 item.EffectiveFrom <= evaluatedAt &&
                 (!item.EffectiveTo.HasValue || evaluatedAt < item.EffectiveTo.Value))
@@ -60,7 +62,7 @@ internal sealed class PlantHealthMasterDataQueries(PlantsDbContext context)
             guidance,
             evaluatedAt,
             "PRELIMINARY",
-            "Team-labelled suspected classes only; this catalogue does not represent an expert diagnosis.");
+            "Team labels support preliminary screening and do not represent an expert diagnosis.");
     }
 
     public async Task<IReadOnlyList<SourcedGuidanceResponse>> GetGuidanceHistoryAsync(

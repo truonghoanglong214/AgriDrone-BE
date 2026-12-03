@@ -123,7 +123,9 @@ internal sealed class V3OwnerSurveyResults(
             FROM plant.sourced_guidance g
             JOIN plant.plant_conditions c ON c.code = UPPER(g.suspected_class_code)
             WHERE (g.id = ANY({selectedIds}::uuid[]))
-               OR (c.is_active = TRUE AND c.plant_health_label_kind = 'SuspectedDisease'
+               OR (c.is_active = TRUE
+                   AND (c.plant_health_label_kind = 'SuspectedDisease'
+                       OR (c.plant_health_label_kind = 'ConfusingNonDisease' AND c.code = {PlantHealthV4Values.SunburnClassCode}))
                    AND g.status = 'Active'
                    AND g.effective_from <= {proof.PublishedAt}
                    AND (g.effective_to IS NULL OR {proof.PublishedAt} < g.effective_to)

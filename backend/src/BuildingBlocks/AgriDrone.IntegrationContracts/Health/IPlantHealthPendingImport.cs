@@ -38,5 +38,6 @@ public static class PlantHealthV4Values
 {
     public const string ResultNature = "PRELIMINARY_SUSPECTED";
     public const string ClassificationNature = "SUSPECTED";
+    public const string SunburnClassCode = "SUNBURN";
     public const decimal BoundaryReviewThresholdMeters = 1m;
 }

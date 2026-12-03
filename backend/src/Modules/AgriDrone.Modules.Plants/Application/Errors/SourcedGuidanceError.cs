@@ -9,7 +9,7 @@ public static class SourcedGuidanceError
 
     public static AppError InvalidSuspectedClass() => AppError.Validation(
         "SourcedGuidance.InvalidSuspectedClass",
-        "Guidance must reference an active team-labelled suspected-disease class.");
+        "Guidance must reference an active suspected-disease or sunburn label.");
 
     public static AppError VersionConflict() => AppError.Conflict(
         "SourcedGuidance.VersionConflict",

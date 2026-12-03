@@ -1,3 +1,5 @@
+using AgriDrone.IntegrationContracts.Health;
+
 namespace AgriDrone.Modules.Plants.Domain.Conditions;
 
 public static class PlantHealthLabelPolicy
@@ -27,6 +29,10 @@ public static class PlantHealthLabelPolicy
 
     public static IReadOnlySet<string> SuspectedDiseaseCodes => BaselineSuspectedDiseaseCodes;
     public static IReadOnlySet<string> ConfusingNonDiseaseCodes => BaselineConfusingNonDiseaseCodes;
+
+    public static bool SupportsGuidance(string code, PlantHealthLabelKind? kind) =>
+        kind == PlantHealthLabelKind.SuspectedDisease ||
+        (kind == PlantHealthLabelKind.ConfusingNonDisease && code == PlantHealthV4Values.SunburnClassCode);
 
     public static bool IsAllowed(string code, PlantHealthLabelKind kind)
     {

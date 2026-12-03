@@ -11,6 +11,22 @@ public sealed class PlantHealthMasterDataTests
         new(2026, 10, 17, 8, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("BROWN_SPOT", PlantHealthLabelKind.SuspectedDisease, true)]
+    [InlineData("SUNBURN", PlantHealthLabelKind.ConfusingNonDisease, true)]
+    [InlineData("MECHANICAL_SCAR", PlantHealthLabelKind.ConfusingNonDisease, false)]
+    public void GuidanceEligibilityPreservesTheLabelKind(string code, PlantHealthLabelKind kind, bool expected)
+    {
+        var label = new PlantHealthLabelResponse(
+            Guid.NewGuid(), code, code, null, ConditionType.Other, kind, 1,
+            PlantHealthLabelPolicy.DatasetVersion,
+            PlantHealthLabelPolicy.AnnotationRuleVersion,
+            PlantHealthLabelPolicy.TeamLabelLimitation);
+
+        Assert.Equal(expected, label.CanCreateGuidance);
+        Assert.Equal(kind, label.LabelKind);
+    }
+
+    [Theory]
     [InlineData("BROWN_SPOT")]
     [InlineData("ANTHRACNOSE")]
     public void LockedSuspectedDiseaseClassesCarryTeamLabelProvenance(string code)

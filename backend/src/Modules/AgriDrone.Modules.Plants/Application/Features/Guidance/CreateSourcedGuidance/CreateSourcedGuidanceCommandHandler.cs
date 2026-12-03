@@ -38,7 +38,7 @@ internal sealed class CreateSourcedGuidanceCommandHandler(
             command.PlantConditionId,
             cancellationToken);
         if (condition is null || !condition.IsActive ||
-            condition.PlantHealthLabelKind != PlantHealthLabelKind.SuspectedDisease)
+            !PlantHealthLabelPolicy.SupportsGuidance(condition.Code, condition.PlantHealthLabelKind))
         {
             return Result.Failure<SourcedGuidanceResponse>(
                 SourcedGuidanceError.InvalidSuspectedClass());

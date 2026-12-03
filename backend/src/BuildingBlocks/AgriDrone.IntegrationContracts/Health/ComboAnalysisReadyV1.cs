@@ -92,7 +92,7 @@ public static class ComboAnalysisV1Values
         var normalized = (label ?? string.Empty).Trim().Replace(' ', '_').ToUpperInvariant();
         return normalized switch
         {
-            "SUNBURN" or "SUN_BURN" or "DISEASE_SUN_BURN" => "SUNBURN",
+            PlantHealthV4Values.SunburnClassCode or "SUN_BURN" or "DISEASE_SUN_BURN" => PlantHealthV4Values.SunburnClassCode,
             "BROWN_SPOT" or "DISEASE_BROWN_SPOT" => "BROWN_SPOT",
             "ANTHRACNOSE" or "DISEASE_ANTHRACNOSE" => "ANTHRACNOSE",
             _ => normalized.StartsWith("DISEASE_", StringComparison.Ordinal)

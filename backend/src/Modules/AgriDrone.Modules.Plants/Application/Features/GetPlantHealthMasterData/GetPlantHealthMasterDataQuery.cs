@@ -25,7 +25,10 @@ public sealed record PlantHealthLabelResponse(
     int RevisionNumber,
     string DatasetVersion,
     string AnnotationRuleVersion,
-    string TeamLabelLimitation);
+    string TeamLabelLimitation)
+{
+    public bool CanCreateGuidance => PlantHealthLabelPolicy.SupportsGuidance(Code, LabelKind);
+}
 
 public sealed record SourcedGuidanceResponse(
     Guid Id,
