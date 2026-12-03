@@ -26,7 +26,7 @@ public sealed class FinancialReportTests
     public void InvalidMonthIsRejected(int month) => Assert.Throws<ArgumentOutOfRangeException>(() => FinancialReportPeriod.Create(2026, month));
 
     [Fact]
-    public void ExcessReturnDoesNotReduceServiceRevenue()
+    public void NonComplaintRefundObligationsAreIgnoredByReport()
     {
         var rows = BaseRows();
         rows.Add(Row(3, "original_service_publication", new { amount = 60000, published_at = "2026-11-04T00:00:00Z" }));
@@ -34,10 +34,12 @@ public sealed class FinancialReportTests
         rows.Add(Row(5, "survey_refund_obligations", new { amount = 40000, completed_at = "2026-11-05T00:00:00Z", origin_kind = "OVERPAYMENT" }));
         var line = Calculate(rows);
         Assert.Equal(60000m, line.PublishedServiceValue - line.ServiceRefunds);
-        Assert.Equal(20000m, line.NetRevenue);
-        Assert.Equal(40000m, line.OverpaymentRefunds);
-        Assert.Equal(60000m, line.CashReceipts - line.CashRefunds);
+        Assert.Equal(60000m, line.NetRevenue);
+        Assert.Equal(0m, line.OverpaymentRefunds);
+        Assert.Equal(0m, line.CompletedRefunds);
+        Assert.Equal(100000m, line.CashReceipts - line.CashRefunds);
         Assert.Equal(0m, line.RefundableExcess);
+        Assert.Equal(0m, line.RefundPayable);
     }
 
     [Fact]
@@ -89,10 +91,11 @@ public sealed class FinancialReportTests
     }
 
     [Fact]
-    public void PendingRefundDoesNotChangeCash()
+    public void PendingComplaintRefundCountsAsRefundPayableWithoutChangingCash()
     {
         var rows = BaseRows();
-        rows.Add(Row(3, "survey_refund_obligations", new { amount = 10000, status = "RESERVED", origin_kind = "OVERPAYMENT" }));
+        rows.Add(Row(3, "quality_refund_cases", new { approved_amount = 10000, status = "Approved" }));
+        rows.Add(Row(4, "survey_refund_obligations", new { amount = 5000, status = "RESERVED", origin_kind = "OVERPAYMENT" }));
         var line = Calculate(rows);
         Assert.Equal(0m, line.CashRefunds);
         Assert.Equal(10000m, line.RefundPayable);
@@ -194,8 +197,9 @@ public sealed class FinancialReportTests
 
         var line = Calculate(rows);
 
-        Assert.Equal(5000m, line.OverpaymentRefunds);
-        Assert.Equal(5000m + expectedReversalCash, line.CashRefunds);
+        Assert.Equal(0m, line.OverpaymentRefunds);
+        Assert.Equal(0m, line.CompletedRefunds);
+        Assert.Equal((decimal)expectedReversalCash, line.CashRefunds);
         Assert.Equal((decimal)expectedReversalCash, line.FundingReversals);
         Assert.Equal((decimal)expectedDepositsHeld, line.DepositsHeld);
         Assert.Equal(needsReconciliation, line.NeedsReconciliation);

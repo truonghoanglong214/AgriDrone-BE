@@ -39,40 +39,43 @@ internal static class FinancialReportCalculator
         var received = receipts.Sum(x => x.Money("amount")) + payments.Sum(x => x.Money("amount"));
         var cashIn = receipts.Where(x => period.Contains(x.Time("received_at"))).Sum(x => x.Money("amount")) +
             payments.Where(x => period.Contains(x.Time("confirmed_at"))).Sum(x => x.Money("amount"));
-        var refunds = latest.Where(x => x.Source == "survey_refund_obligations").ToArray();
-        var completed = refunds.Where(x => x.Time("completed_at") is not null).ToArray();
+        var complaintRefunds = latest
+            .Where(x => x.Source == "survey_refund_obligations" && IsComplaintRefund(x))
+            .ToArray();
+        var completed = complaintRefunds.Where(x => x.Time("completed_at") is not null).ToArray();
         var quality = latest.Where(x => x.Source == "quality_refund_cases" && x.Time("transferred_at") is not null &&
             !completed.Any(r => r.Text("origin_decision_id") == x.SourceId.ToString())).ToArray();
         var reversals = latest.Where(x => x.Source == "survey_funding_reversals").ToArray();
         reconciles |= receipts.Any(r => string.Equals(r.Text("requires_reconciliation"), "true", StringComparison.OrdinalIgnoreCase)) ||
             reversals.Any(r => r.Text("cash_amount") is not null && r.Text("funding_receipt_id") is null);
         var completedInPeriod = completed.Where(x => period.Contains(x.Time("completed_at"))).ToArray();
-        var overpayment = completedInPeriod.Where(x => x.Text("origin_kind") is "OVERPAYMENT" or "Overpayment").Sum(x => x.Money("amount"));
-        var cancellation = completedInPeriod.Where(x => x.Text("origin_kind") is "CANCELLATION_RETURN" or "CancellationReturn").Sum(x => x.Money("amount"));
-        var serviceFailure = completedInPeriod.Where(x => x.Text("origin_kind") is "SERVICE_FAILURE" or "ServiceFailure").Sum(x => x.Money("amount"));
-        var complaint = completedInPeriod.Where(x => x.Text("origin_kind") is "COMPLAINT_REFUND" or "ComplaintRefund").Sum(x => x.Money("amount"));
+        var overpayment = 0m;
+        var cancellation = 0m;
+        var serviceFailure = 0m;
+        var complaint = completedInPeriod.Sum(x => x.Money("amount"));
         var legacyComplaint = quality.Where(x => period.Contains(x.Time("transferred_at"))).Sum(x => x.Money("approved_amount"));
-        var completedBankRefunds = completedInPeriod.Sum(x => x.Money("amount"));
-        var unclassified = completedBankRefunds - overpayment - cancellation - serviceFailure - complaint;
+        var completedBankRefunds = complaint;
+        var unclassified = 0m;
         var reversedDepositCash = reversals.Sum(ReconciledReversalCash);
         var refunded = completed.Sum(x => x.Money("amount")) + quality.Sum(x => x.Money("approved_amount")) + reversedDepositCash;
         var cashOut = completedBankRefunds + legacyComplaint +
             reversals.Where(x => period.Contains(x.Time("occurred_at"))).Sum(ReconciledReversalCash);
         var serviceRefunds = complaint + legacyComplaint;
-        reconciles |= unclassified != 0;
         // A service-value refund requires a known original publication, otherwise reconcile it separately.
         if (sale is null && serviceRefunds > 0) { reconciles = true; serviceRefunds = 0; }
         var retentions = latest.Where(x => x.Source == "cancellation_retentions").ToArray();
         var retained = retentions.Sum(x => x.Money("amount"));
         var netFunding = Math.Max(0, received - refunded - retained);
-        var excess = unpriced ? 0 : Math.Max(0, netFunding - total);
+        var excess = 0m;
         var receivedDeposits = receipts.Where(x => x.Text("deposit_obligation_id") is not null).Sum(x => x.Money("amount")) +
             payments.Where(x => x.Text("purpose") == "BaselineDeposit").Sum(x => x.Money("amount"));
         var remainingDeposits = Math.Max(0, receivedDeposits - reversedDepositCash - retained);
-        var held = !released && !cancelled ? Math.Min(remainingDeposits, netFunding - excess) : 0;
-        var payable = refunds.Where(x => x.Time("completed_at") is null &&
-            !string.Equals(x.Text("status"), "CANCELLED", StringComparison.OrdinalIgnoreCase)).Sum(x => x.Money("amount")) + latest.Where(x => x.Source == "quality_refund_cases" &&
-                x.Text("status") == "Approved" && !refunds.Any(r => r.Text("origin_decision_id") == x.SourceId.ToString()))
+        var held = !released && !cancelled ? Math.Min(remainingDeposits, netFunding) : 0;
+        var payable = complaintRefunds.Where(x => x.Time("completed_at") is null &&
+            !string.Equals(x.Text("status"), "CANCELLED", StringComparison.OrdinalIgnoreCase)).Sum(x => x.Money("amount")) +
+            latest.Where(x => x.Source == "quality_refund_cases" &&
+                string.Equals(x.Text("status"), "Approved", StringComparison.OrdinalIgnoreCase) &&
+                !complaintRefunds.Any(r => r.Text("origin_decision_id") == x.SourceId.ToString()))
                 .Sum(x => x.Money("approved_amount"));
         // Complaint refunds do not manufacture new arrears against an already released invoice.
         var outstanding = !cancelled && !released && !unpriced ? Math.Max(0, total - netFunding) : 0;
@@ -135,4 +138,7 @@ internal static class FinancialReportCalculator
         reversal.Text("cash_amount") is null
             ? reversal.Money("amount")
             : reversal.Text("funding_receipt_id") is not null ? reversal.Money("cash_amount") : 0;
+
+    private static bool IsComplaintRefund(FinancialHistoryRow row) =>
+        row.Text("origin_kind") is "COMPLAINT_REFUND" or "ComplaintRefund";
 }

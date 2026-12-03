@@ -401,27 +401,6 @@ internal sealed class SurveySettlementReleaseCoordinator(
                     currency: invoice.Currency);
             }
 
-            SurveyOverpaymentReservationPlan? overpayment = null;
-            if (settlement.ExcessAmount > 0m)
-            {
-                var planResult = funding.PlanOverpaymentReservations(
-                    invoice.TotalAmount,
-                    originDecisionId: invoice.Id,
-                    invoice.Currency);
-                if (planResult.IsFailure)
-                {
-                    await tx.RollbackAsync(cancellationToken);
-                    return EvaluateSurveySettlementReleaseResult.ReconciliationHold(
-                        order.Id,
-                        planResult.Error.Code,
-                        planResult.Error.Description,
-                        order.Version,
-                        order.Status.ToString(),
-                        invoice.Id);
-                }
-                overpayment = planResult.Value;
-            }
-
             var commercial = await db.Set<SurveyOrderCommercialSnapshot>().AsNoTracking()
                 .SingleOrDefaultAsync(c => c.SurveyOrderId == order.Id, cancellationToken);
             var claimPolicy = commercial is null ? null : await db.Set<ClaimPolicy>().AsNoTracking()
@@ -505,8 +484,6 @@ internal sealed class SurveySettlementReleaseCoordinator(
                 var evidenceMedia = await ReadComboEvidenceMediaAsync(approval, comboBatch, cancellationToken);
                 mediaIds = mediaIds.Union(evidenceMedia).OrderBy(id => id).ToArray();
             }
-            var reservations = overpayment?.CreateObligations(order.Id, order.TenantId, now) ?? [];
-            db.Set<SurveyRefundObligation>().AddRange(reservations);
             map.Publish(approval.ReviewedBy, now);
             if (historicalMap)
                 map.Supersede(now);
@@ -523,9 +500,8 @@ internal sealed class SurveySettlementReleaseCoordinator(
                 order.Id, order.Version, order.Status.ToString(), approval.Id, approval.EvidenceFingerprint,
                 snapshot.Id, snapshot.EvidenceFingerprint, invoice.Id, invoice.RevisionNumber,
                 invoice.EvidenceFingerprint, invoice.TotalAmount, funding.ValidAllocatedDepositNet,
-                funding.ConfirmedNetPaid, settlement.ExcessAmount,
-                reservations.Count > 0 ? reservations[0].Id :
-                    overpayment is { ExistingObligations.Count: > 0 } ? overpayment.ExistingObligations[0].Id : null,
+                funding.ConfirmedNetPaid, 0m,
+                null,
                 invoice.Currency, publicationId, proofAtRelease);
             await releaseStore.InsertAsync(receipt, notice.Id, mediaIds, cancellationToken);
             await db.Database.ExecuteSqlInterpolatedAsync($"""

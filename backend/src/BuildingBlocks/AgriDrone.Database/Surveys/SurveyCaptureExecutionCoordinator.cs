@@ -2255,21 +2255,9 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             }
 
             var available = funding.AvailableRefundCap;
-            var retained = request.RequestedRetentionAmount;
-            if (retained < 0m || decimal.Truncate(retained) != retained)
-            {
-                return CancelFailure(order.Id, "INVALID_RETENTION_AMOUNT", "Requested retention amount must be a non-negative whole VND amount.");
-            }
-
             var maxRetention = Math.Min(snapshot.DepositAmount, available);
-            if (retained > maxRetention)
-            {
-                return CancelFailure(
-                    order.Id,
-                    CancellationDomainErrorCodes.RetentionExceedsAllowedCap,
-                    $"Requested retention amount ({retained}) exceeds allowed cap min(D={snapshot.DepositAmount}, Available={available}) = {maxRetention}.");
-            }
-
+            // Current business rule: cancellation retains the collected deposit (no cancellation refund).
+            var retained = maxRetention;
             var refund = available - retained;
             var terms = PinnedCancellationPolicyTerms.Create(
                 policy.Id,
@@ -2308,22 +2296,8 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 inputApproval?.Id,
                 operationId: request.OperationId);
 
+            // Current business rule: refunds are only allowed for final-result quality complaints.
             SurveyRefundObligation? refundObligation = null;
-            if (decision.RefundAmount > 0m)
-            {
-                refundObligation = SurveyRefundObligation.Create(
-                    Guid.CreateVersion7(),
-                    order.Id,
-                    order.TenantId,
-                    decisionKind == CancellationDecisionKind.ServiceFailure
-                        ? SurveyRefundOriginKind.ServiceFailure
-                        : SurveyRefundOriginKind.CancellationReturn,
-                    decision.Id,
-                    decision.RefundAmount,
-                    decision.Currency,
-                    now);
-                db.Set<SurveyRefundObligation>().Add(refundObligation);
-            }
             if (decision.RetainedAmount > 0m)
             {
                 db.Set<CancellationRetention>().Add(CancellationRetention.Create(
