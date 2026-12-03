@@ -63,8 +63,9 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
             };
         }
 
+        Guid? assignedManagerProfileId = row.AssignedManagerProfileId;
         string? assignedManagerName = null;
-        if (row.AssignedManagerProfileId is Guid managerProfileId)
+        if (assignedManagerProfileId is Guid managerProfileId)
         {
             assignedManagerName = await (
                 from profile in context.Set<SystemManagerProfile>().AsNoTracking()
@@ -72,6 +73,26 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
                 where profile.Id == managerProfileId
                 select user.FullName)
                 .SingleOrDefaultAsync(cancellationToken);
+        }
+        else
+        {
+            var farmManager = await (
+                from assignment in context.Set<FarmManagerAssignment>().AsNoTracking()
+                join profile in context.Set<SystemManagerProfile>().AsNoTracking()
+                    on assignment.SystemManagerProfileId equals profile.Id
+                join user in context.Set<User>().AsNoTracking()
+                    on profile.UserId equals user.Id
+                where assignment.TenantId == row.TenantId
+                      && assignment.FarmId == row.FarmId
+                      && assignment.EndedAt == null
+                select new { ProfileId = profile.Id, user.FullName })
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (farmManager is not null)
+            {
+                assignedManagerProfileId = farmManager.ProfileId;
+                assignedManagerName = farmManager.FullName;
+            }
         }
 
         var item = row.ToItem(enrichment);
@@ -106,7 +127,7 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
             UpdatedAt: item.UpdatedAt,
             CurrentAppointment: currentAppointment,
             Flights: V3OrderFlightRules.MapFlights(orderAttempts),
-            AssignedManagerProfileId: row.AssignedManagerProfileId,
+            AssignedManagerProfileId: assignedManagerProfileId,
             AssignedManagerName: assignedManagerName);
     }
 
