@@ -11,7 +11,8 @@ public sealed record FarmOperationalContextApiResponse(
     long Version,
     ApprovedBoundaryApiResponse? ApprovedBoundary,
     IReadOnlyList<OperationalZoneApiResponse> Zones,
-    PublishedBaseMapApiResponse? PublishedBaseMap);
+    PublishedBaseMapApiResponse? PublishedBaseMap,
+    GeoJsonPointResponse? CenterPoint);
 
 public sealed record ApprovedBoundaryApiResponse(
     Guid Id,

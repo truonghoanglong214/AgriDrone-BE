@@ -77,6 +77,7 @@ internal sealed class GetAssignedFarmOperationalContextQueryHandler(
                 dto.PublishedBaseMap.SourceSurveyOrderId,
                 dto.PublishedBaseMap.PublishedAt,
                 dto.PublishedBaseMap.PublishedBy,
-                dto.PublishedBaseMap.Version)));
+                dto.PublishedBaseMap.Version),
+            dto.CenterPoint));
     }
 }
