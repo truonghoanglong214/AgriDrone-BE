@@ -103,9 +103,18 @@ internal sealed class DetectMissionDiseasesCommandHandler(
             request.TenantId, request.FarmId, request.MissionId,
             MissionImageJobKinds.Disease, request.JobId, cancellationToken);
 
-        return job is null
-            ? Result.Failure<MissionDiseaseJobResponse>(AppError.NotFound("Disease.JobNotFound", "Disease detection job was not found."))
-            : Result.Success(job.ToDiseaseResponse());
+        if (job is null)
+        {
+            return Result.Failure<MissionDiseaseJobResponse>(AppError.NotFound("Disease.JobNotFound", "Disease detection job was not found."));
+        }
+
+        var response = job.ToDiseaseResponse();
+        if (job.Status == "RUNNING")
+        {
+            response = response with { Progress = await processor.GetProgressAsync(job.MissionId, cancellationToken) };
+        }
+
+        return Result.Success(response);
     }
 
     private async Task<bool> CanAccessAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken)

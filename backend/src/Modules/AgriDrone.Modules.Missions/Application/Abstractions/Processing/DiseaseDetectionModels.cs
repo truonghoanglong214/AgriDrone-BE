@@ -45,6 +45,14 @@ public sealed record DiseaseGuideItem(
     string GuidanceText);
 
 /// <summary>
+/// Tiến độ lượt nhận diện bệnh đang chạy, đọc từ AI service. Phase: DOWNLOADING | DETECTING | SAVING.
+/// </summary>
+public sealed record DiseaseDetectionProgress(
+    string Phase,
+    int ProcessedImages,
+    int TotalImages);
+
+/// <summary>
 /// Result of running disease detection across mission photos.
 /// </summary>
 public sealed record DetectMissionDiseasesResult(
