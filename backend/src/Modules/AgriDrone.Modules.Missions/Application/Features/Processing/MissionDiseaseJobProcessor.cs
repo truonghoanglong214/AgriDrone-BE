@@ -32,6 +32,10 @@ internal interface IMissionDiseaseJobProcessor
         MissionImageJob job,
         Guid runId,
         CancellationToken cancellationToken);
+
+    Task<DiseaseDetectionProgress?> GetProgressAsync(
+        Guid missionId,
+        CancellationToken cancellationToken);
 }
 
 internal sealed record PreparedDiseaseDetectionContext(
@@ -217,6 +221,11 @@ internal sealed class MissionDiseaseJobProcessor(
         return Result.Success(new PreparedDiseaseDetectionContext(
             mission, captureMap, v3Context, mediaList, imageItems, expectedKeys));
     }
+
+    public Task<DiseaseDetectionProgress?> GetProgressAsync(
+        Guid missionId,
+        CancellationToken cancellationToken) =>
+        metashapeService.GetDiseaseProgressAsync(missionId, cancellationToken);
 
     public async Task<(bool Handled, string? Error)> ExecuteJobAsync(
         MissionImageJob job,

@@ -122,4 +122,9 @@ public interface IMetashapeService
     Task<(byte[] Bytes, string FileName)?> DownloadDiseasesCsvAsync(
         Guid missionId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Tiến độ lượt nhận diện bệnh đang chạy; null khi service không có hoặc không đọc được.</summary>
+    Task<DiseaseDetectionProgress?> GetDiseaseProgressAsync(
+        Guid missionId,
+        CancellationToken cancellationToken = default);
 }

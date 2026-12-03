@@ -587,5 +587,10 @@ public sealed class DiseaseDetectionJobTests
 
         public Task<(byte[] Bytes, string FileName)?> DownloadDiseasesCsvAsync(Guid missionId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        public DiseaseDetectionProgress? Progress { get; set; }
+
+        public Task<DiseaseDetectionProgress?> GetDiseaseProgressAsync(Guid missionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Progress);
     }
 }

@@ -115,6 +115,28 @@ class DiseaseGpsTests(unittest.TestCase):
         self.assertIsNone(detection.annotated_sha256)
         self.assertIsNone(detection.crop_sha256)
 
+    def test_progress_is_reported_while_detecting_and_cleared_after(self):
+        self.write_image({1: "N", 2: (10.0, 27.0, 42.0), 3: "E", 4: (106.0, 29.0, 38.0)})
+        seen = []
+
+        def predict(**_):
+            seen.append(main.get_disease_progress("progress-test"))
+            return [SimpleNamespace(boxes=[])]
+
+        detector = Mock(names={}, ckpt_path="best_disease.pt", predict=Mock(side_effect=predict))
+        request = DiseaseDetectMissionRequest(
+            mission_id="progress-test", tenant_id="t1",
+            images=[ImageItem(storage_key=str(self.image), url=None)])
+        with patch.object(main.settings, "temp_dir", self.directory.name), \
+                patch.object(main, "get_disease_model", return_value=detector), \
+                patch.object(main, "minio_storage", Mock(get_presigned_url=Mock(return_value=None))):
+            main.detect_mission_diseases(request)
+        self.assertEqual(seen[0]["phase"], "DETECTING")
+        self.assertEqual((seen[0]["processed_images"], seen[0]["total_images"]), (0, 1))
+        with self.assertRaises(main.HTTPException) as error:
+            main.get_disease_progress("progress-test")
+        self.assertEqual(error.exception.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
