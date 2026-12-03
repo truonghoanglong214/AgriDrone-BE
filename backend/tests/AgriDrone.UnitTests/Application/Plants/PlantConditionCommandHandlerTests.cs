@@ -255,7 +255,8 @@ public sealed class PlantConditionCommandHandlerTests
             unitOfWork,
             new FakeAuditWriter(),
             new FakeExecutionContext(ActorId, CorrelationId),
-            new FixedTimeProvider(Now));
+            new FixedTimeProvider(Now),
+            new RequiredPlantHealthLabels([]));
 
         var result = await handler.Handle(
             new RetirePlantConditionCommand(
@@ -275,6 +276,31 @@ public sealed class PlantConditionCommandHandlerTests
     }
 
     [Fact]
+    public async Task RetireRejectsRequiredPlantHealthLabelBeforeSaving()
+    {
+        var condition = CreateCondition();
+        var repository = new FakePlantConditionRepository(condition);
+        var unitOfWork = new FakePlantsUnitOfWork();
+        var handler = new RetirePlantConditionHandler(
+            repository,
+            unitOfWork,
+            new FakeAuditWriter(),
+            new FakeExecutionContext(ActorId, CorrelationId),
+            new FixedTimeProvider(Now),
+            new RequiredPlantHealthLabels([condition.Code]));
+
+        var result = await handler.Handle(
+            new RetirePlantConditionCommand(condition.Id, condition.Version),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("PlantCondition.RequiredPlantHealthLabel", result.Error.Code);
+        Assert.True(condition.IsActive);
+        Assert.Equal(0, repository.UpdateCallCount);
+        Assert.Equal(0, unitOfWork.SaveCallCount);
+    }
+
+    [Fact]
     public async Task RetireRejectsAlreadyRetiredCondition()
     {
         var condition = CreateCondition();
@@ -286,7 +312,8 @@ public sealed class PlantConditionCommandHandlerTests
             unitOfWork,
             new FakeAuditWriter(),
             new FakeExecutionContext(ActorId, CorrelationId),
-            new FixedTimeProvider(Now));
+            new FixedTimeProvider(Now),
+            new RequiredPlantHealthLabels([]));
 
         var result = await handler.Handle(
             new RetirePlantConditionCommand(

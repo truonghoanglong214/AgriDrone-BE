@@ -15,7 +15,8 @@ internal sealed class RetirePlantConditionHandler(
     IPlantsUnitOfWork unitOfWork,
     IAuditWriter auditWriter,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    RequiredPlantHealthLabels requiredLabels)
     : IRequestHandler<RetirePlantConditionCommand, Result>
 {
     public async Task<Result> Handle(
@@ -44,6 +45,11 @@ internal sealed class RetirePlantConditionHandler(
         if (condition.Version != request.ExpectedVersion)
         {
             return Result.Failure(PlantConditionError.ConcurrentUpdate());
+        }
+
+        if (requiredLabels.Codes.Contains(condition.Code))
+        {
+            return Result.Failure(PlantConditionError.RequiredPlantHealthLabel(condition.Code));
         }
 
         var now = timeProvider.GetUtcNow();

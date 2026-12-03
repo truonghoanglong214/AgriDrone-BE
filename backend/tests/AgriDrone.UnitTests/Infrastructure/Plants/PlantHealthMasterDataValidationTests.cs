@@ -6,10 +6,12 @@ namespace AgriDrone.UnitTests.Infrastructure.Plants;
 
 public sealed class PlantHealthMasterDataValidationTests
 {
+    private static readonly RequiredPlantHealthLabels NoRequiredLabels = new([]);
+
     [Fact]
     public void ExactPilotLabelSetWithProvenanceIsValid()
     {
-        var result = PlantHealthMasterDataRules.Validate(CreateValidLabels());
+        var result = PlantHealthMasterDataRules.Validate(CreateValidLabels(), NoRequiredLabels);
 
         Assert.True(result.IsValid);
         Assert.Empty(result.Errors);
@@ -22,10 +24,10 @@ public sealed class PlantHealthMasterDataValidationTests
             .Where(label => label.Code != "ANTHRACNOSE")
             .ToArray();
 
-        var result = PlantHealthMasterDataRules.Validate(labels);
+        var result = PlantHealthMasterDataRules.Validate(labels, new(["ANTHRACNOSE"]));
 
         Assert.Contains(
-            "Required plant-health label 'ANTHRACNOSE' is missing.",
+            "Required plant-health label 'ANTHRACNOSE' is missing or inactive.",
             result.Errors);
     }
 
@@ -38,11 +40,24 @@ public sealed class PlantHealthMasterDataValidationTests
                 : label)
             .ToArray();
 
-        var result = PlantHealthMasterDataRules.Validate(labels);
+        var result = PlantHealthMasterDataRules.Validate(labels, new([" sunburn "]));
 
         Assert.Contains(
-            "Required plant-health label 'SUNBURN' must be active.",
+            "Required plant-health label 'SUNBURN' is missing or inactive.",
             result.Errors);
+    }
+
+    [Fact]
+    public void RetiredOrMissingOptionalBaselineLabelsAreAccepted()
+    {
+        var labels = CreateValidLabels()
+            .Where(label => label.Code != "MECHANICAL_SCAR")
+            .Select(label => label.Code == "ANTHRACNOSE" ? label with { IsActive = false } : label)
+            .ToArray();
+
+        var result = PlantHealthMasterDataRules.Validate(labels, new(["BROWN_SPOT", "SUNBURN"]));
+
+        Assert.True(result.IsValid);
     }
 
     [Fact]
@@ -58,7 +73,7 @@ public sealed class PlantHealthMasterDataValidationTests
                 : label)
             .ToArray();
 
-        var result = PlantHealthMasterDataRules.Validate(labels);
+        var result = PlantHealthMasterDataRules.Validate(labels, NoRequiredLabels);
 
         Assert.Contains(
             "Plant-health label 'BROWN_SPOT' has an invalid kind.",
@@ -77,7 +92,7 @@ public sealed class PlantHealthMasterDataValidationTests
                 PlantHealthLabelKind.SuspectedDisease))
             .ToArray();
 
-        var result = PlantHealthMasterDataRules.Validate(labels);
+        var result = PlantHealthMasterDataRules.Validate(labels, NoRequiredLabels);
 
         Assert.True(result.IsValid);
         Assert.Empty(result.Errors);

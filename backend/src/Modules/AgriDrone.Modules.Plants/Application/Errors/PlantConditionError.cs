@@ -22,6 +22,11 @@ namespace AgriDrone.Modules.Plants.Application.Errors
                 "PlantCondition.AlreadyRetired",
                 "The plant condition has already been retired.");
 
+        public static AppError RequiredPlantHealthLabel(string code) =>
+            AppError.Validation(
+                "PlantCondition.RequiredPlantHealthLabel",
+                $"Plant condition '{code}' is required by the current Plant Health configuration.");
+
         public static AppError ConcurrentUpdate() =>
             AppError.Conflict(
                 "PlantCondition.ConcurrentUpdate",

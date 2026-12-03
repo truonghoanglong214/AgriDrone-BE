@@ -79,6 +79,11 @@ public static class DependencyInjection
 
         services.AddScoped<IPlantsUnitOfWork>(serviceProvider =>
             serviceProvider.GetRequiredService<PlantsDbContext>());
+        services.AddSingleton(new RequiredPlantHealthLabels(
+            configuration.GetSection("PlantHealth:RequiredLabelCodes")
+                .GetChildren()
+                .Select(section => section.Value)
+                .OfType<string>()));
         services.AddScoped<PlantHealthMasterDataValidator>();
         services.AddHealthChecks()
             .AddCheck<PlantHealthMasterDataReadinessHealthCheck>(

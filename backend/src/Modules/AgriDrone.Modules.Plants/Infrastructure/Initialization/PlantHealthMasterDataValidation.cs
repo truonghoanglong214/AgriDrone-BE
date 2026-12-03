@@ -24,88 +24,48 @@ internal sealed record PlantHealthMasterDataValidationResult(
 
 internal static class PlantHealthMasterDataRules
 {
-    private static readonly IReadOnlyDictionary<string, PlantHealthLabelKind>
-        RequiredLabels = new Dictionary<string, PlantHealthLabelKind>(
-            StringComparer.Ordinal)
-        {
-            ["BROWN_SPOT"] = PlantHealthLabelKind.SuspectedDisease,
-            ["ANTHRACNOSE"] = PlantHealthLabelKind.SuspectedDisease,
-            ["SUNBURN"] = PlantHealthLabelKind.ConfusingNonDisease,
-            ["MECHANICAL_SCAR"] = PlantHealthLabelKind.ConfusingNonDisease
-        };
-
-    public static IReadOnlyCollection<string> RequiredCodes { get; } =
-        RequiredLabels.Keys.ToArray();
-
     public static PlantHealthMasterDataValidationResult Validate(
-        IReadOnlyCollection<PlantHealthLabelSeedSnapshot> actualLabels)
+        IReadOnlyCollection<PlantHealthLabelSeedSnapshot> actualLabels,
+        RequiredPlantHealthLabels requiredLabels)
     {
         ArgumentNullException.ThrowIfNull(actualLabels);
 
         var errors = new List<string>();
+        var activeLabels = actualLabels.Where(label => label.IsActive).ToArray();
+        var activeCodes = activeLabels.Select(label => label.Code).ToHashSet(StringComparer.Ordinal);
 
-        // 1. Verify all required baseline labels exist and are active
-        foreach (var expected in RequiredLabels)
+        foreach (var code in requiredLabels.Codes.Except(activeCodes).Order(StringComparer.Ordinal))
         {
-            var matches = actualLabels
-                .Where(actual => actual.Code == expected.Key)
-                .ToArray();
-
-            if (matches.Length != 1)
-            {
-                errors.Add(matches.Length == 0
-                    ? $"Required plant-health label '{expected.Key}' is missing."
-                    : $"Required plant-health label '{expected.Key}' is duplicated.");
-                continue;
-            }
-
-            var actual = matches[0];
-            if (!actual.IsActive)
-                errors.Add($"Required plant-health label '{expected.Key}' must be active.");
-
-            if (actual.LabelKind != expected.Value)
-                errors.Add($"Plant-health label '{expected.Key}' has an invalid kind.");
-
-            if (string.IsNullOrWhiteSpace(actual.DatasetVersion) ||
-                string.IsNullOrWhiteSpace(actual.AnnotationRuleVersion) ||
-                string.IsNullOrWhiteSpace(actual.TeamLabelLimitation))
-            {
-                errors.Add(
-                    $"Plant-health label '{expected.Key}' has invalid provenance metadata.");
-            }
+            errors.Add($"Required plant-health label '{code}' is missing or inactive.");
         }
 
-        // 2. Verify additional active labels are well-formed and unique
-        var additionalLabels = actualLabels
-            .Where(actual => !RequiredLabels.ContainsKey(actual.Code))
-            .ToArray();
-
-        var duplicates = actualLabels
+        var duplicates = activeLabels
             .GroupBy(label => label.Code, StringComparer.Ordinal)
-            .Where(group => group.Count() > 1 && !RequiredLabels.ContainsKey(group.Key))
+            .Where(group => group.Count() > 1)
             .Select(group => group.Key)
-            .OrderBy(code => code, StringComparer.Ordinal)
-            .ToArray();
+            .OrderBy(code => code, StringComparer.Ordinal);
 
-        foreach (var dup in duplicates)
+        foreach (var code in duplicates)
         {
-            errors.Add($"Plant-health label '{dup}' is duplicated.");
+            errors.Add($"Plant-health label '{code}' is duplicated.");
         }
 
-        foreach (var label in additionalLabels)
+        foreach (var label in activeLabels)
         {
-            if (!label.IsActive)
-                errors.Add($"Plant-health label '{label.Code}' must be active.");
-
-            if (!label.LabelKind.HasValue || !Enum.IsDefined(label.LabelKind.Value))
+            if (!label.LabelKind.HasValue || !Enum.IsDefined(label.LabelKind.Value) ||
+                (PlantHealthLabelPolicy.BaselineSuspectedDiseaseCodes.Contains(label.Code) &&
+                    label.LabelKind != PlantHealthLabelKind.SuspectedDisease) ||
+                (PlantHealthLabelPolicy.BaselineConfusingNonDiseaseCodes.Contains(label.Code) &&
+                    label.LabelKind != PlantHealthLabelKind.ConfusingNonDisease))
+            {
                 errors.Add($"Plant-health label '{label.Code}' has an invalid kind.");
+            }
 
             if (string.IsNullOrWhiteSpace(label.DatasetVersion) ||
                 string.IsNullOrWhiteSpace(label.AnnotationRuleVersion) ||
                 string.IsNullOrWhiteSpace(label.TeamLabelLimitation))
             {
-                errors.Add(
-                    $"Plant-health label '{label.Code}' has invalid provenance metadata.");
+                errors.Add($"Plant-health label '{label.Code}' has invalid provenance metadata.");
             }
         }
 
@@ -114,7 +74,8 @@ internal static class PlantHealthMasterDataRules
 }
 
 internal sealed class PlantHealthMasterDataValidator(
-    PlantsDbContext dbContext)
+    PlantsDbContext dbContext,
+    RequiredPlantHealthLabels requiredLabels)
 {
     public async Task<PlantHealthMasterDataValidationResult> ValidateAsync(
         CancellationToken cancellationToken = default)
@@ -133,7 +94,7 @@ internal sealed class PlantHealthMasterDataValidator(
                 condition.IsActive))
             .ToArrayAsync(cancellationToken);
 
-        var result = PlantHealthMasterDataRules.Validate(targetLabels);
+        var result = PlantHealthMasterDataRules.Validate(targetLabels, requiredLabels);
         var hasUnknownHealthLevel = await dbContext.HealthLevels
             .AsNoTracking()
             .AnyAsync(level => level.Code == "UNKNOWN", cancellationToken);
