@@ -30,7 +30,9 @@ public sealed record MissionDiseaseJobResponse(
     DateTimeOffset? StartedAt,
     DateTimeOffset? CompletedAt,
     DetectMissionDiseasesResult? Result,
-    string? Error);
+    string? Error,
+    // Chỉ có khi job RUNNING và AI service trả được tiến độ; null thì FE hiển thị trạng thái không kèm %.
+    DiseaseDetectionProgress? Progress = null);
 
 internal sealed record MissionDiseaseInput(
     Guid ActorId,

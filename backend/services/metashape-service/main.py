@@ -6,6 +6,7 @@ import os
 import shutil
 import time
 import tempfile
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -1283,8 +1284,45 @@ def extract_exif_gps(image_path: str):
         return None
 
 
+# Tiến độ nhận diện bệnh theo mission, giữ trong bộ nhớ (service chạy 1 worker uvicorn).
+# Mất khi restart service: .NET khi đó trả tiến độ null, job vẫn chạy bình thường.
+_disease_progress: dict[str, dict[str, Any]] = {}
+_disease_progress_lock = threading.Lock()
+
+
+def _set_disease_progress(mission_id: str, phase: str, processed: int, total: int) -> None:
+    with _disease_progress_lock:
+        _disease_progress[mission_id] = {
+            "mission_id": mission_id,
+            "phase": phase,
+            "processed_images": max(0, min(processed, total)),
+            "total_images": max(0, total),
+            "updated_at": time.time(),
+        }
+
+
+@app.get("/api/v1/disease/progress/{mission_id}", tags=["Disease Detection"])
+def get_disease_progress(mission_id: str):
+    """Tiến độ lượt nhận diện bệnh đang chạy của mission: phase DOWNLOADING | DETECTING | SAVING."""
+    with _disease_progress_lock:
+        progress = _disease_progress.get(mission_id)
+        if progress is None:
+            raise HTTPException(status_code=404, detail="DISEASE_PROGRESS_NOT_FOUND")
+        return dict(progress)
+
+
 @app.post("/api/v1/disease/detect-mission", response_model=DiseaseDetectMissionResponse, tags=["Disease Detection"])
 def detect_mission_diseases(request: DiseaseDetectMissionRequest):
+    total = len(request.images or [])
+    _set_disease_progress(request.mission_id, "DOWNLOADING", 0, total)
+    try:
+        return _run_disease_detection(request)
+    finally:
+        with _disease_progress_lock:
+            _disease_progress.pop(request.mission_id, None)
+
+
+def _run_disease_detection(request: DiseaseDetectMissionRequest):
     """
     Nhận diện bệnh trên cây trồng bằng mô hình best_disease.pt:
     - Quét trực tiếp các ảnh thô đã gắn GPS (raw images từ MinIO).
@@ -1317,6 +1355,7 @@ def detect_mission_diseases(request: DiseaseDetectMissionRequest):
     if request.images and len(request.images) > 0:
         logger.info(f"Preparing {len(request.images)} raw images for Disease detection (Mission {request.mission_id})...")
         for idx, img in enumerate(request.images):
+            _set_disease_progress(request.mission_id, "DOWNLOADING", idx, len(request.images))
             ext = os.path.splitext(img.storage_key)[1] or ".jpg"
             # Thêm mã băm khóa MinIO: file cache chỉ được dùng lại khi đúng là cùng ảnh gốc (thứ tự ảnh có thể đổi giữa các lần chạy).
             key_hash = hashlib.sha1(img.storage_key.encode("utf-8")).hexdigest()[:10]
@@ -1416,7 +1455,8 @@ def detect_mission_diseases(request: DiseaseDetectMissionRequest):
     annotated_image_urls: list[str] = []
     det_idx = 0
 
-    for img_path, img_filename, gps_coords, source_storage_key in local_image_items:
+    for det_pos, (img_path, img_filename, gps_coords, source_storage_key) in enumerate(local_image_items):
+        _set_disease_progress(request.mission_id, "DETECTING", det_pos, total_scanned)
         img_lat, img_lon = gps_coords
 
         if request.polygon_geojson and gps_coords and not is_inside_polygon(
@@ -1545,6 +1585,7 @@ def detect_mission_diseases(request: DiseaseDetectMissionRequest):
             )
             disease_counter[cls_name] = disease_counter.get(cls_name, 0) + 1
 
+    _set_disease_progress(request.mission_id, "SAVING", total_scanned, total_scanned)
     logger.info(
         f"Disease detection complete: {len(detections)} detections across {total_scanned} images. Summary: {disease_counter}"
     )

@@ -839,6 +839,41 @@ public sealed class MetashapeService(
         }
     }
 
+    public async Task<DiseaseDetectionProgress?> GetDiseaseProgressAsync(
+        Guid missionId,
+        CancellationToken cancellationToken = default)
+    {
+        // Chỉ là thông tin hiển thị: chờ tối đa 5 giây, lỗi gì cũng trả null để API job vẫn trả trạng thái bình thường.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var requestUri = $"{_options.Endpoint.TrimEnd('/')}/api/v1/disease/progress/{missionId:D}";
+            using var response = await httpClient.GetAsync(requestUri, timeout.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("phase", out var phase) || phase.ValueKind != JsonValueKind.String ||
+                !root.TryGetProperty("processed_images", out var processed) || !processed.TryGetInt32(out var processedCount) ||
+                !root.TryGetProperty("total_images", out var total) || !total.TryGetInt32(out var totalCount) ||
+                totalCount < 0 || processedCount < 0)
+            {
+                return null;
+            }
+
+            return new DiseaseDetectionProgress(phase.GetString()!, Math.Min(processedCount, totalCount), totalCount);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogDebug(ex, "Disease progress unavailable for mission {MissionId}", missionId);
+            return null;
+        }
+    }
+
     // Trường mới của detector có thể vắng (service cũ) hoặc null — cả hai đều coi là không có.
     private static string? OptionalString(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
