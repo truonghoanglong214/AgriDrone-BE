@@ -950,15 +950,15 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             var drone = await db.Set<Drone>().SingleAsync(value => value.Id == mission.DroneId, token);
             attempt.BindMission(mission.Id);
             attempt.RecordFlightFailed(
-                request.FailedAt,
-                request.FailureReason,
-                request.FailureIncidentEvidence,
-                "V3_CAPTURE_COORDINATOR",
-                request.ActorId,
-                request.CorrelationId,
-                request.OperationId,
-                request.PayloadFingerprint,
-                request.ExpectedAttemptVersion);
+                endedAt: request.FailedAt,
+                failureEvidence: request.FailureIncidentEvidence,
+                source: "V3_CAPTURE_COORDINATOR",
+                reason: request.FailureReason,
+                actorId: request.ActorId,
+                correlationId: request.CorrelationId,
+                operationId: request.OperationId,
+                payloadFingerprint: request.PayloadFingerprint,
+                expectedVersion: request.ExpectedAttemptVersion);
             mission.FailFlight(request.FailedAt);
             drone.FailMission(request.FailedAt);
             order.TransitionToAwaitingReflightDecisionV3(request.FailedAt);
