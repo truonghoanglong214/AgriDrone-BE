@@ -107,6 +107,7 @@ public sealed class SurveyCancellationDecision : Entity
             CancellationDecisionKind.CustomerAfterAcceptableCapture => true,
             CancellationDecisionKind.OperationalPostponement => policyTerms.OperationalPostponementRefundable,
             CancellationDecisionKind.ServiceFailure => policyTerms.ServiceFailureRefundable,
+            CancellationDecisionKind.CustomerViolation => false,
             _ => false
         };
 

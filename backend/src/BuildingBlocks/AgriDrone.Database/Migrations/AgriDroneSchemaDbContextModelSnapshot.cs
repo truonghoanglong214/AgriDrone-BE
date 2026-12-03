@@ -55,7 +55,7 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "boundary_exception_decision", new[] { "ACCEPTED_INSIDE", "REJECTED_OUTSIDE", "LOCATION_CORRECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "boundary_exception_source", new[] { "BASELINE_CANDIDATE", "HEALTH_OBSERVATION", "PLANT_INVENTORY_CHANGE", "MANUAL" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "boundary_exception_state", new[] { "OUT_OF_BOUNDARY", "NEEDS_REVIEW", "RESOLVED" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "cancellation_decision_kind", new[] { "CUSTOMER_BEFORE_CAPTURE", "CUSTOMER_AFTER_ACCEPTABLE_CAPTURE", "OPERATIONAL_POSTPONEMENT", "SERVICE_FAILURE" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "cancellation_decision_kind", new[] { "CUSTOMER_BEFORE_CAPTURE", "CUSTOMER_AFTER_ACCEPTABLE_CAPTURE", "OPERATIONAL_POSTPONEMENT", "SERVICE_FAILURE", "CUSTOMER_VIOLATION" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_attempt_status", new[] { "PLANNED", "PREFLIGHT_READY", "IN_FLIGHT", "AWAITING_UPLOAD", "UPLOADED", "PROCESSING", "ACCEPTED", "REFLIGHT_REQUIRED", "FLIGHT_FAILED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_input_manifest_status", new[] { "UPLOADED", "SUPERSEDED", "APPROVED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "condition_review_decision", new[] { "CONFIRMED", "CORRECTED", "REJECTED" });

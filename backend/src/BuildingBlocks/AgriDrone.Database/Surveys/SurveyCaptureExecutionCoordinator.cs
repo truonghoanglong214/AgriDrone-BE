@@ -2040,6 +2040,7 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 CaptureCancellationDecisionKind.CustomerAfterAcceptableCapture => CancellationDecisionKind.CustomerAfterAcceptableCapture,
                 CaptureCancellationDecisionKind.OperationalPostponement => CancellationDecisionKind.OperationalPostponement,
                 CaptureCancellationDecisionKind.ServiceFailure => CancellationDecisionKind.ServiceFailure,
+                CaptureCancellationDecisionKind.CustomerViolation => CancellationDecisionKind.CustomerViolation,
                 _ => throw new InvalidOperationException("Unsupported cancellation decision kind.")
             };
 
@@ -2255,10 +2256,19 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             }
 
             var available = funding.AvailableRefundCap;
-            var maxRetention = Math.Min(snapshot.DepositAmount, available);
-            // Current business rule: cancellation retains the collected deposit (no cancellation refund).
-            var retained = maxRetention;
-            var refund = available - retained;
+            // Current business rule: cancellation retains the collected deposit and never refunds.
+            // Receipts beyond the deposit can be neither retained nor refunded by a cancellation, so the
+            // Order must be settled (or its excess receipts reconciled by Admin) instead of cancelled.
+            if (available > snapshot.DepositAmount)
+            {
+                return CancelFailure(
+                    order.Id,
+                    "CANCELLATION_RECEIPTS_EXCEED_DEPOSIT",
+                    "Order has received more than its deposit and cannot be cancelled. Complete settlement or reconcile the excess receipts first.");
+            }
+
+            var retained = Math.Min(snapshot.DepositAmount, available);
+            const decimal refund = 0m;
             var terms = PinnedCancellationPolicyTerms.Create(
                 policy.Id,
                 policy.VersionNumber,

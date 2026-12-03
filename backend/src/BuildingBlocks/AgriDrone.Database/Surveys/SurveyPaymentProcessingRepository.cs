@@ -868,6 +868,7 @@ internal sealed class SurveyPaymentProcessingRepository(
             "CUSTOMER_AFTER_ACCEPTABLE_CAPTURE" => CancellationDecisionKind.CustomerAfterAcceptableCapture,
             "OPERATIONAL_POSTPONEMENT" => CancellationDecisionKind.OperationalPostponement,
             "SERVICE_FAILURE" => CancellationDecisionKind.ServiceFailure,
+            "CUSTOMER_VIOLATION" => CancellationDecisionKind.CustomerViolation,
             _ => throw new InvalidOperationException("Unsupported persisted cancellation decision kind.")
         };
         return new SurveyCancellationReceiptDisposition(reader.GetGuid(0), decisionKind);
