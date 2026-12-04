@@ -619,7 +619,8 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                     rowIndex: createRow.Value,
                                     columnIndex: createCol.Value,
                                     actorId: actorId,
-                                    createdAt: now);
+                                    createdAt: now,
+                                    notes: c.ReviewReason);
 
                                 profilesToAdd.Add(newProfile);
                                 plantsToAdd.Add(newPlant);
@@ -786,7 +787,8 @@ internal sealed class FarmBaseMapInternalApprovalOrchestrator(
                                 newColumnIndex: effectiveRelocateCol.Value,
                                 lifecycleStatus: targetPlantForRelocate.LifecycleStatus,
                                 actorId: actorId,
-                                createdAt: now);
+                                createdAt: now,
+                                notes: c.ReviewReason);
                             eventsToAdd.Add(relocateChangeEvent);
 
                             var relocateObservation = PlantProfileObservation.Create(

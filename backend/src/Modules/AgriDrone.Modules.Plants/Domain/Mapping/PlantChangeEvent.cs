@@ -293,7 +293,8 @@ public sealed class PlantChangeEvent : Entity
         int rowIndex,
         int columnIndex,
         Guid actorId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? notes = null)
     {
         DomainGuard.NotEmpty(plantProfileId);
         DomainGuard.NotEmpty(sourceSurveyOrderId);
@@ -313,7 +314,8 @@ public sealed class PlantChangeEvent : Entity
             columnIndex,
             oldLifecycleStatus: null,
             actorId,
-            createdAt);
+            createdAt,
+            notes);
 
         evt.FarmBaseMapVersionId = farmBaseMapVersionId;
         evt.PlantProfileId = plantProfileId;
@@ -339,7 +341,8 @@ public sealed class PlantChangeEvent : Entity
         int newColumnIndex,
         PlantLifecycleStatus lifecycleStatus,
         Guid actorId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? notes = null)
     {
         DomainGuard.NotEmpty(plantProfileId);
         DomainGuard.NotEmpty(sourceSurveyOrderId);
@@ -359,7 +362,8 @@ public sealed class PlantChangeEvent : Entity
             newColumnIndex,
             lifecycleStatus,
             actorId,
-            createdAt);
+            createdAt,
+            notes);
 
         evt.FarmBaseMapVersionId = farmBaseMapVersionId;
         evt.PlantProfileId = plantProfileId;
@@ -503,7 +507,8 @@ public sealed class PlantChangeEvent : Entity
         int newColumnIndex,
         PlantLifecycleStatus? oldLifecycleStatus,
         Guid actorId,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? notes = null)
     {
         DomainGuard.NotEmpty(farmId);
         if (missionId.HasValue) DomainGuard.NotEmpty(missionId.Value);
@@ -529,7 +534,7 @@ public sealed class PlantChangeEvent : Entity
             newColumnIndex,
             oldLifecycleStatus,
             actorId,
-            notes: null,
+            notes: string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             createdAt);
     }
 
