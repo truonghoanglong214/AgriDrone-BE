@@ -152,7 +152,9 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         Guid OwnerUserId,
         Guid AdminUserId,
         Guid ObligationId,
-        Guid PolicyVersionId);
+        Guid PolicyVersionId,
+        Guid? DepositReceiptId = null,
+        string? DepositPaymentReference = null);
 
     public sealed class ThrowAtCheckpointProbe(SurveyCaptureCheckpoint target) : ISurveyCaptureExecutionProbe
     {
@@ -289,20 +291,24 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
         }
 
         var now = DateTimeOffset.UtcNow;
+        var seededAt = now.AddMinutes(-5);
+        var previousCreatedAt = now.AddDays(-30);
+        var previousUpdatedAt = now.AddDays(-20);
         var appStart = proposedCaptureStartAt ?? now.AddHours(-1);
         var appEnd = appStart.AddHours(4);
         var confirmedCaptureStartSql = hasConfirmedAppointment && hasRecordedConfirmedCaptureStart
             ? $"'{appStart:O}'"
             : "NULL";
 
-        var assignedEndedAtSql = isAssignedManager ? "NULL" : "NOW()";
+        var assignedEndedAtSql = isAssignedManager ? "NULL" : $"'{seededAt:O}'";
         var depositPaymentStatusSql = isSatisfiedDeposit ? "PAID" : "PENDING";
         var depositObligationStatusSql = isSatisfiedDeposit ? "SATISFIED" : "PENDING";
         var depositAllocatedAmountSql = isSatisfiedDeposit ? "100000" : "0";
-        var depositSatisfiedAtSql = isSatisfiedDeposit ? "NOW()" : "NULL";
+        var depositSatisfiedAtSql = isSatisfiedDeposit ? $"'{seededAt:O}'" : "NULL";
         var appointmentStatusSql = hasConfirmedAppointment ? "CONFIRMED" : "PROPOSED";
         var confirmedByOwnerSql = hasConfirmedAppointment ? $"'{ownerUserId}'" : "NULL";
-        var confirmedAtSql = hasConfirmedAppointment ? "NOW()" : "NULL";
+        var confirmedAtSql = hasConfirmedAppointment ? $"'{seededAt:O}'" : "NULL";
+        var depositPaymentReference = $"REF-{receiptId:N}";
         var tenantCode = $"TEN-{tenantId:N}"[..15];
         var farmCode = $"FARM-{farmId:N}"[..15];
         var droneCode = $"DRN-{droneId:N}"[..15];
@@ -345,11 +351,11 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
 
             -- System Manager Profile & Farm Manager Assignment
             INSERT INTO identity.system_manager_profiles (id, user_id, availability, status, created_at, updated_at)
-            VALUES ('{{profileId}}', '{{managerUserId}}', 'AVAILABLE'::system.system_manager_availability_status, 'ACTIVE'::system.system_manager_profile_status, NOW(), NOW());
+            VALUES ('{{profileId}}', '{{managerUserId}}', 'AVAILABLE'::system.system_manager_availability_status, 'ACTIVE'::system.system_manager_profile_status, '{{seededAt:O}}', '{{seededAt:O}}');
 
             -- Farm Manager Assignment
             INSERT INTO identity.farm_manager_assignments (id, tenant_id, farm_id, system_manager_profile_id, assigned_by, assignment_reason, assigned_at, ended_at)
-            VALUES ('{{assignmentId}}', '{{tenantId}}', '{{farmId}}', '{{profileId}}', '{{adminUserId}}', 'Assignment', NOW(), {{assignedEndedAtSql}});
+            VALUES ('{{assignmentId}}', '{{tenantId}}', '{{farmId}}', '{{profileId}}', '{{adminUserId}}', 'Assignment', '{{seededAt:O}}', {{assignedEndedAtSql}});
 
             -- Drone
             INSERT INTO mission.drones (id, code, name, status, specifications, registration_number, registration_date, registration_expiry_date)
@@ -361,31 +367,32 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
             await ExecuteAsync(connection, $$"""
                 -- Policies
                 INSERT INTO survey.v3_survey_deposit_policies (id, version_number, amount, currency, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{depositPolicyId}}', 1, 100000, 'VND', NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{depositPolicyId}}', 1, 100000, 'VND', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
 
                 -- Claim Policies
                 INSERT INTO survey.claim_policies (id, version_number, calendar_window_days, time_zone_id, exclude_notice_date, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{claimPolicyId}}', 1, 7, 'Asia/Ho_Chi_Minh', TRUE, NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{claimPolicyId}}', 1, 7, 'Asia/Ho_Chi_Minh', TRUE, '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
 
                 -- Cancellation Policies
                 INSERT INTO survey.cancellation_policies (id, version_number, refundable_before_capture, retain_deposit_after_capture, allowed_free_no_show_reschedules, owner_cancellation_cutoff_hours, operational_postponement_refundable, service_failure_refundable, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{cancellationPolicyId}}', 1, TRUE, TRUE, 1, {{ownerCancellationCutoffHours}}, TRUE, TRUE, NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{cancellationPolicyId}}', 1, TRUE, TRUE, 1, {{ownerCancellationCutoffHours}}, TRUE, TRUE, '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
 
                 -- Service Revision & Price
                 INSERT INTO survey.survey_service_revisions (id, survey_service_id, version_number, name, description, maps_poles, screens_disease, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{revisionId}}', '{{serviceId}}', 1, '{{serviceCode}} Survey Service', 'Test survey service', TRUE, {{screensDiseaseSql}}, NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{revisionId}}', '{{serviceId}}', 1, '{{serviceCode}} Survey Service', 'Test survey service', TRUE, {{screensDiseaseSql}}, '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
 
                 INSERT INTO survey.survey_service_prices (id, survey_service_id, version_number, price_per_pole, currency, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{priceVersionId}}', '{{serviceId}}', 1, {{pricePerPole}}, 'VND', NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{priceVersionId}}', '{{serviceId}}', 1, {{pricePerPole}}, 'VND', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
 
                 -- Business Policy Versions
                 INSERT INTO survey.business_policy_versions (id, stream_key, version_number, survey_deposit_policy_id, claim_policy_id, cancellation_policy_id, service_revision_ids, pricing_currency, policy_fingerprint, effective_from, created_by, created_at, reason_code)
-                VALUES ('{{policyVersionId}}', 'DEFAULT', 1, '{{depositPolicyId}}', '{{claimPolicyId}}', '{{cancellationPolicyId}}', ARRAY['{{revisionId}}'::uuid], 'VND', '{{policyFingerprint}}', NOW(), '{{adminUserId}}', NOW(), 'INIT');
+                VALUES ('{{policyVersionId}}', 'DEFAULT', 1, '{{depositPolicyId}}', '{{claimPolicyId}}', '{{cancellationPolicyId}}', ARRAY['{{revisionId}}'::uuid], 'VND', '{{policyFingerprint}}', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
                 """);
         }
 
         if (isFollowUp)
         {
+            var farmBoundaryId = Guid.NewGuid();
             await ExecuteAsync(connection, $$"""
                 -- Released-baseline fixture for a Follow-up Order. The release proof itself
                 -- remains an explicit test fixture until V3-06 provides the production store.
@@ -403,27 +410,40 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 INSERT INTO survey.survey_orders
                   (id, order_number, tenant_id, farm_id, survey_request_id,
                    survey_service_id, scope, requires_baseline_mapping, status,
-                   deposit_amount, deposit_payment_status, deposit_obligation_id,
+                   currency, deposit_amount, deposit_payment_status, deposit_obligation_id,
                    business_policy_version_id, created_at, updated_at)
                 VALUES
                   ('{{previousOrderId}}', 'ORD-{{previousOrderId:N}}', '{{tenantId}}', '{{farmId}}', '{{previousRequestId}}',
                    '{{serviceId}}', 'V3'::system.contract_scope, TRUE, 'COMPLETED'::system.survey_order_status,
-                   100000, 'PAID'::system.survey_payment_status, NULL,
-                   '{{policyVersionId}}', NOW() - INTERVAL '30 days', NOW() - INTERVAL '20 days');
+                   'VND', 100000, 'PAID'::system.survey_payment_status, NULL,
+                   '{{policyVersionId}}', '{{previousCreatedAt:O}}', '{{previousUpdatedAt:O}}');
+
+                INSERT INTO farm.farm_boundaries
+                  (id, tenant_id, farm_id, version_number, geometry, source, source_survey_request_id,
+                   submitted_by, status, reviewed_by, reviewed_at, review_reason, created_at, updated_at)
+                VALUES
+                  ('{{farmBoundaryId}}', '{{tenantId}}', '{{farmId}}', 1,
+                   ST_GeomFromText('POLYGON((106.49 10.49, 106.51 10.49, 106.51 10.51, 106.49 10.51, 106.49 10.49))', 4326),
+                   'SYSTEM_MANAGER'::system.farm_boundary_source, '{{previousRequestId}}',
+                   '{{managerUserId}}', 'APPROVED'::system.farm_boundary_status,
+                   '{{ownerUserId}}', '{{previousUpdatedAt:O}}', 'Approved fixture boundary',
+                   '{{previousCreatedAt:O}}', '{{previousUpdatedAt:O}}');
 
                 INSERT INTO farm.farm_base_map_versions
-                  (id, tenant_id, farm_id, version_number, source_survey_order_id,
-                   status, published_by, published_at)
+                  (id, tenant_id, farm_id, version_number, is_baseline, baseline_map_version_id,
+                   source_survey_order_id, farm_boundary_version_id, status,
+                   published_by, published_at, created_at, updated_at)
                 VALUES
-                  ('{{farmBaseMapVersionId}}', '{{tenantId}}', '{{farmId}}', 1, '{{previousOrderId}}',
-                   'PUBLISHED', '{{adminUserId}}', NOW() - INTERVAL '20 days');
+                  ('{{farmBaseMapVersionId}}', '{{tenantId}}', '{{farmId}}', 1, TRUE, '{{farmBaseMapVersionId}}',
+                   '{{previousOrderId}}', '{{farmBoundaryId}}', 'PUBLISHED'::system.farm_base_map_status,
+                   '{{adminUserId}}', '{{previousUpdatedAt:O}}', '{{previousUpdatedAt:O}}', '{{previousUpdatedAt:O}}');
 
                 INSERT INTO survey.survey_results
                   (id, survey_order_id, tenant_id, farm_id, service_type, status, provenance,
                    reviewed_by, reviewed_at, published_by, published_at)
                 VALUES
                   ('{{Guid.NewGuid()}}', '{{previousOrderId}}', '{{tenantId}}', '{{farmId}}', 'PLANT_HEALTH', 'PUBLISHED', jsonb_build_object(),
-                   '{{adminUserId}}', NOW() - INTERVAL '20 days', '{{adminUserId}}', NOW() - INTERVAL '20 days');
+                   '{{adminUserId}}', '{{previousUpdatedAt:O}}', '{{adminUserId}}', '{{previousUpdatedAt:O}}');
                 """);
         }
 
@@ -448,14 +468,17 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
             INSERT INTO survey.survey_orders
               (id, order_number, tenant_id, farm_id, survey_request_id,
                survey_service_id, scope, requires_baseline_mapping, status,
-               deposit_amount, deposit_payment_status, deposit_obligation_id,
-                business_policy_version_id, previous_compatible_order_id,
-                farm_base_map_version_id, last_owner_confirmed_capture_start_at, created_at, updated_at)
+               currency, deposit_amount, deposit_payment_status, deposit_obligation_id,
+               business_policy_version_id, previous_compatible_order_id,
+               baseline_map_version_id, farm_base_map_version_id,
+               last_owner_confirmed_capture_start_at, created_at, updated_at)
             VALUES
               ('{{orderId}}', '{{orderNumber}}', '{{tenantId}}', '{{farmId}}', '{{requestId}}',
-                '{{serviceId}}', 'V3'::system.contract_scope, {{requiresBaselineMappingSql}}, '{{orderStatusSql}}'::system.survey_order_status,
-               100000, '{{depositPaymentStatusSql}}'::system.survey_payment_status, '{{obligationId}}',
-                '{{policyVersionId}}', {{previousCompatibleOrderSql}}, {{farmBaseMapVersionSql}}, {{confirmedCaptureStartSql}}, NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute');
+               '{{serviceId}}', 'V3'::system.contract_scope, {{requiresBaselineMappingSql}}, '{{orderStatusSql}}'::system.survey_order_status,
+               'VND', 100000, '{{depositPaymentStatusSql}}'::system.survey_payment_status, '{{obligationId}}',
+               '{{policyVersionId}}', {{previousCompatibleOrderSql}},
+               {{farmBaseMapVersionSql}}, {{farmBaseMapVersionSql}},
+               {{confirmedCaptureStartSql}}, '{{seededAt:O}}', '{{seededAt:O}}');
 
             -- Commercial Snapshot
             INSERT INTO survey.order_commercial_snapshots
@@ -477,7 +500,7 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                {{claimWindowDays}}, '{{claimTimeZone}}', {{excludeNoticeDateSql}},
                '{{cancellationPolicyId}}', 1,
                TRUE, TRUE,
-               1, {{ownerCancellationCutoffHours}}, NOW(), NOW());
+               1, {{ownerCancellationCutoffHours}}, '{{seededAt:O}}', '{{seededAt:O}}');
 
             -- Deposit Obligation
             INSERT INTO survey.survey_deposit_obligations
@@ -488,7 +511,7 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
               ('{{obligationId}}', '{{orderId}}', '{{tenantId}}', '{{farmId}}',
                '{{policyVersionId}}', '{{depositPolicyId}}', 100000, 'VND', {{depositAllocatedAmountSql}},
                '{{depositObligationStatusSql}}'::system.survey_deposit_obligation_status,
-               NOW(), {{depositSatisfiedAtSql}}, NULL);
+               '{{seededAt:O}}', {{depositSatisfiedAtSql}}, NULL);
 
             -- Survey Appointment
             INSERT INTO survey.survey_appointments
@@ -500,7 +523,7 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
               ('{{appointmentId}}', '{{orderId}}', 'CAPTURE'::system.survey_appointment_purpose,
                '{{appStart:O}}', '{{appEnd:O}}', 1, NULL, '{{managerUserId}}',
                '{{appointmentStatusSql}}'::system.survey_appointment_status,
-               {{confirmedByOwnerSql}}, {{confirmedAtSql}}, NULL, NOW(), NOW());
+               {{confirmedByOwnerSql}}, {{confirmedAtSql}}, NULL, '{{seededAt:O}}', '{{seededAt:O}}');
             """);
 
         if (isSatisfiedDeposit)
@@ -513,16 +536,16 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                    provider_transaction_id, amount, currency, payment_reference,
                    payload_fingerprint, received_at, created_at)
                 VALUES
-                  ('{{receiptId}}', '{{tenantId}}', '{{orderId}}', '{{obligationId}}', 'SEPAY',
-                   '{{txId}}', 100000, 'VND', 'REF-{{receiptId:N}}', 'FINGERPRINT-{{receiptId:N}}',
-                   NOW(), NOW());
+                  ('{{receiptId}}', '{{tenantId}}', '{{orderId}}', '{{obligationId}}', 'sepay',
+                   '{{txId}}', 100000, 'VND', '{{depositPaymentReference}}', 'FINGERPRINT-{{receiptId:N}}',
+                   '{{seededAt:O}}', '{{seededAt:O}}');
 
                 INSERT INTO survey.survey_funding_allocations
                   (id, funding_receipt_id, survey_order_id, deposit_obligation_id,
                    allocated_amount, currency, allocated_at)
                 VALUES
                   (gen_random_uuid(), '{{receiptId}}', '{{orderId}}', '{{obligationId}}',
-                   100000, 'VND', NOW());
+                   100000, 'VND', '{{seededAt:O}}');
                 """);
         }
 
@@ -536,7 +559,9 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
             ownerUserId,
             adminUserId,
             obligationId,
-            policyVersionId);
+            policyVersionId,
+            isSatisfiedDeposit ? receiptId : null,
+            isSatisfiedDeposit ? depositPaymentReference : null);
     }
 
     protected static async Task RecreateDatabaseAsync(string databaseName)

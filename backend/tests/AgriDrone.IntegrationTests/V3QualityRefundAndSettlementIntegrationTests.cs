@@ -2,11 +2,13 @@ using System.Data.Common;
 using System.Text.Json;
 using AgriDrone.Database;
 using AgriDrone.Database.Surveys;
+using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Farms.Domain.Boundaries;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
+using AgriDrone.Modules.Notifications.Domain.Notifications;
 using AgriDrone.Modules.Plants.Domain.Conditions;
 using AgriDrone.Modules.Plants.Domain.Plants;
 using AgriDrone.Modules.Surveys;
@@ -15,6 +17,8 @@ using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Auditing;
+using AgriDrone.SharedInfrastructure.Messaging;
+using AgriDrone.SharedInfrastructure.Messaging.Outbox;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
@@ -94,6 +98,8 @@ public sealed class V3QualityRefundAndSettlementIntegrationTests : V303H2Integra
         services.AddScoped<IAuditWriter, NoopAuditWriter>();
         services.AddScoped<IQualityRefundNoticeQuery>(_ => new FixedNoticeQuery(noticeCreatedAt));
         services.AddScoped<IRefundEvidenceStorage, AlwaysExistsEvidenceStorage>();
+        services.AddSingleton<IIntegrationMessageSerializer, SystemTextJsonIntegrationMessageSerializer>();
+        services.AddSingleton<OutboxMessageFactory>();
         services.AddAgriDroneDatabase(config);
         services.AddSurveysModule(config);
         services.AddSurveyApprovalPersistence(config);
@@ -229,6 +235,16 @@ public sealed class V3QualityRefundAndSettlementIntegrationTests : V303H2Integra
             false, null, artifacts.ApprovalId, artifacts.ApprovalFingerprint, artifacts.InvoiceId, artifacts.InvoiceFingerprint,
             "MAP", false, artifacts.MapId, artifacts.MapId, null, PricePerPole, "VND",
             NoticeUtc.AddHours(-1), NoticeUtc, NoticeUtc, NoticeUtc, Guid.NewGuid(), deadline, Guid.NewGuid());
+        await using (var releaseDb = CreateContext(DatabaseName))
+        {
+            var notice = Notification.ForV3SurveyRelease(
+                order.OwnerUserId, order.TenantId, order.FarmId, order.OrderId, NoticeUtc);
+            releaseDb.Add(notice);
+            await releaseDb.SaveChangesAsync();
+            var receipt = new EvaluateSurveySettlementReleaseResult(
+                SurveySettlementReleaseOutcome.Released, order.OrderId, ReleaseProof: proof);
+            await new V3SurveyReleaseStore(releaseDb).InsertAsync(receipt, notice.Id, [], CancellationToken.None);
+        }
 
         var now = deadline.AddSeconds(secondsFromDeadline);
         await using var provider = BuildWorkflowProvider(DatabaseName, order.OwnerUserId, order.TenantId, NoticeUtc, now, proof);
@@ -338,7 +354,16 @@ public sealed class V3QualityRefundAndSettlementIntegrationTests : V303H2Integra
             farmBoundaryVersionId: boundary.Id, handoffId: handoffId), recordedAt);
         map.ApproveInternal(seeded.ManagerUserId, recordedAt);
         var spatial = await db.Set<SpatialPolicy>().AsNoTracking()
-            .SingleAsync(row => row.Id == SpatialPolicy.DefaultPolicyId);
+            .SingleOrDefaultAsync(row => row.Id == SpatialPolicy.DefaultPolicyId);
+        if (spatial is null)
+        {
+            spatial = SpatialPolicy.CreateDefault(
+                recordedAt.AddDays(-1),
+                seeded.AdminUserId,
+                "INTEGRATION-TEST-DEFAULT-SPATIAL-POLICY");
+            db.Set<SpatialPolicy>().Add(spatial);
+            await db.SaveChangesAsync();
+        }
         var batch = MappingCandidateBatch.Create(
             Guid.NewGuid(), MappingKind.FirstBaseline, handoffId, seeded.TenantId, seeded.FarmId, seeded.OrderId,
             prepared.MissionId, prepared.AttemptId, boundary.Id, map.Id, null, 0, 3, 2.5, Guid.NewGuid(),

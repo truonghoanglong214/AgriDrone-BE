@@ -1,5 +1,6 @@
 using AgriDrone.Database;
 using AgriDrone.Database.Surveys;
+using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,9 +21,13 @@ public sealed class V3BaselineDeliveryProofTests
     {
         using var provider = CreateServices().BuildServiceProvider();
         using var scope = provider.CreateScope();
-        var query = scope.ServiceProvider.GetRequiredService<IV3FollowUpBaselineQuery>();
+        Assert.IsType<V3SurveyReleaseStore>(scope.ServiceProvider.GetRequiredService<IV3BaselineDeliveryProofReader>());
+        Assert.IsType<V3SurveyReleaseStore>(scope.ServiceProvider.GetRequiredService<IV3ResultReleaseProofReader>());
 
-        var result = await query.GetEligibleAsync(TenantId, FarmId);
+        var reader = new V3FollowUpBaselineEligibilityReader(new UnavailableV3BaselineDeliveryProofReader());
+        using var context = new DbContext(new DbContextOptions<DbContext>());
+
+        var result = await reader.GetEligibleAsync(context, TenantId, FarmId);
 
         Assert.False(result.IsEligible);
         Assert.Null(result.BaseMapVersionId);

@@ -387,7 +387,7 @@ internal sealed class SurveyPaymentProcessingRepository(
                 WHERE receipt.survey_order_id = {{order.Id}}
                   AND receipt.tenant_id = {{order.TenantId}}
                   AND receipt.deposit_obligation_id = {{obligation.Id}}
-                  AND receipt.provider = {{payment.Provider}}
+                  AND LOWER(receipt.provider) = LOWER({{payment.Provider}})
                   AND receipt.currency = {{obligation.Currency}}
                   AND receipt.payment_reference = {{payment.ProviderReference}}
                   AND (receipt.survey_payment_id = {{payment.Id}} OR receipt.survey_payment_id IS NULL)

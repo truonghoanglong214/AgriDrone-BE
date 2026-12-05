@@ -60,6 +60,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
 
         var paymentId = Guid.CreateVersion7();
         var providerReference = $"REF-{Guid.NewGuid():N}";
+        var paymentSeededAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await using (var conn = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
         {
             await conn.OpenAsync();
@@ -69,7 +70,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
                    provider_reference, status, purpose, created_at, updated_at)
                 VALUES
                   ('{paymentId}', '{seeded.OrderId}', '{seeded.ObligationId}', 100000, 'VND', 'sepay',
-                   '{providerReference}', 'PROCESSING'::system.survey_payment_status, 'OrderDeposit', NOW(), NOW());
+                   '{providerReference}', 'PROCESSING'::system.survey_payment_status, 'OrderDeposit', '{paymentSeededAt:O}', '{paymentSeededAt:O}');
                 """);
         }
 
@@ -106,7 +107,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "VND",
             eventTime,
             eventTime,
-            partialPayload), CancellationToken.None);
+            partialPayload,
+            $"tx-partial-{Guid.NewGuid():N}"), CancellationToken.None);
         Assert.True(partialResult.IsSuccess, partialResult.Error.Description);
         Assert.Equal("PARTIAL_RECEIPT_ALLOCATED", partialResult.Value.Disposition);
 
@@ -137,7 +139,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "VND",
             finalTime,
             finalTime,
-            finalPayload), CancellationToken.None);
+            finalPayload,
+            $"tx-final-{Guid.NewGuid():N}"), CancellationToken.None);
         Assert.True(finalResult.IsSuccess, finalResult.Error.Description);
         Assert.Equal("DEPOSIT_OBLIGATION_SATISFIED", finalResult.Value.Disposition);
 
@@ -170,6 +173,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
         // Pre-create an initiated survey payment for the deposit obligation so the provider callback matches it
         var paymentId = Guid.CreateVersion7();
         var providerReference = $"REF-{Guid.NewGuid():N}";
+        var paymentSeededAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await using (var npgConn = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
         {
             await npgConn.OpenAsync();
@@ -177,7 +181,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
                 INSERT INTO survey.survey_payments
                   (id, survey_order_id, deposit_obligation_id, amount, currency, provider, provider_reference, status, purpose, created_at, updated_at)
                 VALUES
-                  ('{paymentId}', '{seeded.OrderId}', '{seeded.ObligationId}', 100000, 'VND', 'sepay', '{providerReference}', 'PROCESSING'::system.survey_payment_status, 'OrderDeposit', NOW(), NOW());
+                  ('{paymentId}', '{seeded.OrderId}', '{seeded.ObligationId}', 100000, 'VND', 'sepay', '{providerReference}', 'PROCESSING'::system.survey_payment_status, 'OrderDeposit', '{paymentSeededAt:O}', '{paymentSeededAt:O}');
                 """);
         }
 
@@ -223,6 +227,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
         var handler = new ProcessSurveyPaymentEventCommandHandler(payDbContext, payRepo, payOutbox, execContext);
 
         using var payload = JsonDocument.Parse("{}");
+        var latePaymentAt = DateTimeOffset.UtcNow;
         var paymentCmd = new ProcessSurveyPaymentEventCommand(
             "sepay",
             providerReference,
@@ -230,33 +235,45 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "payment.succeeded",
             100000m,
             "VND",
-            DateTimeOffset.UtcNow,
-            DateTimeOffset.UtcNow,
-            payload);
+            latePaymentAt,
+            latePaymentAt,
+            payload,
+            $"tx-late-{Guid.NewGuid():N}");
 
         var result = await handler.Handle(paymentCmd, CancellationToken.None);
         Assert.True(result.IsSuccess, result.Error.Description);
+        Assert.Equal("LATE_RECEIPT_AFTER_CANCELLATION", result.Value.Disposition);
 
-        // 3. Verify order remains Cancelled (not resurrected) and refund obligation created
+        // 3. Verify order remains Cancelled (not resurrected), immutable late receipt recorded, and no refund obligation auto-created
         await using var verifyContext = CreateContext(DatabaseName);
         var postPaymentOrder = await verifyContext.Set<SurveyOrder>().AsNoTracking().SingleAsync(o => o.Id == seeded.OrderId);
         Assert.Equal(SurveyOrderStatus.Cancelled, postPaymentOrder.Status);
 
+        var receipts = await verifyContext.Set<SurveyFundingReceipt>()
+            .AsNoTracking()
+            .Where(r => r.SurveyOrderId == seeded.OrderId)
+            .ToListAsync();
+        var lateReceipt = Assert.Single(receipts);
+        Assert.Equal(100000m, lateReceipt.Amount);
+
         var refundObligations = await verifyContext.Set<SurveyRefundObligation>()
+            .AsNoTracking()
             .Where(l => l.SurveyOrderId == seeded.OrderId)
             .ToListAsync();
-        Assert.NotEmpty(refundObligations);
-        Assert.Contains(refundObligations, l => l.Amount >= 100000m);
+        Assert.Empty(refundObligations);
 
         // 4. Duplicate webhook callback with identical provider event
         var dupResult = await handler.Handle(paymentCmd, CancellationToken.None);
         Assert.True(dupResult.IsSuccess);
         Assert.True(dupResult.Value.Duplicate);
 
-        // Confirm refund obligations were not duplicated
+        // Confirm receipts and refund obligations were not duplicated
+        var receiptCount = await verifyContext.Set<SurveyFundingReceipt>()
+            .CountAsync(r => r.SurveyOrderId == seeded.OrderId);
+        Assert.Equal(1, receiptCount);
         var refundCount = await verifyContext.Set<SurveyRefundObligation>()
             .CountAsync(l => l.SurveyOrderId == seeded.OrderId);
-        Assert.Equal(1, refundCount);
+        Assert.Equal(0, refundCount);
     }
 
     [Fact]
@@ -264,7 +281,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
     {
         var seeded = await SeedV3OrderGraphAsync(DatabaseName);
         var paymentId = Guid.CreateVersion7();
-        var providerReference = $"REF-{Guid.NewGuid():N}";
+        var providerReference = seeded.DepositPaymentReference!;
+        var paymentConfirmedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await using (var connection = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
         {
             await connection.OpenAsync();
@@ -275,7 +293,11 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
                 VALUES
                   ('{paymentId}', '{seeded.OrderId}', '{seeded.ObligationId}', 100000, 'VND', 'sepay',
                    '{providerReference}', 'PAID'::system.survey_payment_status, 'OrderDeposit',
-                   NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute');
+                   '{paymentConfirmedAt:O}', '{paymentConfirmedAt:O}', '{paymentConfirmedAt:O}');
+
+                UPDATE survey.survey_funding_receipts
+                SET survey_payment_id = '{paymentId}'
+                WHERE id = '{seeded.DepositReceiptId!.Value}';
                 """);
         }
 
@@ -345,6 +367,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
 
         var paymentId = Guid.CreateVersion7();
         var providerReference = $"REF-NEG-{Guid.NewGuid():N}";
+        var paymentSeededAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await using (var conn = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
         {
             await conn.OpenAsync();
@@ -354,7 +377,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
                    provider_reference, status, purpose, created_at, updated_at)
                 VALUES
                   ('{paymentId}', '{seeded.OrderId}', '{seeded.ObligationId}', 100000, 'VND', 'sepay',
-                   '{providerReference}', 'PROCESSING'::system.survey_payment_status, 'OrderDeposit', NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute');
+                   '{providerReference}', 'PROCESSING'::system.survey_payment_status, 'OrderDeposit', '{paymentSeededAt:O}', '{paymentSeededAt:O}');
                 """);
         }
 
@@ -393,7 +416,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "USD",
             eventTime,
             eventTime,
-            payload), CancellationToken.None);
+            payload,
+            $"tx-curr-{Guid.NewGuid():N}"), CancellationToken.None);
         Assert.True(wrongCurrencyResult.IsSuccess);
         Assert.Equal("AMOUNT_OR_CURRENCY_MISMATCH", wrongCurrencyResult.Value.Disposition);
 
@@ -407,7 +431,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "VND",
             eventTime,
             eventTime,
-            payload), CancellationToken.None);
+            payload,
+            $"tx-ref-{Guid.NewGuid():N}"), CancellationToken.None);
         Assert.True(wrongRefResult.IsFailure);
         Assert.Equal(PaymentError.NotFoundCode, wrongRefResult.Error.Code);
 
@@ -429,6 +454,7 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
 
         // 4. Successful processing, then duplicate event with changed payload returns DUPLICATE without mutating
         var successEventId = $"evt-idemp-{Guid.NewGuid():N}";
+        var successTxId = $"tx-idemp-{Guid.NewGuid():N}";
         var validTime = DateTimeOffset.UtcNow.AddSeconds(-5);
         var firstResult = await handler.Handle(new ProcessSurveyPaymentEventCommand(
             "sepay",
@@ -439,7 +465,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "VND",
             validTime,
             validTime,
-            payload), CancellationToken.None);
+            payload,
+            successTxId), CancellationToken.None);
         Assert.True(firstResult.IsSuccess);
         Assert.Equal("PARTIAL_RECEIPT_ALLOCATED", firstResult.Value.Disposition);
 
@@ -453,7 +480,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
             "VND",
             validTime,
             validTime,
-            changedPayload), CancellationToken.None);
+            changedPayload,
+            successTxId), CancellationToken.None);
         Assert.True(dupResult.IsSuccess);
         Assert.True(dupResult.Value.Duplicate);
         Assert.Equal("DUPLICATE", dupResult.Value.Disposition);
@@ -464,7 +492,8 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
     {
         var seeded = await SeedV3OrderGraphAsync(DatabaseName);
         var paymentId = Guid.CreateVersion7();
-        var providerReference = $"REF-RACE-{Guid.NewGuid():N}";
+        var providerReference = seeded.DepositPaymentReference!;
+        var paymentConfirmedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
         await using (var connection = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
         {
             await connection.OpenAsync();
@@ -475,7 +504,11 @@ public sealed class V303H2FundingAcceptanceTests : V303H2IntegrationTestBase
                 VALUES
                   ('{paymentId}', '{seeded.OrderId}', '{seeded.ObligationId}', 100000, 'VND', 'sepay',
                    '{providerReference}', 'PAID'::system.survey_payment_status, 'OrderDeposit',
-                   NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute', NOW() - INTERVAL '1 minute');
+                   '{paymentConfirmedAt:O}', '{paymentConfirmedAt:O}', '{paymentConfirmedAt:O}');
+
+                UPDATE survey.survey_funding_receipts
+                SET survey_payment_id = '{paymentId}'
+                WHERE id = '{seeded.DepositReceiptId!.Value}';
                 """);
         }
 

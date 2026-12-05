@@ -51,7 +51,8 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
         {
             clock.UtcNow = deadline.AddSeconds(1);
             Assert.Equal(result, await coordinator.CancelOrderAsync(request));
-            Assert.Equal(100_000m, result.RefundAmount);
+            Assert.Equal(0m, result.RefundAmount);
+            Assert.Equal(100_000m, result.RetainedAmount);
         }
         else
         {
@@ -67,7 +68,7 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
         Assert.Equal(captureStart, order.LastOwnerConfirmedCaptureStartAt);
         Assert.Equal(allowed ? SurveyOrderStatus.Cancelled : SurveyOrderStatus.ReadyForCapture, order.Status);
         Assert.Equal(allowed ? SurveyAppointmentStatus.Cancelled : SurveyAppointmentStatus.Confirmed, appointment.Status);
-        Assert.Equal(!allowed, deposit.IsSatisfied);
+        Assert.Equal(allowed ? SurveyDepositObligationStatus.Cancelled : SurveyDepositObligationStatus.Satisfied, deposit.Status);
         if (!allowed)
             Assert.Equal(request.ExpectedOrderVersion, order.Version);
         await AssertCancellationFactsAsync(seeded.OrderId, allowed ? 1 : 0);
@@ -145,14 +146,14 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
         var decision = await verifyCtx.Set<SurveyCancellationDecision>()
             .SingleAsync(d => d.SurveyOrderId == seeded.OrderId);
 
-        Assert.Equal(100000m, decision.RefundAmount);
-        Assert.Equal(0m, decision.RetainedAmount);
+        Assert.Equal(0m, decision.RefundAmount);
+        Assert.Equal(100000m, decision.RetainedAmount);
 
-        var refundObligation = await verifyCtx.Set<SurveyRefundObligation>()
-            .SingleAsync(r => r.SurveyOrderId == seeded.OrderId);
-
-        Assert.Equal(100000m, refundObligation.Amount);
-        Assert.Equal(SurveyRefundObligationStatus.Pending, refundObligation.Status);
+        var retention = await verifyCtx.Set<CancellationRetention>()
+            .AsNoTracking()
+            .SingleAsync(r => r.CancellationDecisionId == decision.Id);
+        Assert.Equal(100000m, retention.Amount);
+        Assert.Equal(0, await verifyCtx.Set<SurveyRefundObligation>().CountAsync(r => r.SurveyOrderId == seeded.OrderId));
     }
 
     [Theory]
@@ -308,8 +309,13 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
         var decision = await verifyCtx.Set<SurveyCancellationDecision>()
             .SingleAsync(d => d.SurveyOrderId == seeded.OrderId);
 
-        Assert.Equal(100000m, decision.RefundAmount);
-        Assert.Equal(0m, decision.RetainedAmount);
+        Assert.Equal(0m, decision.RefundAmount);
+        Assert.Equal(100000m, decision.RetainedAmount);
+
+        var retention = await verifyCtx.Set<CancellationRetention>()
+            .AsNoTracking()
+            .SingleAsync(r => r.CancellationDecisionId == decision.Id);
+        Assert.Equal(100000m, retention.Amount);
     }
 
     [Fact]
@@ -338,15 +344,16 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
             "service-failure-fp"));
 
         Assert.True(result.Success, result.ErrorMessage);
-        Assert.Equal(100000m, result.RefundAmount);
-        Assert.Equal(0m, result.RetainedAmount);
+        Assert.Equal(0m, result.RefundAmount);
+        Assert.Equal(100000m, result.RetainedAmount);
 
         await using var verifyContext = CreateContext(DatabaseName);
-        var obligation = await verifyContext.Set<SurveyRefundObligation>()
+        var retention = await verifyContext.Set<CancellationRetention>()
             .AsNoTracking()
             .SingleAsync(value => value.SurveyOrderId == seeded.OrderId);
-        Assert.Equal(SurveyRefundOriginKind.ServiceFailure, obligation.OriginKind);
-        Assert.Equal(100000m, obligation.Amount);
+        Assert.Equal(100000m, retention.Amount);
+        Assert.Equal(0, await verifyContext.Set<SurveyRefundObligation>()
+            .CountAsync(value => value.SurveyOrderId == seeded.OrderId));
     }
 
     [Theory]
@@ -567,32 +574,58 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
             DatabaseName,
             isSatisfiedDeposit: true,
             hasConfirmedAppointment: true);
+        var fixtureTime = DateTimeOffset.UtcNow.AddMinutes(-3);
+        var orderVer = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
 
-        // Insert a confirmed funding receipt of 100,000 VND
-        var receiptId = Guid.CreateVersion7();
-        await using (var conn = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
+        // Seed an active pending refund reservation of 40,000 VND against the existing 100,000 VND deposit receipt
+        await using (var seedCtx = CreateContext(DatabaseName))
         {
-            await conn.OpenAsync();
-            await ExecuteAsync(conn, $"""
-                INSERT INTO survey.survey_funding_receipts
-                  (id, tenant_id, survey_order_id, deposit_obligation_id, provider, provider_event_id,
-                   amount, currency, provider_reference, payload_fingerprint, received_at, created_at)
-                VALUES
-                  ('{receiptId}', '{seeded.TenantId}', '{seeded.OrderId}', '{seeded.ObligationId}', 'sepay', 'evt-{Guid.NewGuid():N}',
-                   100000, 'VND', 'REF-{Guid.NewGuid():N}', 'fp', NOW() - INTERVAL '10 minutes', NOW() - INTERVAL '10 minutes');
-
-                -- Add an active pending refund obligation of 40,000 VND
-                INSERT INTO survey.survey_refund_obligations
-                  (id, survey_order_id, tenant_id, origin_kind, origin_decision_id, amount, currency, status, created_at, updated_at)
-                VALUES
-                  ('{Guid.CreateVersion7()}', '{seeded.OrderId}', '{seeded.TenantId}', 'CancellationReturn'::system.survey_refund_origin_kind,
-                   NULL, 40000, 'VND', 'Pending'::system.survey_refund_obligation_status, NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '5 minutes');
-                """);
+            var snapshot = await seedCtx.Set<SurveyOrderCommercialSnapshot>()
+                .AsNoTracking()
+                .SingleAsync(s => s.SurveyOrderId == seeded.OrderId);
+            var terms = PinnedCancellationPolicyTerms.Create(
+                snapshot.CancellationPolicyId,
+                snapshot.CancellationPolicyVersionNumber,
+                snapshot.RefundableBeforeCapture,
+                snapshot.RetainDepositAfterCapture,
+                snapshot.AllowedFreeNoShowReschedules,
+                operationalPostponementRefundable: true,
+                serviceFailureRefundable: true);
+            var priorDecision = SurveyCancellationDecision.Create(
+                Guid.CreateVersion7(),
+                seeded.OrderId,
+                orderVer,
+                seeded.OwnerUserId,
+                seeded.OwnerUserId,
+                terms,
+                CancellationDecisionKind.CustomerBeforeCapture,
+                "PRIOR_RESERVATION",
+                "Prior refund reservation fixture",
+                confirmedReceiptsAmount: 100_000m,
+                completedRefundsAmount: 0m,
+                activeRefundReservationsAmount: 0m,
+                pinnedDepositAmount: 100_000m,
+                retainedAmount: 100_000m,
+                refundAmount: 0m,
+                currency: "VND",
+                payloadFingerprint: "prior-reservation-fp",
+                createdAt: fixtureTime,
+                operationId: Guid.NewGuid());
+            var pendingRefund = SurveyRefundObligation.Create(
+                Guid.CreateVersion7(),
+                seeded.OrderId,
+                seeded.TenantId,
+                SurveyRefundOriginKind.CancellationReturn,
+                priorDecision.Id,
+                40_000m,
+                "VND",
+                fixtureTime);
+            seedCtx.AddRange(priorDecision, pendingRefund);
+            await seedCtx.SaveChangesAsync();
         }
 
         await using var context = CreateContext(DatabaseName);
         var coordinator = CreateCoordinator(context);
-        var orderVer = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
 
         // Cancel order: total available unreserved = 100,000 - 40,000 = 60,000 VND
         var cancelRes = await coordinator.CancelOrderAsync(new CancelCaptureOrderRequest(
@@ -604,40 +637,82 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
             0m,
             null,
             "CANCELLATION_CAP",
-            "Customer cancelled; refund must respect active reservation cap",
+            "Customer cancelled; refund/retention must respect active reservation cap",
             Guid.NewGuid(),
             Guid.NewGuid(),
             "cancel-cap-fp"));
 
         Assert.True(cancelRes.Success, cancelRes.ErrorMessage);
-        Assert.Equal(60000m, cancelRes.RefundAmount);
-        Assert.Equal(0m, cancelRes.RetainedAmount);
+        Assert.Equal(0m, cancelRes.RefundAmount);
+        Assert.Equal(60000m, cancelRes.RetainedAmount);
 
-        // Now test REFUND_RECONCILIATION_HOLD when total refund reservations exceed receipts
-        var overSeeded = await SeedV3OrderGraphAsync(DatabaseName, isSatisfiedDeposit: true, hasConfirmedAppointment: true);
-        await using (var conn2 = new NpgsqlConnection(BuildConnectionString(DatabaseName)))
+        // Now test REFUND_RECONCILIATION_HOLD when total completed refunds exceed receipts
+        var overSeeded = await SeedV3OrderGraphAsync(DatabaseName, isSatisfiedDeposit: false, hasConfirmedAppointment: true);
+        var overOrderVer = await GetOrderVersionAsync(DatabaseName, overSeeded.OrderId);
+        await using (var overSeedCtx = CreateContext(DatabaseName))
         {
-            await conn2.OpenAsync();
-            await ExecuteAsync(conn2, $"""
-                INSERT INTO survey.survey_funding_receipts
-                  (id, tenant_id, survey_order_id, deposit_obligation_id, provider, provider_event_id,
-                   amount, currency, provider_reference, payload_fingerprint, received_at, created_at)
-                VALUES
-                  ('{Guid.CreateVersion7()}', '{overSeeded.TenantId}', '{overSeeded.OrderId}', '{overSeeded.ObligationId}', 'sepay', 'evt-{Guid.NewGuid():N}',
-                   50000, 'VND', 'REF-{Guid.NewGuid():N}', 'fp', NOW() - INTERVAL '10 minutes', NOW() - INTERVAL '10 minutes');
-
-                -- Existing completed refunds = 80,000 VND > 50,000 receipts
-                INSERT INTO survey.survey_refund_obligations
-                  (id, survey_order_id, tenant_id, origin_kind, origin_decision_id, amount, currency, status, created_at, updated_at)
-                VALUES
-                  ('{Guid.CreateVersion7()}', '{overSeeded.OrderId}', '{overSeeded.TenantId}', 'CancellationReturn'::system.survey_refund_origin_kind,
-                   NULL, 80000, 'VND', 'Completed'::system.survey_refund_obligation_status, NOW() - INTERVAL '5 minutes', NOW() - INTERVAL '5 minutes');
-                """);
+            var snapshot = await overSeedCtx.Set<SurveyOrderCommercialSnapshot>()
+                .AsNoTracking()
+                .SingleAsync(s => s.SurveyOrderId == overSeeded.OrderId);
+            var terms = PinnedCancellationPolicyTerms.Create(
+                snapshot.CancellationPolicyId,
+                snapshot.CancellationPolicyVersionNumber,
+                snapshot.RefundableBeforeCapture,
+                snapshot.RetainDepositAfterCapture,
+                snapshot.AllowedFreeNoShowReschedules,
+                operationalPostponementRefundable: true,
+                serviceFailureRefundable: true);
+            var receipt = SurveyFundingReceipt.Create(
+                Guid.CreateVersion7(),
+                overSeeded.TenantId,
+                overSeeded.OrderId,
+                overSeeded.ObligationId,
+                "sepay",
+                $"tx-over-{Guid.NewGuid():N}",
+                50_000m,
+                "VND",
+                $"REF-{Guid.NewGuid():N}",
+                "fp",
+                fixtureTime,
+                fixtureTime);
+            var priorOverDecision = SurveyCancellationDecision.Create(
+                Guid.CreateVersion7(),
+                overSeeded.OrderId,
+                overOrderVer,
+                overSeeded.OwnerUserId,
+                overSeeded.OwnerUserId,
+                terms,
+                CancellationDecisionKind.CustomerBeforeCapture,
+                "PRIOR_OVER_REFUND",
+                "Prior completed refund fixture",
+                confirmedReceiptsAmount: 50_000m,
+                completedRefundsAmount: 0m,
+                activeRefundReservationsAmount: 0m,
+                pinnedDepositAmount: 100_000m,
+                retainedAmount: 50_000m,
+                refundAmount: 0m,
+                currency: "VND",
+                payloadFingerprint: "prior-over-refund-fp",
+                createdAt: fixtureTime,
+                operationId: Guid.NewGuid());
+            var completedOverRefund = SurveyRefundObligation.Create(
+                Guid.CreateVersion7(),
+                overSeeded.OrderId,
+                overSeeded.TenantId,
+                SurveyRefundOriginKind.CancellationReturn,
+                priorOverDecision.Id,
+                80_000m,
+                "VND",
+                fixtureTime);
+            completedOverRefund.MarkReserved(fixtureTime);
+            completedOverRefund.MarkExecuting(fixtureTime);
+            completedOverRefund.MarkCompleted(fixtureTime);
+            overSeedCtx.AddRange(receipt, priorOverDecision, completedOverRefund);
+            await overSeedCtx.SaveChangesAsync();
         }
 
         await using var overContext = CreateContext(DatabaseName);
         var overCoordinator = CreateCoordinator(overContext);
-        var overOrderVer = await GetOrderVersionAsync(DatabaseName, overSeeded.OrderId);
 
         var overCancelRes = await overCoordinator.CancelOrderAsync(new CancelCaptureOrderRequest(
             overSeeded.OrderId,
@@ -704,7 +779,8 @@ public sealed class V303H2CancellationAcceptanceTests : V303H2IntegrationTestBas
     {
         await using var context = CreateContext(DatabaseName);
         Assert.Equal(count, await context.Set<SurveyCancellationDecision>().CountAsync(row => row.SurveyOrderId == orderId));
-        Assert.Equal(count, await context.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == orderId));
+        Assert.Equal(count, await context.Set<CancellationRetention>().CountAsync(row => row.SurveyOrderId == orderId));
+        Assert.Equal(0, await context.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == orderId));
         Assert.False(await context.Database.SqlQuery<Guid>($"""
             SELECT request_id AS "Value" FROM survey.v3_cancellation_requests WHERE order_id = {orderId}
             """).AnyAsync());

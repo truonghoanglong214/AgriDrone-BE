@@ -245,12 +245,14 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
 
         var cancelled = await coordinator.CancelOrderAsync(CreateOwnerCancellation(seeded, secondConfirmation.Value.OrderVersion));
         Assert.True(cancelled.Success, cancelled.ErrorMessage);
-        Assert.Equal(100_000m, cancelled.RefundAmount);
+        Assert.Equal(0m, cancelled.RefundAmount);
+        Assert.Equal(100_000m, cancelled.RetainedAmount);
         var cancelledOrder = await ReadOrderAsync();
         Assert.Equal(SurveyOrderStatus.Cancelled, cancelledOrder.Status);
         Assert.Equal(replacementStart, cancelledOrder.LastOwnerConfirmedCaptureStartAt);
         Assert.Equal(1, await context.Set<SurveyCancellationDecision>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
-        Assert.Equal(1, await context.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.Equal(1, await context.Set<CancellationRetention>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.Equal(0, await context.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
 
         Task<SurveyOrder> ReadOrderAsync() =>
             context.Set<SurveyOrder>().AsNoTracking().SingleAsync(row => row.Id == seeded.OrderId);
@@ -313,7 +315,8 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
 
         var expectedFacts = cancellation.Success ? 1 : 0;
         Assert.Equal(expectedFacts, await verify.Set<SurveyCancellationDecision>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
-        Assert.Equal(expectedFacts, await verify.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.Equal(expectedFacts, await verify.Set<CancellationRetention>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
+        Assert.Equal(0, await verify.Set<SurveyRefundObligation>().CountAsync(row => row.SurveyOrderId == seeded.OrderId));
     }
 
     [Fact]
