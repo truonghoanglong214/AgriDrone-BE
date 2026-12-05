@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
+using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Application.Features.Media;
 using AgriDrone.Modules.Missions.Application.Features.Media.GetMissionMedia;
 using AgriDrone.Modules.Missions.Application.Features.Media.GetMissionMediaDetails;
@@ -274,6 +275,9 @@ public sealed class MissionMediaReadTests
             throw new NotSupportedException();
 
         public Task<List<MissionMedia>> ListRawImagesForProcessingAsync(Guid missionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<List<MissionTelemetryPointItem>> ListTelemetryPointsForGeotagAsync(Guid missionId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<MissionMedia?> FindProcessedImageAsync(Guid missionId, string mimeType, CancellationToken cancellationToken) =>

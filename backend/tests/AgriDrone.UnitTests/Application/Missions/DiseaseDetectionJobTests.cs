@@ -552,7 +552,7 @@ public sealed class DiseaseDetectionJobTests
         public Task<MetashapeTaskCreatedResult> CreateTaskAsync(Guid missionId, Guid tenantId, Guid farmId, IEnumerable<MetashapeTaskImageItem> images, MetashapeTaskOptions? options = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<MetashapeTaskCreatedResult> CreateTaskAsync(Guid missionId, Guid tenantId, Guid farmId, IEnumerable<MetashapeTaskImageItem> images, MetashapeTaskOptions? options, string engine, CancellationToken cancellationToken = default) =>
+        public Task<MetashapeTaskCreatedResult> CreateTaskAsync(Guid missionId, Guid tenantId, Guid farmId, IEnumerable<MetashapeTaskImageItem> images, MetashapeTaskOptions? options, string engine, IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
         public Task<MetashapeTaskStatusResult> GetTaskStatusAsync(string taskId, CancellationToken cancellationToken = default) =>
@@ -579,6 +579,7 @@ public sealed class DiseaseDetectionJobTests
             IEnumerable<MetashapeTaskImageItem>? images = null,
             double confidenceThreshold = 0.25,
             object? polygonGeoJson = null,
+            IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
             CancellationToken cancellationToken = default)
         {
             DetectDiseaseCalls++;
