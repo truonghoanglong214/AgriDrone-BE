@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -25,7 +26,7 @@ public sealed class MetashapeService(
         IEnumerable<MetashapeTaskImageItem> images,
         MetashapeTaskOptions? options = null,
         CancellationToken cancellationToken = default)
-        => CreateTaskAsync(missionId, tenantId, farmId, images, options, "metashape", cancellationToken);
+        => CreateTaskAsync(missionId, tenantId, farmId, images, options, "metashape", telemetryPoints: null, cancellationToken);
 
     public async Task<MetashapeTaskCreatedResult> CreateTaskAsync(
         Guid missionId,
@@ -34,6 +35,7 @@ public sealed class MetashapeService(
         IEnumerable<MetashapeTaskImageItem> images,
         MetashapeTaskOptions? options,
         string engine,
+        IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
         CancellationToken cancellationToken = default)
     {
         var imageList = images.ToList();
@@ -53,6 +55,17 @@ public sealed class MetashapeService(
                 url = img.Url
             })
         };
+
+        if (telemetryPoints is { Count: >= 2 })
+        {
+            payload["telemetry_points"] = telemetryPoints.Select(p => new
+            {
+                timestamp = p.RecordedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture),
+                lat = p.Latitude,
+                lon = p.Longitude,
+                alt = p.AltitudeM
+            });
+        }
 
         if (!string.IsNullOrWhiteSpace(options?.CameraType))
         {
@@ -698,21 +711,33 @@ public sealed class MetashapeService(
         IEnumerable<MetashapeTaskImageItem>? images = null,
         double confidenceThreshold = 0.25,
         object? polygonGeoJson = null,
+        IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
         CancellationToken cancellationToken = default)
     {
         var imageList = images?.ToList() ?? new List<MetashapeTaskImageItem>();
-        var payload = new
+        var payload = new Dictionary<string, object?>
         {
-            mission_id = missionId.ToString("D"),
-            tenant_id = tenantId.ToString("D"),
-            confidence_threshold = confidenceThreshold,
-            polygon_geojson = CleanPolygonGeoJson(polygonGeoJson),
-            images = imageList.Select(img => new
+            ["mission_id"] = missionId.ToString("D"),
+            ["tenant_id"] = tenantId.ToString("D"),
+            ["confidence_threshold"] = confidenceThreshold,
+            ["polygon_geojson"] = CleanPolygonGeoJson(polygonGeoJson),
+            ["images"] = imageList.Select(img => new
             {
                 storage_key = img.StorageKey,
                 url = img.Url
             })
         };
+
+        if (telemetryPoints is { Count: >= 2 })
+        {
+            payload["telemetry_points"] = telemetryPoints.Select(p => new
+            {
+                timestamp = p.RecordedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.ffffff", CultureInfo.InvariantCulture),
+                lat = p.Latitude,
+                lon = p.Longitude,
+                alt = p.AltitudeM
+            });
+        }
 
         var json = JsonSerializer.Serialize(payload, JsonOpts);
         try

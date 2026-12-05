@@ -161,6 +161,20 @@ internal sealed class MissionDiseaseJobDataAccess(
             .ToListAsync(cancellationToken);
     }
 
+    public Task<List<MissionTelemetryPointItem>> ListMissionTelemetryPointsAsync(
+        Guid missionId,
+        CancellationToken cancellationToken) =>
+        dbContext.MissionTelemetryPoints
+            .AsNoTracking()
+            .Where(point => point.MissionId == missionId)
+            .OrderBy(point => point.RecordedAt)
+            .Select(point => new MissionTelemetryPointItem(
+                point.RecordedAt,
+                point.Location.Y,
+                point.Location.X,
+                (double)(point.AltitudeM ?? 0m)))
+            .ToListAsync(cancellationToken);
+
     public Task<AiModelVersion?> FindDiseaseModelAsync(
         string modelName,
         Guid? modelVersionId,

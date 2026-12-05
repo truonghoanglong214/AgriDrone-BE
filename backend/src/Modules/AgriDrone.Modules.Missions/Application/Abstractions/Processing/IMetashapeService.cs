@@ -9,6 +9,12 @@ public sealed record MetashapeTaskImageItem(
     string StorageKey,
     string? Url = null);
 
+public sealed record MissionTelemetryPointItem(
+    DateTimeOffset RecordedAt,
+    double Latitude,
+    double Longitude,
+    double AltitudeM);
+
 public sealed record MetashapeTaskCreatedResult(
     bool IsSuccess,
     string? TaskId,
@@ -56,6 +62,7 @@ public interface IMetashapeService
         IEnumerable<MetashapeTaskImageItem> images,
         MetashapeTaskOptions? options,
         string engine,
+        IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
         CancellationToken cancellationToken = default);
 
     Task<MetashapeTaskStatusResult> GetTaskStatusAsync(
@@ -117,6 +124,7 @@ public interface IMetashapeService
         IEnumerable<MetashapeTaskImageItem>? images = null,
         double confidenceThreshold = 0.25,
         object? polygonGeoJson = null,
+        IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
         CancellationToken cancellationToken = default);
 
     Task<(byte[] Bytes, string FileName)?> DownloadDiseasesCsvAsync(

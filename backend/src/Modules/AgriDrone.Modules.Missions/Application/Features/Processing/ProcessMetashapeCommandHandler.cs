@@ -104,9 +104,14 @@ internal sealed class ProcessMetashapeCommandHandler(
                 : $"tenants/{request.TenantId}/media/{request.MissionId}/{mm.MediaId:N}.jpg",
             mm.Media.Url)).ToList();
 
+        var telemetryPoints = await mediaQueries.ListTelemetryPointsForGeotagAsync(
+            request.MissionId,
+            cancellationToken);
+
         logger.LogInformation(
-            "Submitting {Count} images to Metashape for Mission {MissionId}...",
+            "Submitting {Count} images ({TelemetryCount} telemetry points) to Metashape for Mission {MissionId}...",
             imageItems.Count,
+            telemetryPoints.Count,
             request.MissionId);
 
         var taskResult = await metashapeService.CreateTaskAsync(
@@ -116,6 +121,7 @@ internal sealed class ProcessMetashapeCommandHandler(
             imageItems,
             request.CustomOptions,
             request.Engine,
+            telemetryPoints,
             cancellationToken);
 
         if (!taskResult.IsSuccess || string.IsNullOrWhiteSpace(taskResult.TaskId))

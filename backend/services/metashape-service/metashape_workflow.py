@@ -22,7 +22,8 @@ def run_metashape_orthophoto_pipeline(
     camera_type: str = "frame",
     align_accuracy: str = "medium",
     generic_preselection: bool = True,
-    progress_callback: Optional[Callable[[int, str], None]] = None
+    progress_callback: Optional[Callable[[int, str], None]] = None,
+    camera_gps_overrides: Optional[Dict[str, Tuple[float, float, float]]] = None
 ) -> Tuple[Dict, Dict, int, int]:
     """
     Executes the automated Agisoft Metashape Pro workflow:
@@ -69,6 +70,32 @@ def run_metashape_orthophoto_pipeline(
 
         if len(chunk.cameras) == 0:
             raise MetashapeProcessingError("Failed to add cameras to Metashape chunk.")
+
+        if camera_gps_overrides:
+            override_by_name = {
+                os.path.basename(p): coords for p, coords in camera_gps_overrides.items()
+            }
+            applied_refs = 0
+            for cam in chunk.cameras:
+                if cam.reference.location is None:
+                    cam_key = cam.label if cam.label in override_by_name else f"{cam.label}.jpg"
+                    coords = override_by_name.get(cam_key) or override_by_name.get(os.path.basename(getattr(cam.photo, "path", "")))
+                    if coords is not None:
+                        lat, lon, alt = coords
+                        cam.reference.location = Metashape.Vector([lon, lat, alt])
+                        cam.reference.enabled = True
+                        applied_refs += 1
+            if applied_refs > 0:
+                chunk.crs = Metashape.CoordinateSystem("EPSG::4326")
+                logger.info(f"Applied {applied_refs} fallback GPS camera references directly in Metashape chunk.")
+
+        georef_count = sum(1 for c in chunk.cameras if c.reference and c.reference.location is not None)
+        logger.info(f"Georeferenced cameras: {georef_count} / {len(chunk.cameras)}")
+        if georef_count < 3:
+            raise MetashapeProcessingError(
+                f"Insufficient GPS-referenced images ({georef_count}/{len(chunk.cameras)}). "
+                "Ensure input photos contain GPS EXIF metadata or matching flight telemetry."
+            )
 
         is_fisheye = camera_type.lower() in ["fisheye", "equidistant_fisheye"]
         sensor_type = Metashape.Sensor.Type.Fisheye if is_fisheye else Metashape.Sensor.Type.Frame

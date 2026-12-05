@@ -25,11 +25,18 @@ class ImageItem(BaseModel):
     storage_key: str
     url: Optional[str] = None
 
+class TelemetryPointItem(BaseModel):
+    timestamp: str
+    lat: float
+    lon: float
+    alt: float = 0.0
+
 class ProcessMetashapeRequest(BaseModel):
     mission_id: str
     tenant_id: str
     farm_id: str
     images: List[ImageItem] = Field(default_factory=list)
+    telemetry_points: Optional[List[TelemetryPointItem]] = None
     camera_type: str = "frame"
     align_accuracy: str = "medium"
     generic_preselection: bool = True
@@ -232,6 +239,7 @@ class DiseaseDetectMissionRequest(BaseModel):
     confidence_threshold: float = 0.25
     polygon_geojson: Optional[Dict[str, Any]] = None
     images: Optional[List[ImageItem]] = None
+    telemetry_points: Optional[List[TelemetryPointItem]] = None
 
     @field_validator("polygon_geojson", mode="before")
     @classmethod

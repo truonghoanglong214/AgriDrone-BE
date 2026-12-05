@@ -1,4 +1,4 @@
-﻿using AgriDrone.Modules.Missions.Application.Abstractions.Media;
+using AgriDrone.Modules.Missions.Application.Abstractions.Media;
 using AgriDrone.Modules.Missions.Application.Features.Media.FinalizeMissionUpload;
 using AgriDrone.Modules.Missions.Domain.Missions;
 using AgriDrone.SharedKernel.Application;
@@ -12,6 +12,7 @@ internal static class MissionUploadReadinessPolicy
         MissionUploadReadinessSnapshot snapshot)
     {
         if (mission.UploadRevisionId != Guid.Empty ||
+            mission.Purpose == MissionPurpose.Capture ||
             mission.Purpose == MissionPurpose.BaselineMapping ||
             mission.MissionType == MissionType.Mapping)
         {
