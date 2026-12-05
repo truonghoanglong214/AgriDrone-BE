@@ -388,7 +388,8 @@ public sealed record V3CaptureAttemptHistoryApiResponse(
     CaptureAttemptStatus? FromStatus,
     CaptureAttemptStatus ToStatus,
     string Reason,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? TechnicalQualityEvidence = null);
 
 public sealed record V3CaptureAttemptApiResponse(
     Guid CaptureAttemptId,

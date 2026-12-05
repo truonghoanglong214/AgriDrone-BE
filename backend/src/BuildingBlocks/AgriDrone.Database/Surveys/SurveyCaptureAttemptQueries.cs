@@ -155,6 +155,9 @@ internal sealed class SurveyCaptureAttemptQueries(
                     history.FromStatus,
                     history.ToStatus,
                     history.Reason,
+                    TechnicalQualityEvidence = history.Action == CaptureAttemptAction.CreateSuccessor
+                        ? history.EvidenceReference
+                        : null,
                     history.CreatedAt
                 })
                 .ToListAsync(cancellationToken);
@@ -170,7 +173,8 @@ internal sealed class SurveyCaptureAttemptQueries(
                             FromStatus: h.FromStatus,
                             ToStatus: h.ToStatus,
                             Reason: h.Reason,
-                            CreatedAt: h.CreatedAt))
+                            CreatedAt: h.CreatedAt,
+                            TechnicalQualityEvidence: h.TechnicalQualityEvidence))
                         .ToArray());
 
             var items = attempts

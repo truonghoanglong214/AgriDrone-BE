@@ -30,4 +30,5 @@ public sealed record ManagerSurveyOrderCaptureAttemptHistoryResponse(
     CaptureAttemptStatus? FromStatus,
     CaptureAttemptStatus ToStatus,
     string Reason,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? TechnicalQualityEvidence = null);

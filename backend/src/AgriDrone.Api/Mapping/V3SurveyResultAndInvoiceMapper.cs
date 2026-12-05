@@ -442,7 +442,8 @@ internal static class V3SurveyResultAndInvoiceMapper
                         FromStatus: history.FromStatus,
                         ToStatus: history.ToStatus,
                         Reason: history.Reason,
-                        CreatedAt: history.CreatedAt))
+                        CreatedAt: history.CreatedAt,
+                        TechnicalQualityEvidence: history.TechnicalQualityEvidence))
                     .ToArray(),
                 ManifestId: attempt.ManifestId,
                 ManifestFingerprint: attempt.ManifestFingerprint,
