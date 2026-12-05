@@ -124,6 +124,8 @@ public sealed class V3RoleAndTenantIsolationApiTests
                 Unpriced: false,
                 NeedsReconciliation: false)
             {
+                OwnerName = "Nguyễn Thị Tư",
+                RequestKind = "FIRST",
                 FarmName = "Vườn sầu riêng Bà Tư",
                 FarmCode = "F-001",
                 OrderCreatedAt = DateTimeOffset.Parse("2026-11-01T03:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
@@ -156,43 +158,49 @@ public sealed class V3RoleAndTenantIsolationApiTests
         var exportActionResult = await controller.Export(2026, 11, null, null, CancellationToken.None);
         var fileResult = Assert.IsType<FileContentResult>(exportActionResult);
         using var zip = new ZipArchive(new MemoryStream(fileResult.FileContents), ZipArchiveMode.Read);
-        var sheetEntry = zip.GetEntry("xl/worksheets/sheet1.xml");
-        Assert.NotNull(sheetEntry);
-
-        using var sheetStream = sheetEntry!.Open();
-        var doc = XDocument.Load(sheetStream);
         XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-        var rows = doc.Descendants(ns + "row")
-            .Select(r => r.Elements(ns + "c").Select(c =>
-                c.Element(ns + "v")?.Value ??
-                c.Element(ns + "is")?.Element(ns + "t")?.Value ??
-                "").ToArray())
-            .ToList();
 
-        // Summary values match report properties
-        Assert.Contains(rows, r => r.Length >= 6 && r[0] == "PublishedServiceValue" && r[1] == "150000" && r[5] == "130000");
-        Assert.Contains(rows, r => r.Length >= 8 && r[0] == "CashReceipts" && r[1] == "50000" && r[3] == "20000" && r[7] == "30000");
+        static List<string[]> ReadRows(ZipArchive archive, string entryPath, XNamespace ns)
+        {
+            var entry = archive.GetEntry(entryPath);
+            Assert.NotNull(entry);
+            using var stream = entry!.Open();
+            var doc = XDocument.Load(stream);
+            Assert.Empty(doc.Descendants(ns + "f"));
+            return doc.Descendants(ns + "row")
+                .Select(r => r.Elements(ns + "c").Select(c =>
+                    c.Element(ns + "v")?.Value ??
+                    c.Element(ns + "is")?.Element(ns + "t")?.Value ??
+                    "").ToArray())
+                .ToList();
+        }
 
-        // Order row present and formula string stored as inlineStr (no <f> formula element)
-        Assert.Empty(doc.Descendants(ns + "f"));
-        var headerRow = rows.Single(r => r.Length >= 4 && r[0] == "OrderId");
-        Assert.Equal("Order", headerRow[1]);
-        Assert.Equal("Nông trại", headerRow[2]);
-        Assert.Equal("Service", headerRow[3]);
+        var summaryRows = ReadRows(zip, "xl/worksheets/sheet1.xml", ns);
+        Assert.Contains(summaryRows, r => r.Length >= 4 && r[1] == "Giá trị dịch vụ đã công bố" && r[3] == "150000");
+        Assert.Contains(summaryRows, r => r.Length >= 4 && r[1] == "Doanh thu thuần" && r[3] == "130000");
+        Assert.Contains(summaryRows, r => r.Length >= 4 && r[1] == "Dòng tiền thuần" && r[3] == "30000");
 
-        var orderRow = rows.Single(r => r.Length >= 5 && r[0] == orderId.ToString());
-        Assert.Equal("=CMD|'/C calc'!A0", orderRow[1]);
-        Assert.Equal("Vườn sầu riêng Bà Tư", orderRow[2]);
-        Assert.Equal("MAP", orderRow[3]);
-        Assert.Equal("150000", orderRow[4]);
-        Assert.Equal("ServiceName", headerRow[23]);
-        Assert.Equal("IsLegacy", headerRow[24]);
-        Assert.Equal("MappingPoleCount", headerRow[25]);
-        Assert.Equal("PricePerPole", headerRow[27]);
-        Assert.Equal("Chỉ bay bản đồ", orderRow[23]);
-        Assert.Equal("False", orderRow[24]);
-        Assert.Equal("50", orderRow[25]);
-        Assert.Equal("3000", orderRow[27]);
+        var detailRows = ReadRows(zip, "xl/worksheets/sheet2.xml", ns);
+        var detailHeader = detailRows.Single(r => r.Length >= 8 && r[0] == "STT");
+        Assert.Equal("Mã đơn", detailHeader[2]);
+        Assert.Equal("Chủ vườn", detailHeader[3]);
+        Assert.Equal("Nông trại", detailHeader[4]);
+        Assert.Equal("Loại đơn", detailHeader[5]);
+
+        var orderRow = detailRows.Single(r => r.Length >= 15 && r[2] == "=CMD|'/C calc'!A0");
+        Assert.Equal("Nguyễn Thị Tư", orderRow[3]);
+        Assert.Equal("Vườn sầu riêng Bà Tư", orderRow[4]);
+        Assert.Equal("Khảo sát lần đầu", orderRow[5]);
+        Assert.Equal("MAP", orderRow[6]);
+        Assert.Equal("150000", orderRow[8]);
+        Assert.Equal("-20000", orderRow[9]);
+        Assert.Equal("130000", orderRow[10]);
+
+        var appendixRows = ReadRows(zip, "xl/worksheets/sheet3.xml", ns);
+        var appendixOrder = appendixRows.Single(r => r.Length >= 14 && r[13] == orderId.ToString());
+        Assert.Equal("Chỉ bay bản đồ", appendixOrder[5]);
+        Assert.Equal("50", appendixOrder[6]);
+        Assert.Equal("3000", appendixOrder[7]);
     }
 
     [Fact]

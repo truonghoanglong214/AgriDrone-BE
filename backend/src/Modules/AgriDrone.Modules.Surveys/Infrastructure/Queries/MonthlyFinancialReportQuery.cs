@@ -34,6 +34,8 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                             h.data
                             || CASE WHEN legacy.is_combo THEN '{"booked_service_code":"COMBO"}'::jsonb ELSE '{}'::jsonb END
                             || jsonb_strip_nulls(jsonb_build_object(
+                                'owner_name', COALESCE(owner_u.full_name, sr.applicant_name, t.name),
+                                'request_kind', sr.kind::text,
                                 'farm_name', f.name,
                                 'farm_code', f.code,
                                 'service_name', ss.name,
@@ -51,7 +53,15 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                         h.data->>'recorded_at')::timestamptz < @cutoff)
                 LEFT JOIN legacy_orders legacy ON h.source = 'survey_orders' AND legacy.id = h.order_id
                 LEFT JOIN survey.survey_orders o ON h.source = 'survey_orders' AND o.id = h.order_id
+                LEFT JOIN identity.tenants t ON h.source = 'survey_orders' AND t.id = o.tenant_id
+                LEFT JOIN identity.tenant_memberships tm
+                    ON h.source = 'survey_orders'
+                    AND tm.tenant_id = o.tenant_id
+                    AND tm.role = 'OWNER'::system.tenant_member_role
+                    AND tm.status = 'ACTIVE'::system.general_status
+                LEFT JOIN identity.users owner_u ON owner_u.id = tm.user_id
                 LEFT JOIN farm.farms f ON f.id = o.farm_id AND f.tenant_id = o.tenant_id
+                LEFT JOIN survey.survey_requests sr ON h.source = 'survey_orders' AND sr.id = o.survey_request_id
                 LEFT JOIN survey.survey_services ss ON h.source = 'survey_orders' AND ss.id = o.survey_service_id
                 LEFT JOIN survey.survey_invoice_revisions inv
                     ON h.source = 'survey_orders'
