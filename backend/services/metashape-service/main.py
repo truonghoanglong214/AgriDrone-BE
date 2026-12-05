@@ -57,6 +57,7 @@ from models import (
     MetashapeTaskStatusResponse,
     ProcessMetashapeRequest,
     ProcessMetashapeResponse,
+    TelemetryPointItem,
     TileItem,
     TileSliceRequest,
     TileSliceResponse,
@@ -408,6 +409,14 @@ def execute_metashape_job(task_id: str, request: ProcessMetashapeRequest):
         if not local_images:
             raise MetashapeProcessingError("No images downloaded from MinIO.")
 
+        camera_gps_overrides: Dict[str, tuple[float, float, float]] = {}
+        if request.telemetry_points:
+            task.stage = "Geotagging local temp images from flight telemetry"
+            camera_gps_overrides = geotag_local_images_from_telemetry(
+                local_images,
+                request.telemetry_points
+            )
+
         output_tif = os.path.join(output_dir, "orthophoto.tif")
         output_jpg = os.path.join(output_dir, "map_preview.jpg")
 
@@ -424,7 +433,8 @@ def execute_metashape_job(task_id: str, request: ProcessMetashapeRequest):
             camera_type=request.camera_type,
             align_accuracy=request.align_accuracy,
             generic_preselection=request.generic_preselection,
-            progress_callback=on_progress
+            progress_callback=on_progress,
+            camera_gps_overrides=camera_gps_overrides
         )
 
         task.stage = "Uploading results to MinIO"
@@ -554,6 +564,10 @@ def execute_odm_job(task_id: str, request: ProcessMetashapeRequest):
 
         if not local_images:
             raise ODMProcessingError("No images downloaded from MinIO for ODM processing.")
+
+        if request.telemetry_points:
+            task.stage = "Geotagging local temp images from flight telemetry"
+            geotag_local_images_from_telemetry(local_images, request.telemetry_points)
 
         output_tif = os.path.join(output_dir, "orthophoto.tif")
         output_jpg = os.path.join(output_dir, "map_preview.jpg")
@@ -1284,6 +1298,186 @@ def extract_exif_gps(image_path: str):
         return None
 
 
+def _parse_telemetry_or_exif_time(time_str: str):
+    from datetime import datetime
+    if not time_str:
+        raise ValueError("Empty time string")
+    cleaned = time_str.strip().strip("\x00")
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S.%f",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y:%m:%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S.%fZ",
+        "%Y-%m-%dT%H:%M:%S.%f",
+        "%Y-%m-%dT%H:%M:%S%z",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y/%m/%d %H:%M:%S",
+    ):
+        try:
+            dt = datetime.strptime(cleaned, fmt)
+            return dt.replace(tzinfo=None)
+        except ValueError:
+            continue
+    dt = datetime.fromisoformat(cleaned)
+    return dt.replace(tzinfo=None)
+
+
+def _to_exif_gps_dms(decimal_degree: float):
+    degrees = int(decimal_degree)
+    minutes = int((decimal_degree - degrees) * 60)
+    seconds = round((decimal_degree - degrees - minutes / 60) * 3600 * 10000)
+    return ((degrees, 1), (minutes, 1), (seconds, 10000))
+
+
+def _read_image_capture_times(image_path: str) -> tuple[Optional[str], Optional[str]]:
+    """Return (DateTimeOriginal, 0th.DateTime) using Pillow without modifying the file."""
+    from PIL import Image
+    try:
+        with Image.open(image_path) as img:
+            exif = img.getexif()
+            if not exif:
+                return None, None
+            dt_0th = exif.get(306)
+            exif_ifd = exif.get_ifd(0x8769) or {}
+            dt_orig = exif_ifd.get(36867) or exif.get(36867)
+            if isinstance(dt_orig, bytes):
+                dt_orig = dt_orig.decode("utf-8", errors="ignore")
+            if isinstance(dt_0th, bytes):
+                dt_0th = dt_0th.decode("utf-8", errors="ignore")
+            return (str(dt_orig) if dt_orig else None, str(dt_0th) if dt_0th else None)
+    except Exception:
+        return None, None
+
+
+def geotag_local_images_from_telemetry(
+    image_paths: List[str],
+    telemetry_points: Optional[List[TelemetryPointItem]],
+    max_diff_seconds: float = 3.0,
+) -> Dict[str, tuple[float, float, float]]:
+    """
+    Geotags ONLY local temporary image copies (never mutating MinIO objects) using flight telemetry.
+    Preserves images that already contain valid EXIF GPS and returns {local_path: (lat, lon, alt)}
+    for every newly matched image as an in-memory fallback.
+    """
+    matched_by_path: Dict[str, tuple[float, float, float]] = {}
+    if not image_paths or not telemetry_points or len(telemetry_points) < 2:
+        return matched_by_path
+
+    from datetime import timedelta
+    try:
+        import piexif  # type: ignore
+    except ImportError:
+        piexif = None
+        logger.warning("piexif is not installed; using in-memory GPS overrides without rewriting EXIF headers.")
+
+    log_records = []
+    for pt in telemetry_points:
+        try:
+            dt = _parse_telemetry_or_exif_time(pt.timestamp)
+            log_records.append({"time": dt, "lat": float(pt.lat), "lon": float(pt.lon), "alt": float(pt.alt)})
+        except Exception:
+            continue
+
+    if len(log_records) < 2:
+        return matched_by_path
+
+    log_records.sort(key=lambda r: r["time"])
+
+    # Filter to images that actually lack EXIF GPS
+    missing_paths = [p for p in image_paths if os.path.exists(p) and extract_exif_gps(p) is None]
+    if not missing_paths:
+        logger.info("All %d local images already contain valid EXIF GPS; skipping telemetry geotagging.", len(image_paths))
+        return matched_by_path
+
+    # Detect GoPro timelapse static DateTimeOriginal behavior
+    use_0th_datetime = False
+    if len(missing_paths) >= 2:
+        dto0, dt0_0 = _read_image_capture_times(missing_paths[0])
+        dto1, dt0_1 = _read_image_capture_times(missing_paths[1])
+        if dto0 and dto1 and dto0 == dto1 and dt0_0 and dt0_1 and dt0_0 != dt0_1:
+            use_0th_datetime = True
+            logger.info("Detected static DateTimeOriginal (GoPro timelapse); using 0th.DateTime per frame.")
+
+    def pick_time_str(path: str) -> Optional[str]:
+        dto, dt0 = _read_image_capture_times(path)
+        if use_0th_datetime and dt0:
+            return dt0
+        return dto or dt0
+
+    # Auto-detect camera timezone offset (in 30-minute increments, e.g. +7.0h = +25200s)
+    effective_offset = 0.0
+    for sample_path in missing_paths[:5]:
+        t_str = pick_time_str(sample_path)
+        if not t_str:
+            continue
+        try:
+            s_dt = _parse_telemetry_or_exif_time(t_str)
+            min_diff_0 = min(abs((r["time"] - s_dt).total_seconds()) for r in log_records)
+            if min_diff_0 > max_diff_seconds:
+                raw_delta = (s_dt - log_records[0]["time"]).total_seconds()
+                candidate_offset = round(raw_delta / 1800.0) * 1800.0
+                shifted_dt = s_dt - timedelta(seconds=candidate_offset)
+                min_diff_cand = min(abs((r["time"] - shifted_dt).total_seconds()) for r in log_records)
+                if min_diff_cand <= max_diff_seconds:
+                    effective_offset = float(candidate_offset)
+                    logger.info(
+                        "Auto-detected camera timezone offset: %+.1f hours (%.0fs)",
+                        effective_offset / 3600.0,
+                        effective_offset,
+                    )
+                    break
+        except Exception:
+            continue
+
+    tagged_exif_count = 0
+    for filepath in missing_paths:
+        t_str = pick_time_str(filepath)
+        if not t_str:
+            continue
+        try:
+            img_dt = _parse_telemetry_or_exif_time(t_str)
+        except Exception:
+            continue
+
+        target_dt = img_dt - timedelta(seconds=effective_offset)
+        nearest = min(log_records, key=lambda r: abs((r["time"] - target_dt).total_seconds()))
+        diff_s = abs((nearest["time"] - target_dt).total_seconds())
+        if diff_s > max_diff_seconds:
+            continue
+
+        lat, lon, alt = nearest["lat"], nearest["lon"], nearest["alt"]
+        matched_by_path[filepath] = (lat, lon, alt)
+
+        if piexif is not None and filepath.lower().endswith((".jpg", ".jpeg")):
+            try:
+                exif_dict = piexif.load(filepath)
+                exif_dict["GPS"] = {
+                    piexif.GPSIFD.GPSLatitudeRef: b"N" if lat >= 0 else b"S",
+                    piexif.GPSIFD.GPSLatitude: _to_exif_gps_dms(abs(lat)),
+                    piexif.GPSIFD.GPSLongitudeRef: b"E" if lon >= 0 else b"W",
+                    piexif.GPSIFD.GPSLongitude: _to_exif_gps_dms(abs(lon)),
+                    piexif.GPSIFD.GPSAltitudeRef: 0 if alt >= 0 else 1,
+                    piexif.GPSIFD.GPSAltitude: (int(abs(alt) * 100), 100),
+                }
+                formatted_time = img_dt.strftime("%Y:%m:%d %H:%M:%S").encode("utf-8")
+                if "Exif" not in exif_dict or not isinstance(exif_dict["Exif"], dict):
+                    exif_dict["Exif"] = {}
+                exif_dict["Exif"][piexif.ExifIFD.DateTimeOriginal] = formatted_time
+                exif_dict["Exif"][piexif.ExifIFD.DateTimeDigitized] = formatted_time
+                piexif.insert(piexif.dump(exif_dict), filepath)
+                tagged_exif_count += 1
+            except Exception as ex:
+                logger.warning("piexif insert skipped for %s (using in-memory GPS fallback): %s", filepath, ex)
+
+    logger.info(
+        "Local temp geotagging summary: %d/%d missing-GPS images matched telemetry (%d EXIF headers written).",
+        len(matched_by_path),
+        len(missing_paths),
+        tagged_exif_count,
+    )
+    return matched_by_path
+
+
 # Tiến độ nhận diện bệnh theo mission, giữ trong bộ nhớ (service chạy 1 worker uvicorn).
 # Mất khi restart service: .NET khi đó trả tiến độ null, job vẫn chạy bình thường.
 _disease_progress: dict[str, dict[str, Any]] = {}
@@ -1354,6 +1548,7 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
     # 1. Thu thập ảnh: từ request.images (MinIO hoặc disk)
     if request.images and len(request.images) > 0:
         logger.info(f"Preparing {len(request.images)} raw images for Disease detection (Mission {request.mission_id})...")
+        downloaded_candidates: list[tuple[str, str, str]] = []
         for idx, img in enumerate(request.images):
             _set_disease_progress(request.mission_id, "DOWNLOADING", idx, len(request.images))
             ext = os.path.splitext(img.storage_key)[1] or ".jpg"
@@ -1373,13 +1568,26 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
                     image_outcomes.append(ImageInferenceOutcome(storage_key=img.storage_key, status="FAILED", error_message=f"MinIO download failed: {ex}"))
                     continue
 
+            downloaded_candidates.append((local_path, img_filename, img.storage_key))
+
+        telemetry_gps_map: Dict[str, tuple[float, float, float]] = {}
+        if request.telemetry_points and downloaded_candidates:
+            telemetry_gps_map = geotag_local_images_from_telemetry(
+                [item[0] for item in downloaded_candidates],
+                request.telemetry_points,
+            )
+
+        for local_path, img_filename, storage_key in downloaded_candidates:
             gps_coords = extract_exif_gps(local_path)
+            if gps_coords is None and local_path in telemetry_gps_map:
+                lat, lon, _ = telemetry_gps_map[local_path]
+                gps_coords = (lat, lon)
             if gps_coords is None:
-                image_outcomes.append(ImageInferenceOutcome(storage_key=img.storage_key, status="FAILED", error_message="Missing or invalid EXIF GPS"))
+                image_outcomes.append(ImageInferenceOutcome(storage_key=storage_key, status="FAILED", error_message="Missing or invalid EXIF GPS"))
                 continue
 
             # Giữ khóa MinIO gốc: tên nội bộ img_XXXX không khớp được media đã đăng ký phía .NET.
-            local_image_items.append((local_path, img_filename, gps_coords, img.storage_key))
+            local_image_items.append((local_path, img_filename, gps_coords, storage_key))
 
     # Fallback: kiểm tra nếu ảnh đã có trong thư mục images
     elif os.path.exists(images_dir):

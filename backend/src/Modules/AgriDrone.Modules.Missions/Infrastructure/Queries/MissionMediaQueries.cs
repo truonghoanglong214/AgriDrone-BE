@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using AgriDrone.Modules.Missions.Application.Abstractions.Media;
+using AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 using AgriDrone.Modules.Missions.Application.Features.Media;
 using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Infrastructure.Persistence;
@@ -74,6 +75,20 @@ internal sealed class MissionMediaQueries(MissionsDbContext dbContext) : IMissio
             .ThenBy(link => link.Media.StorageKey)
             .ThenBy(link => link.CreatedAt)
             .ThenBy(link => link.MediaId)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<MissionTelemetryPointItem>> ListTelemetryPointsForGeotagAsync(
+        Guid missionId,
+        CancellationToken cancellationToken) =>
+        dbContext.MissionTelemetryPoints
+            .AsNoTracking()
+            .Where(point => point.MissionId == missionId)
+            .OrderBy(point => point.RecordedAt)
+            .Select(point => new MissionTelemetryPointItem(
+                point.RecordedAt,
+                point.Location.Y,
+                point.Location.X,
+                (double)(point.AltitudeM ?? 0m)))
             .ToListAsync(cancellationToken);
 
     public Task<MissionMedia?> FindProcessedImageAsync(Guid missionId, string mimeType, CancellationToken cancellationToken) =>

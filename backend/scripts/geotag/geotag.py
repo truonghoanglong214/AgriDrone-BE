@@ -37,6 +37,29 @@ def to_exif_gps(decimal_degree):
     seconds = round((decimal_degree - degrees - minutes / 60) * 3600 * 10000)
     return ((degrees, 1), (minutes, 1), (seconds, 10000))
 
+def _rational_to_float(val):
+    if isinstance(val, tuple) and len(val) == 2 and val[1] != 0:
+        return val[0] / val[1]
+    return 0.0
+
+def has_valid_exif_gps(exif_dict):
+    """Return True if the image already embeds non-zero GPSLatitude and GPSLongitude."""
+    gps = exif_dict.get("GPS")
+    if not isinstance(gps, dict):
+        return False
+    lat_dms = gps.get(piexif.GPSIFD.GPSLatitude)
+    lon_dms = gps.get(piexif.GPSIFD.GPSLongitude)
+    lat_ref = gps.get(piexif.GPSIFD.GPSLatitudeRef)
+    lon_ref = gps.get(piexif.GPSIFD.GPSLongitudeRef)
+    if not (lat_dms and lon_dms and lat_ref and lon_ref):
+        return False
+    try:
+        lat = _rational_to_float(lat_dms[0]) + _rational_to_float(lat_dms[1]) / 60.0 + _rational_to_float(lat_dms[2]) / 3600.0
+        lon = _rational_to_float(lon_dms[0]) + _rational_to_float(lon_dms[1]) / 60.0 + _rational_to_float(lon_dms[2]) / 3600.0
+        return (lat != 0.0 or lon != 0.0) and lat <= 90.0 and lon <= 180.0
+    except Exception:
+        return False
+
 def main():
     parser = argparse.ArgumentParser(description="Inject GPS EXIF tags into mission images using flight log CSV.")
     parser.add_argument("image_folder", help="Directory containing drone images (.jpg, .jpeg)")
@@ -151,12 +174,17 @@ def main():
                 continue
 
     success_count = 0
+    already_tagged_count = 0
     fail_count = 0
 
     for filename in sorted_image_files:
         filepath = os.path.join(args.image_folder, filename)
         try:
             exif_dict = piexif.load(filepath)
+            if has_valid_exif_gps(exif_dict):
+                already_tagged_count += 1
+                continue
+
             img_time_str = extract_time_str(exif_dict)
 
             if not img_time_str:
@@ -212,8 +240,9 @@ def main():
             print(f"Error inserting EXIF into {filename}: {e}", file=sys.stderr)
             fail_count += 1
 
-    print(f"Completed geotagging: {success_count} succeeded, {fail_count} failed/skipped out of {len(image_files)} images.")
-    if success_count == 0 and len(image_files) > 0:
+    total_ok = success_count + already_tagged_count
+    print(f"Completed geotagging: {total_ok} succeeded, {fail_count} failed/skipped out of {len(image_files)} images (newly tagged: {success_count}, already had GPS: {already_tagged_count}).")
+    if total_ok == 0 and len(image_files) > 0:
         print("Warning: Failed to geotag any images. Check timestamp sync or offset.", file=sys.stderr)
         sys.exit(2)
 

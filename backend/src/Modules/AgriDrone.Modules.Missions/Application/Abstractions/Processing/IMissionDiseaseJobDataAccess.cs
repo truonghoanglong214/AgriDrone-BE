@@ -97,6 +97,10 @@ internal interface IMissionDiseaseJobDataAccess
         IReadOnlyCollection<Guid>? frozenAssetIds,
         CancellationToken cancellationToken);
 
+    Task<List<MissionTelemetryPointItem>> ListMissionTelemetryPointsAsync(
+        Guid missionId,
+        CancellationToken cancellationToken);
+
     Task<AiModelVersion?> FindDiseaseModelAsync(
         string modelName,
         Guid? modelVersionId,

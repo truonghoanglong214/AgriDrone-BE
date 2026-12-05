@@ -253,6 +253,8 @@ internal sealed class MissionDiseaseJobProcessor(
             "Executing background disease detection job {JobId} for Mission {MissionId} with {Count} images...",
             job.Id, job.MissionId, ctx.ImageItems?.Count ?? 0);
 
+        var telemetryPoints = await dataAccess.ListMissionTelemetryPointsAsync(job.MissionId, cancellationToken);
+
         var startedAt = timeProvider.GetUtcNow();
         var result = await metashapeService.DetectMissionDiseasesAsync(
             job.MissionId,
@@ -260,6 +262,7 @@ internal sealed class MissionDiseaseJobProcessor(
             ctx.ImageItems,
             ctx.V3Context?.Policy.Confidence ?? input.ConfidenceThreshold,
             ctx.V3Context is null ? input.PolygonGeoJson : null,
+            telemetryPoints,
             cancellationToken);
 
         if (!result.IsSuccess)
