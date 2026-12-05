@@ -86,6 +86,12 @@ internal static class FinancialReportCalculator
             "COMBO" => "Combo bản đồ + khảo sát sức khỏe cây",
             _ => string.Empty
         };
+        var requestKind = order.Text("request_kind") switch
+        {
+            "NEW_CUSTOMER" or "EXISTING_TENANT_NEW_FARM" or "FIRST" => "FIRST",
+            "EXISTING_FARM_SURVEY" or "FOLLOW_UP" => "FOLLOW_UP",
+            _ => null
+        };
         decimal? pricePerPole = null;
         decimal? mappingPricePerPole = null;
         decimal? plantHealthPricePerPole = null;
@@ -114,6 +120,8 @@ internal static class FinancialReportCalculator
             retentions.Where(x => period.Contains(x.Time("recorded_at"))).Sum(x => x.Money("amount")),
             outstanding, pendingPayments, period.Contains(saleAt), !cancelled && !released && unpriced, reconciles)
         {
+            OwnerName = order.Text("owner_name") ?? string.Empty,
+            RequestKind = requestKind,
             FarmName = order.Text("farm_name") ?? string.Empty,
             FarmCode = order.Text("farm_code"),
             OrderCreatedAt = order.Time("created_at")?.ToUniversalTime(),

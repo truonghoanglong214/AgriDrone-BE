@@ -3,74 +3,540 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
+
 namespace AgriDrone.Api.Reporting;
 
 internal static class RevenueWorkbook
 {
+    private const string Ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+
+    private const int StyleDefault = 0;
+    private const int StyleTitle = 1;
+    private const int StyleMetaLabel = 2;
+    private const int StyleMetaLabelRight = 3;
+    private const int StyleMetaValue = 4;
+    private const int StyleNotePlain = 5;
+    private const int StyleHeaderCenter = 6;
+    private const int StyleHeaderLeft = 7;
+    private const int StyleHeaderRight = 8;
+    private const int StyleTextLeft = 9;
+    private const int StyleTextCenter = 10;
+    private const int StyleNoteCell = 11;
+    private const int StyleNumber = 12;
+    private const int StyleNumberBold = 13;
+    private const int StyleTotalLabel = 14;
+    private const int StyleTotalNote = 15;
+    private const int StyleTotalNumber = 16;
+
+    private readonly record struct CellSpec(object? Value, int Style);
+
     public static byte[] Create(MonthlyFinancialReport report)
     {
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
         {
-            Add(zip, "[Content_Types].xml", """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>""");
-            Add(zip, "_rels/.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-            Add(zip, "xl/workbook.xml", """<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Revenue" sheetId="1" r:id="rId1"/></sheets></workbook>""");
-            Add(zip, "xl/_rels/workbook.xml.rels", """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""");
-            using var output = zip.CreateEntry("xl/worksheets/sheet1.xml").Open();
-            using var xml = XmlWriter.Create(output, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
-            xml.WriteStartElement("worksheet", "http://schemas.openxmlformats.org/spreadsheetml/2006/main");
-            xml.WriteStartElement("sheetData");
-            Row(xml, "Period", $"{report.Year:D4}-{report.Month:D2}", "Service", report.Service ?? "ALL", "Timezone", "UTC+7", "Currency", "VND");
-            Row(xml, "Fingerprint", report.ReportFingerprint, "PendingPayments", report.PendingPayments);
-            Row(xml, "Formula", report.FormulaVersion, "AsOfUtc", report.AsOfUtc.ToString("O", CultureInfo.InvariantCulture));
-            Row(xml, "GeneratedAt", report.GeneratedAt.ToString("O", CultureInfo.InvariantCulture));
-            Row(xml, "HistoryAvailableFrom", report.HistoryAvailableFrom.ToString("O", CultureInfo.InvariantCulture), "HistoricalBalancesComplete", report.HistoricalBalancesComplete.ToString());
-            Row(xml, "PublishedServiceValue", report.PublishedServiceValue, "ServiceRefunds", report.ServiceRefunds, "NetServiceRevenue", report.NetServiceRevenue);
-            Row(xml, "CompletedRefunds", report.CompletedRefunds, "NetRevenue", report.NetRevenue);
-            Row(xml, "OverpaymentRefunds", report.OverpaymentRefunds, "CancellationRefunds", report.CancellationRefunds, "ServiceFailureRefunds", report.ServiceFailureRefunds);
-            Row(xml, "ComplaintRefunds", report.ComplaintRefunds, "UnclassifiedRefunds", report.UnclassifiedRefunds);
-            Row(xml, "CashReceipts", report.CashReceipts, "CashRefunds", report.CashRefunds, "FundingReversals", report.FundingReversals, "NetCash", report.NetCash);
-            Row(xml, "DepositsHeld", report.DepositsHeld, "RefundableExcess", report.RefundableExcess, "RefundPayable", report.RefundPayable);
-            Row(xml, "Retention", report.CancellationRetention, "Outstanding", report.OutstandingBalances, "PublishedOrders", report.PublishedOrders);
-            Row(xml, "UnpricedOrders", report.UnpricedOrders, "ReconciliationOrders", report.ReconciliationOrders);
-            Row(xml, "OrderId", "Order", "Nông trại", "Service", "ServiceValue", "ServiceRefunds", "NetRevenue", "CashReceipts", "CashRefunds",
-                "OverpaymentRefunds", "CancellationRefunds", "ServiceFailureRefunds", "ComplaintRefunds", "UnclassifiedRefunds", "FundingReversals",
-                "DepositsHeld", "RefundableExcess", "RefundPayable", "Retention", "Outstanding", "Published", "Unpriced", "Reconciliation",
-                "ServiceName", "IsLegacy", "MappingPoleCount", "PlantHealthPoleCount", "PricePerPole", "MappingPricePerPole", "PlantHealthPricePerPole",
-                "MappingSubtotal", "PlantHealthSubtotal");
-            foreach (var line in report.Lines)
-            {
-                Row(xml, line.OrderId.ToString(), line.OrderNumber, line.FarmName, line.Service, line.PublishedServiceValue, line.ServiceRefunds, line.NetRevenue,
-                    line.CashReceipts, line.CashRefunds, line.OverpaymentRefunds, line.CancellationRefunds, line.ServiceFailureRefunds,
-                    line.ComplaintRefunds, line.UnclassifiedRefunds, line.FundingReversals, line.DepositsHeld, line.RefundableExcess,
-                    line.RefundPayable, line.CancellationRetention, line.OutstandingBalance, line.PublishedInPeriod.ToString(),
-                    line.Unpriced.ToString(), line.NeedsReconciliation.ToString(),
-                    line.ServiceName, line.IsLegacy.ToString(), line.MappingPoleCount, line.PlantHealthPoleCount, line.PricePerPole,
-                    line.MappingPricePerPole, line.PlantHealthPricePerPole, line.MappingSubtotal, line.PlantHealthSubtotal);
-            }
-            xml.WriteEndElement(); xml.WriteEndElement();
+            Add(zip, "[Content_Types].xml",
+                """
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+                  <Default Extension="xml" ContentType="application/xml"/>
+                  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+                  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+                  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                </Types>
+                """);
+
+            Add(zip, "_rels/.rels",
+                """
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+                </Relationships>
+                """);
+
+            Add(zip, "xl/workbook.xml",
+                """
+                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+                  <sheets>
+                    <sheet name="Tổng quan" sheetId="1" r:id="rId1"/>
+                    <sheet name="Chi tiết đơn hàng" sheetId="2" r:id="rId2"/>
+                    <sheet name="Phụ lục định giá" sheetId="3" r:id="rId3"/>
+                  </sheets>
+                </workbook>
+                """);
+
+            Add(zip, "xl/_rels/workbook.xml.rels",
+                """
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+                  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+                  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
+                  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+                </Relationships>
+                """);
+
+            Add(zip, "xl/styles.xml", BuildStylesXml());
+
+            WriteSummarySheet(zip, report);
+            WriteOrderDetailsSheet(zip, report);
+            WritePricingAppendixSheet(zip, report);
         }
+
         return stream.ToArray();
     }
-    private static void Row(XmlWriter xml, params object?[] values)
+
+    private static void WriteSummarySheet(ZipArchive zip, MonthlyFinancialReport report)
     {
-        xml.WriteStartElement("row");
-        foreach (var value in values)
+        using var output = zip.CreateEntry("xl/worksheets/sheet1.xml").Open();
+        using var xml = CreateXmlWriter(output);
+
+        xml.WriteStartElement("worksheet", Ns);
+        WriteColumns(xml, [22d, 30d, 58d, 20d]);
+        xml.WriteStartElement("sheetData");
+
+        var periodLabel = $"{report.Month:D2}/{report.Year:D4}";
+        var serviceLabel = report.Service switch
         {
-            xml.WriteStartElement("c");
-            if (value is decimal or int) xml.WriteElementString("v", Convert.ToString(value, CultureInfo.InvariantCulture));
-            else
-            {
-                // Inline strings cannot execute formulas, even if the first character is =, +, - or @.
-                xml.WriteAttributeString("t", "inlineStr"); xml.WriteStartElement("is");
-                var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
-                xml.WriteElementString("t", new string(text.Where(XmlConvert.IsXmlChar).ToArray()));
-                xml.WriteEndElement();
-            }
+            "MAP" => "MAP (Chỉ bay bản đồ)",
+            "COMBO" => "COMBO (Bản đồ + Sức khỏe cây)",
+            _ => "Tất cả (MAP & COMBO)"
+        };
+        var generatedLocal = report.GeneratedAt.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+
+        WriteRow(xml, 1, 24, [new($"BÁO CÁO TÀI CHÍNH & DÒNG TIỀN THÁNG {periodLabel}", StyleTitle)]);
+        WriteRow(xml, 2, 19, [
+            new("Kỳ báo cáo:", StyleMetaLabel),
+            new($"{periodLabel} (Múi giờ UTC+7)", StyleMetaValue),
+            new("Dịch vụ lọc:", StyleMetaLabelRight),
+            new(serviceLabel, StyleMetaValue)
+        ]);
+        WriteRow(xml, 3, 19, [
+            new("Ngày xuất:", StyleMetaLabel),
+            new(generatedLocal, StyleMetaValue),
+            new("Đơn vị tính:", StyleMetaLabelRight),
+            new("VNĐ", StyleMetaValue)
+        ]);
+
+        WriteRow(xml, 5, 24, [
+            new("Hạng mục", StyleHeaderLeft),
+            new("Chỉ tiêu", StyleHeaderLeft),
+            new("Diễn giải", StyleHeaderLeft),
+            new("Số tiền / Giá trị", StyleHeaderRight)
+        ]);
+
+        var unpricedOrInProgress = report.Lines.Count(x => !x.PublishedInPeriod);
+        var refundObligations = report.RefundableExcess + report.RefundPayable;
+        var summaryRows = new (string Group, string Metric, string Description, decimal Value, bool IsTotal)[]
+        {
+            ("1. Doanh thu", "Giá trị dịch vụ đã công bố", "Tổng hóa đơn các đơn hoàn tất và công bố kết quả trong kỳ", report.PublishedServiceValue, false),
+            ("1. Doanh thu", "Hoàn tiền giảm trừ doanh thu", "Hoàn tiền khiếu nại chất lượng / lỗi dịch vụ phát sinh trong kỳ", NegateIfPositive(report.CompletedRefunds), false),
+            ("1. Doanh thu", "Doanh thu thuần", "Tính bằng: Giá trị dịch vụ đã công bố trừ Hoàn tiền giảm trừ", report.NetRevenue, true),
+
+            ("2. Dòng tiền", "Tổng tiền thực thu", "Tiền cọc và tiền thanh toán khách thực chuyển vào trong kỳ", report.CashReceipts, false),
+            ("2. Dòng tiền", "Tổng tiền thực hoàn", "Tiền đã chuyển hoàn trả thực tế cho khách trong kỳ", NegateIfPositive(report.CashRefunds), false),
+            ("2. Dòng tiền", "Dòng tiền thuần", "Tính bằng: Tổng tiền thực thu trừ Tổng tiền thực hoàn", report.NetCash, true),
+
+            ("3. Công nợ & Số dư", "Tiền cọc đang giữ", "Đã thu tiền nhưng đơn chưa công bố kết quả (chưa tính doanh thu)", report.DepositsHeld, false),
+            ("3. Công nợ & Số dư", "Còn phải thu khách hàng", "Đơn đã có giá nhưng khách chưa thanh toán đủ phần còn lại", report.OutstandingBalances, false),
+            ("3. Công nợ & Số dư", "Nghĩa vụ chờ hoàn trả", "Khoản thu dư hoặc hoàn tiền đã duyệt nhưng chưa chi trả", refundObligations, false),
+            ("3. Công nợ & Số dư", "Phí giữ lại do hủy đơn", "Khoản tiền giữ lại khi hủy đơn theo chính sách", report.CancellationRetention, false),
+
+            ("4. Số lượng đơn", "Đơn đã công bố kết quả", "Số đơn đủ điều kiện ghi nhận doanh thu trong kỳ", report.PublishedOrders, false),
+            ("4. Số lượng đơn", "Đơn chưa công bố / đang xử lý", "Đơn đang bay, giữ cọc hoặc chờ chốt giá cuối", unpricedOrInProgress, false),
+            ("4. Số lượng đơn", "Đơn cần đối soát", "Đơn có giao dịch thanh toán cần kiểm tra đối soát", report.ReconciliationOrders, false)
+        };
+
+        var rowIndex = 6;
+        foreach (var item in summaryRows)
+        {
+            WriteRow(xml, rowIndex++, item.IsTotal ? 23 : 21, [
+                new(item.Group, item.IsTotal ? StyleTotalLabel : StyleTextLeft),
+                new(item.Metric, item.IsTotal ? StyleTotalLabel : StyleTextLeft),
+                new(item.Description, item.IsTotal ? StyleTotalNote : StyleNoteCell),
+                new(item.Value, item.IsTotal ? StyleTotalNumber : StyleNumber)
+            ]);
+        }
+
+        xml.WriteEndElement();
+        xml.WriteEndElement();
+    }
+
+    private static void WriteOrderDetailsSheet(ZipArchive zip, MonthlyFinancialReport report)
+    {
+        using var output = zip.CreateEntry("xl/worksheets/sheet2.xml").Open();
+        using var xml = CreateXmlWriter(output);
+
+        xml.WriteStartElement("worksheet", Ns);
+        WriteFrozenPane(xml, xSplit: 4, ySplit: 4, topLeftCell: "E5");
+        WriteColumns(xml, [6d, 13d, 16d, 22d, 26d, 17d, 11d, 18d, 17d, 15d, 17d, 16d, 15d, 17d, 15d, 15d, 36d]);
+        xml.WriteStartElement("sheetData");
+
+        var periodLabel = $"{report.Month:D2}/{report.Year:D4}";
+        WriteRow(xml, 1, 24, [new($"CHI TIẾT DOANH THU & DÒNG TIỀN THEO ĐƠN HÀNG (THÁNG {periodLabel})", StyleTitle)]);
+        WriteRow(xml, 2, 18, [new("Đơn vị tính: VNĐ", StyleNotePlain)]);
+
+        WriteRow(xml, 4, 26, [
+            new("STT", StyleHeaderCenter),
+            new("Ngày tạo", StyleHeaderCenter),
+            new("Mã đơn", StyleHeaderCenter),
+            new("Chủ vườn", StyleHeaderCenter),
+            new("Nông trại", StyleHeaderCenter),
+            new("Loại đơn", StyleHeaderCenter),
+            new("Dịch vụ", StyleHeaderCenter),
+            new("Trạng thái kỳ này", StyleHeaderCenter),
+            new("Giá trị DV công bố", StyleHeaderCenter),
+            new("Hoàn giảm trừ", StyleHeaderCenter),
+            new("Doanh thu thuần", StyleHeaderCenter),
+            new("Tiền thực thu", StyleHeaderCenter),
+            new("Tiền thực hoàn", StyleHeaderCenter),
+            new("Dòng tiền thuần", StyleHeaderCenter),
+            new("Cọc đang giữ", StyleHeaderCenter),
+            new("Còn phải thu", StyleHeaderCenter),
+            new("Ghi chú", StyleHeaderCenter)
+        ]);
+
+        var rowIndex = 5;
+        var stt = 1;
+        foreach (var line in report.Lines)
+        {
+            var createdText = line.OrderCreatedAt?.ToOffset(VietnamOffset).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "-";
+            var netCashLine = line.CashReceipts - line.CashRefunds;
+
+            WriteRow(xml, rowIndex++, 21, [
+                new(stt++, StyleTextCenter),
+                new(createdText, StyleTextCenter),
+                new(line.OrderNumber, StyleTextCenter),
+                new(OrDash(line.OwnerName), StyleTextLeft),
+                new(OrDash(line.FarmName), StyleTextLeft),
+                new(FormatRequestKind(line.RequestKind, line.IsLegacy), StyleTextCenter),
+                new(line.Service, StyleTextCenter),
+                new(FormatPeriodStatus(line), StyleTextLeft),
+                new(line.PublishedServiceValue, StyleNumber),
+                new(NegateIfPositive(line.CompletedRefunds), StyleNumber),
+                new(line.NetRevenue, StyleNumberBold),
+                new(line.CashReceipts, StyleNumber),
+                new(NegateIfPositive(line.CashRefunds), StyleNumber),
+                new(netCashLine, StyleNumberBold),
+                new(line.DepositsHeld, StyleNumber),
+                new(line.OutstandingBalance, StyleNumber),
+                new(BuildLineNote(line), StyleNoteCell)
+            ]);
+        }
+
+        var lastFilterRow = Math.Max(4, rowIndex - 1);
+        WriteRow(xml, rowIndex, 24, [
+            new("", StyleTotalLabel),
+            new("", StyleTotalLabel),
+            new("", StyleTotalLabel),
+            new("TỔNG CỘNG", StyleTotalLabel),
+            new("", StyleTotalLabel),
+            new("", StyleTotalLabel),
+            new("", StyleTotalLabel),
+            new("", StyleTotalLabel),
+            new(report.PublishedServiceValue, StyleTotalNumber),
+            new(NegateIfPositive(report.CompletedRefunds), StyleTotalNumber),
+            new(report.NetRevenue, StyleTotalNumber),
+            new(report.CashReceipts, StyleTotalNumber),
+            new(NegateIfPositive(report.CashRefunds), StyleTotalNumber),
+            new(report.NetCash, StyleTotalNumber),
+            new(report.DepositsHeld, StyleTotalNumber),
+            new(report.OutstandingBalances, StyleTotalNumber),
+            new("", StyleTotalLabel)
+        ]);
+
+        xml.WriteEndElement();
+        WriteAutoFilter(xml, $"A4:Q{lastFilterRow}");
+        xml.WriteEndElement();
+    }
+
+    private static void WritePricingAppendixSheet(ZipArchive zip, MonthlyFinancialReport report)
+    {
+        using var output = zip.CreateEntry("xl/worksheets/sheet3.xml").Open();
+        using var xml = CreateXmlWriter(output);
+
+        xml.WriteStartElement("worksheet", Ns);
+        WriteFrozenPane(xml, xSplit: 3, ySplit: 4, topLeftCell: "D5");
+        WriteColumns(xml, [16d, 22d, 26d, 17d, 10d, 34d, 14d, 16d, 16d, 14d, 16d, 16d, 13d, 38d]);
+        xml.WriteStartElement("sheetData");
+
+        WriteRow(xml, 1, 24, [new("PHỤ LỤC ĐỊNH GIÁ THEO TRỤ & THÔNG TIN ĐỐI SOÁT", StyleTitle)]);
+        WriteRow(xml, 2, 18, [
+            new($"Công thức: {report.FormulaVersion} | Mã kiểm chứng: {report.ReportFingerprint}", StyleNotePlain)
+        ]);
+
+        WriteRow(xml, 4, 25, [
+            new("Mã đơn", StyleHeaderCenter),
+            new("Chủ vườn", StyleHeaderCenter),
+            new("Nông trại", StyleHeaderCenter),
+            new("Loại đơn", StyleHeaderCenter),
+            new("Dịch vụ", StyleHeaderCenter),
+            new("Tên gói chi tiết", StyleHeaderCenter),
+            new("Số trụ Bản đồ", StyleHeaderCenter),
+            new("Đơn giá Bản đồ", StyleHeaderCenter),
+            new("Tiền Bản đồ", StyleHeaderCenter),
+            new("Số trụ SK Cây", StyleHeaderCenter),
+            new("Đơn giá SK Cây", StyleHeaderCenter),
+            new("Tiền SK Cây", StyleHeaderCenter),
+            new("Cần đối soát", StyleHeaderCenter),
+            new("Mã hệ thống (OrderId)", StyleHeaderCenter)
+        ]);
+
+        var rowIndex = 5;
+        foreach (var line in report.Lines)
+        {
+            var effectiveMapRate = line.MappingPricePerPole ?? (line.Service == "MAP" ? line.PricePerPole : null);
+            var effectiveMapSubtotal = line.MappingSubtotal ?? (line.Service == "MAP" && line.MappingPoleCount.HasValue && effectiveMapRate.HasValue
+                ? line.MappingPoleCount.Value * effectiveMapRate.Value
+                : null);
+
+            WriteRow(xml, rowIndex++, 21, [
+                new(line.OrderNumber, StyleTextCenter),
+                new(OrDash(line.OwnerName), StyleTextLeft),
+                new(OrDash(line.FarmName), StyleTextLeft),
+                new(FormatRequestKind(line.RequestKind, line.IsLegacy), StyleTextCenter),
+                new(line.Service, StyleTextCenter),
+                new(OrDash(line.ServiceName), StyleTextLeft),
+                NullableIntCell(line.MappingPoleCount),
+                NullableMoneyCell(effectiveMapRate),
+                NullableMoneyCell(effectiveMapSubtotal),
+                NullableIntCell(line.PlantHealthPoleCount),
+                NullableMoneyCell(line.PlantHealthPricePerPole),
+                NullableMoneyCell(line.PlantHealthSubtotal),
+                new(line.NeedsReconciliation ? "Có" : "Không", StyleTextCenter),
+                new(line.OrderId.ToString(), StyleNoteCell)
+            ]);
+        }
+
+        var lastFilterRow = Math.Max(4, rowIndex - 1);
+        xml.WriteEndElement();
+        WriteAutoFilter(xml, $"A4:N{lastFilterRow}");
+        xml.WriteEndElement();
+    }
+
+    private static CellSpec NullableIntCell(int? value) =>
+        value.HasValue ? new(value.Value, StyleNumber) : new("-", StyleTextCenter);
+
+    private static CellSpec NullableMoneyCell(decimal? value) =>
+        value.HasValue ? new(value.Value, StyleNumber) : new("-", StyleTextCenter);
+
+    private static decimal NegateIfPositive(decimal amount) => amount > 0m ? -amount : 0m;
+
+    private static string OrDash(string? text) => string.IsNullOrWhiteSpace(text) ? "-" : text;
+
+    private static string FormatRequestKind(string? requestKind, bool isLegacy) => requestKind switch
+    {
+        "FIRST" or "NEW_CUSTOMER" or "EXISTING_TENANT_NEW_FARM" => "Khảo sát lần đầu",
+        "FOLLOW_UP" or "EXISTING_FARM_SURVEY" => "Khảo sát định kỳ",
+        _ => isLegacy ? "Hệ cũ (Legacy)" : "-"
+    };
+
+    private static string FormatPeriodStatus(FinancialReportLine line)
+    {
+        if (line.NeedsReconciliation) return "Cần đối soát";
+        if (line.PublishedInPeriod) return "Đã công bố KQ";
+        if (line.DepositsHeld > 0m) return "Đang giữ cọc";
+        if (line.Unpriced) return "Chưa chốt giá";
+        if (line.OutstandingBalance > 0m) return "Chờ thanh toán";
+        if (line.CompletedRefunds > 0m || line.CashRefunds > 0m) return "Phát sinh hoàn tiền";
+        if (line.CancellationRetention > 0m) return "Hủy đơn (Giữ phí)";
+        return "Phát sinh trong kỳ";
+    }
+
+    private static string BuildLineNote(FinancialReportLine line)
+    {
+        var notes = new List<string>(3);
+        if (line.NeedsReconciliation)
+            notes.Add("Cần kiểm tra đối soát");
+        if (line.ComplaintRefunds > 0m)
+            notes.Add($"Hoàn {FormatMoney(line.ComplaintRefunds)}đ khiếu nại chất lượng");
+        else if (line.CompletedRefunds > 0m)
+            notes.Add($"Hoàn giảm trừ {FormatMoney(line.CompletedRefunds)}đ");
+
+        if (line.CancellationRetention > 0m)
+            notes.Add($"Giữ phí hủy đơn {FormatMoney(line.CancellationRetention)}đ");
+        if (line.RefundPayable > 0m)
+            notes.Add($"Chờ chi hoàn {FormatMoney(line.RefundPayable)}đ");
+
+        if (notes.Count == 0)
+        {
+            if (line.PublishedInPeriod && line.OutstandingBalance == 0m)
+                notes.Add("Đã thu đủ & hoàn tất");
+            else if (line.OutstandingBalance > 0m)
+                notes.Add($"Còn phải thu {FormatMoney(line.OutstandingBalance)}đ");
+            else if (line.DepositsHeld > 0m)
+                notes.Add("Mới thu cọc, chưa công bố kết quả");
+        }
+
+        return notes.Count == 0 ? "-" : string.Join("; ", notes);
+    }
+
+    private static string FormatMoney(decimal value) =>
+        value.ToString("#,##0", CultureInfo.InvariantCulture);
+
+    private static XmlWriter CreateXmlWriter(Stream output) =>
+        XmlWriter.Create(output, new XmlWriterSettings { Encoding = new UTF8Encoding(false) });
+
+    private static void WriteFrozenPane(XmlWriter xml, int xSplit, int ySplit, string topLeftCell)
+    {
+        xml.WriteStartElement("sheetViews");
+        xml.WriteStartElement("sheetView");
+        xml.WriteAttributeString("workbookViewId", "0");
+        xml.WriteStartElement("pane");
+        xml.WriteAttributeString("xSplit", xSplit.ToString(CultureInfo.InvariantCulture));
+        xml.WriteAttributeString("ySplit", ySplit.ToString(CultureInfo.InvariantCulture));
+        xml.WriteAttributeString("topLeftCell", topLeftCell);
+        xml.WriteAttributeString("activePane", "bottomRight");
+        xml.WriteAttributeString("state", "frozen");
+        xml.WriteEndElement();
+        xml.WriteEndElement();
+        xml.WriteEndElement();
+    }
+
+    private static void WriteColumns(XmlWriter xml, ReadOnlySpan<double> widths)
+    {
+        xml.WriteStartElement("cols");
+        for (var i = 0; i < widths.Length; i++)
+        {
+            var colIndex = (i + 1).ToString(CultureInfo.InvariantCulture);
+            xml.WriteStartElement("col");
+            xml.WriteAttributeString("min", colIndex);
+            xml.WriteAttributeString("max", colIndex);
+            xml.WriteAttributeString("width", widths[i].ToString("0.##", CultureInfo.InvariantCulture));
+            xml.WriteAttributeString("customWidth", "1");
             xml.WriteEndElement();
         }
         xml.WriteEndElement();
     }
+
+    private static void WriteAutoFilter(XmlWriter xml, string rangeRef)
+    {
+        xml.WriteStartElement("autoFilter");
+        xml.WriteAttributeString("ref", rangeRef);
+        xml.WriteEndElement();
+    }
+
+    private static void WriteRow(XmlWriter xml, int rowIndex, int height, ReadOnlySpan<CellSpec> cells)
+    {
+        var rowRef = rowIndex.ToString(CultureInfo.InvariantCulture);
+        xml.WriteStartElement("row");
+        xml.WriteAttributeString("r", rowRef);
+        xml.WriteAttributeString("ht", height.ToString(CultureInfo.InvariantCulture));
+        xml.WriteAttributeString("customHeight", "1");
+
+        for (var i = 0; i < cells.Length; i++)
+        {
+            var cell = cells[i];
+            xml.WriteStartElement("c");
+            xml.WriteAttributeString("r", $"{ColumnName(i + 1)}{rowRef}");
+            if (cell.Style != StyleDefault)
+                xml.WriteAttributeString("s", cell.Style.ToString(CultureInfo.InvariantCulture));
+
+            if (cell.Value is decimal or int or long)
+            {
+                xml.WriteElementString("v", Convert.ToString(cell.Value, CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                // Inline strings cannot execute formulas, even if the first character is =, +, - or @.
+                xml.WriteAttributeString("t", "inlineStr");
+                xml.WriteStartElement("is");
+                var text = Convert.ToString(cell.Value, CultureInfo.InvariantCulture) ?? "";
+                xml.WriteElementString("t", new string(text.Where(XmlConvert.IsXmlChar).ToArray()));
+                xml.WriteEndElement();
+            }
+
+            xml.WriteEndElement();
+        }
+
+        xml.WriteEndElement();
+    }
+
+    private static string ColumnName(int oneBasedIndex)
+    {
+        Span<char> buffer = stackalloc char[4];
+        var pos = buffer.Length;
+        var current = oneBasedIndex;
+        while (current > 0)
+        {
+            var modulo = (current - 1) % 26;
+            buffer[--pos] = (char)('A' + modulo);
+            current = (current - modulo) / 26;
+        }
+        return new string(buffer[pos..]);
+    }
+
+    private static string BuildStylesXml() =>
+        """
+        <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+          <numFmts count="1">
+            <numFmt numFmtId="164" formatCode="#,##0"/>
+          </numFmts>
+          <fonts count="4">
+            <font><sz val="10"/><color rgb="FF111827"/><name val="Calibri"/></font>
+            <font><b/><sz val="14"/><color rgb="FF111827"/><name val="Calibri"/></font>
+            <font><b/><sz val="10"/><color rgb="FF111827"/><name val="Calibri"/></font>
+            <font><sz val="10"/><color rgb="FF4B5563"/><name val="Calibri"/></font>
+          </fonts>
+          <fills count="4">
+            <fill><patternFill patternType="none"/></fill>
+            <fill><patternFill patternType="gray125"/></fill>
+            <fill><patternFill patternType="solid"><fgColor rgb="FFE5E7EB"/><bgColor indexed="64"/></patternFill></fill>
+            <fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/><bgColor indexed="64"/></patternFill></fill>
+          </fills>
+          <borders count="4">
+            <border><left/><right/><top/><bottom/><diagonal/></border>
+            <border>
+              <left style="thin"><color rgb="FFD1D5DB"/></left>
+              <right style="thin"><color rgb="FFD1D5DB"/></right>
+              <top style="thin"><color rgb="FFD1D5DB"/></top>
+              <bottom style="thin"><color rgb="FFD1D5DB"/></bottom>
+              <diagonal/>
+            </border>
+            <border>
+              <left style="thin"><color rgb="FFD1D5DB"/></left>
+              <right style="thin"><color rgb="FFD1D5DB"/></right>
+              <top style="thin"><color rgb="FF374151"/></top>
+              <bottom style="thin"><color rgb="FF374151"/></bottom>
+              <diagonal/>
+            </border>
+            <border>
+              <left style="thin"><color rgb="FFD1D5DB"/></left>
+              <right style="thin"><color rgb="FFD1D5DB"/></right>
+              <top style="thin"><color rgb="FF374151"/></top>
+              <bottom style="double"><color rgb="FF374151"/></bottom>
+              <diagonal/>
+            </border>
+          </borders>
+          <cellStyleXfs count="1">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+          </cellStyleXfs>
+          <cellXfs count="17">
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+            <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+            <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="2" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+            <xf numFmtId="0" fontId="2" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>
+            <xf numFmtId="0" fontId="2" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+            <xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="2" fillId="3" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="0" fontId="3" fillId="3" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+            <xf numFmtId="164" fontId="2" fillId="3" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+          </cellXfs>
+          <cellStyles count="1">
+            <cellStyle name="Normal" xfId="0" builtinId="0"/>
+          </cellStyles>
+        </styleSheet>
+        """;
+
     private static void Add(ZipArchive zip, string path, string content)
     {
         using var writer = new StreamWriter(zip.CreateEntry(path).Open(), new UTF8Encoding(false));
