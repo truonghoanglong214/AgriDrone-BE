@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 import main
-from models import DiseaseDetectMissionRequest, ImageItem
+from models import DiseaseDetectMissionRequest, ImageItem, TelemetryPointItem
 
 
 class DiseaseGpsTests(unittest.TestCase):
@@ -136,6 +136,66 @@ class DiseaseGpsTests(unittest.TestCase):
         with self.assertRaises(main.HTTPException) as error:
             main.get_disease_progress("progress-test")
         self.assertEqual(error.exception.status_code, 404)
+
+    def test_telemetry_gps_overrides_existing_exif_and_unmatched_keeps_exif(self):
+        matched_img = Path(self.directory.name) / "matched.jpg"
+        unmatched_img = Path(self.directory.name) / "unmatched.jpg"
+
+        for path, dt_str in ((matched_img, "2026:12:06 10:00:05"), (unmatched_img, "2026:12:06 10:05:00")):
+            exif = Image.Exif()
+            exif[306] = dt_str
+            exif[34853] = {1: "N", 2: (10.0, 0.0, 0.0), 3: "E", 4: (106.0, 0.0, 0.0)}
+            Image.new("RGB", (16, 16)).save(path, exif=exif)
+
+        telemetry = [
+            TelemetryPointItem(timestamp="2026-12-06 10:00:04", lat=11.1234, lon=107.5678, alt=25.0),
+            TelemetryPointItem(timestamp="2026-12-06 10:00:06", lat=11.2000, lon=107.6000, alt=26.0),
+        ]
+
+        overrides = main.geotag_local_images_from_telemetry(
+            [str(matched_img), str(unmatched_img)],
+            telemetry,
+            max_diff_seconds=3.0,
+        )
+
+        self.assertIn(str(matched_img), overrides)
+        self.assertAlmostEqual(overrides[str(matched_img)][0], 11.1234, places=4)
+        self.assertAlmostEqual(overrides[str(matched_img)][1], 107.5678, places=4)
+        self.assertNotIn(str(unmatched_img), overrides)
+
+        matched_lat, matched_lon = main.extract_exif_gps(str(matched_img))
+        self.assertAlmostEqual(matched_lat, 11.1234, places=4)
+        self.assertAlmostEqual(matched_lon, 107.5678, places=4)
+        self.assertEqual(main.extract_exif_gps(str(unmatched_img)), (10.0, 106.0))
+
+    def test_disease_detection_prioritizes_telemetry_over_exif_gps(self):
+        exif = Image.Exif()
+        exif[306] = "2026:12:06 10:00:05"
+        exif[34853] = {1: "N", 2: (10.0, 0.0, 0.0), 3: "E", 4: (106.0, 0.0, 0.0)}
+        Image.new("RGB", (16, 16)).save(self.image, exif=exif)
+
+        tensor = lambda *values: [SimpleNamespace(tolist=lambda: list(values))]
+        box = SimpleNamespace(xywh=tensor(8, 8, 4, 4), xyxy=tensor(6, 6, 10, 10), conf=[0.9], cls=[0])
+        import numpy as np
+        result = SimpleNamespace(boxes=[box], plot=lambda: np.zeros((16, 16, 3), dtype=np.uint8))
+        detector = Mock(names={0: "Disease_Brown_Spot"}, ckpt_path="best_disease.pt", predict=Mock(return_value=[result]))
+        storage = Mock(get_presigned_url=Mock(return_value="http://signed"))
+        request = DiseaseDetectMissionRequest(
+            mission_id="telemetry-priority-test",
+            tenant_id="t1",
+            images=[ImageItem(storage_key=str(self.image), url=None)],
+            telemetry_points=[
+                TelemetryPointItem(timestamp="2026-12-06 10:00:04", lat=11.1234, lon=107.5678, alt=25.0),
+                TelemetryPointItem(timestamp="2026-12-06 10:00:06", lat=11.2000, lon=107.6000, alt=26.0),
+            ],
+        )
+        with patch.object(main.settings, "temp_dir", self.directory.name), \
+                patch.object(main, "get_disease_model", return_value=detector), \
+                patch.object(main, "minio_storage", storage):
+            response = main.detect_mission_diseases(request)
+        detection = response.detections[0]
+        self.assertAlmostEqual(detection.latitude, 11.1234, places=4)
+        self.assertAlmostEqual(detection.longitude, 107.5678, places=4)
 
 
 if __name__ == "__main__":

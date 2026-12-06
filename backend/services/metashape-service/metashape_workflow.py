@@ -77,17 +77,16 @@ def run_metashape_orthophoto_pipeline(
             }
             applied_refs = 0
             for cam in chunk.cameras:
-                if cam.reference.location is None:
-                    cam_key = cam.label if cam.label in override_by_name else f"{cam.label}.jpg"
-                    coords = override_by_name.get(cam_key) or override_by_name.get(os.path.basename(getattr(cam.photo, "path", "")))
-                    if coords is not None:
-                        lat, lon, alt = coords
-                        cam.reference.location = Metashape.Vector([lon, lat, alt])
-                        cam.reference.enabled = True
-                        applied_refs += 1
+                cam_key = cam.label if cam.label in override_by_name else f"{cam.label}.jpg"
+                coords = override_by_name.get(cam_key) or override_by_name.get(os.path.basename(getattr(cam.photo, "path", "")))
+                if coords is not None:
+                    lat, lon, alt = coords
+                    cam.reference.location = Metashape.Vector([lon, lat, alt])
+                    cam.reference.enabled = True
+                    applied_refs += 1
             if applied_refs > 0:
                 chunk.crs = Metashape.CoordinateSystem("EPSG::4326")
-                logger.info(f"Applied {applied_refs} fallback GPS camera references directly in Metashape chunk.")
+                logger.info(f"Applied {applied_refs} telemetry GPS camera references directly in Metashape chunk.")
 
         georef_count = sum(1 for c in chunk.cameras if c.reference and c.reference.location is not None)
         logger.info(f"Georeferenced cameras: {georef_count} / {len(chunk.cameras)}")

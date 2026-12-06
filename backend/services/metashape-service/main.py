@@ -1356,8 +1356,9 @@ def geotag_local_images_from_telemetry(
 ) -> Dict[str, tuple[float, float, float]]:
     """
     Geotags ONLY local temporary image copies (never mutating MinIO objects) using flight telemetry.
-    Preserves images that already contain valid EXIF GPS and returns {local_path: (lat, lon, alt)}
-    for every newly matched image as an in-memory fallback.
+    Prioritizes telemetry GPS over any existing EXIF GPS; images without a matching telemetry point
+    keep their original EXIF GPS untouched. Returns {local_path: (lat, lon, alt)} for every matched
+    image as an in-memory override/fallback.
     """
     matched_by_path: Dict[str, tuple[float, float, float]] = {}
     if not image_paths or not telemetry_points or len(telemetry_points) < 2:
@@ -1383,17 +1384,15 @@ def geotag_local_images_from_telemetry(
 
     log_records.sort(key=lambda r: r["time"])
 
-    # Filter to images that actually lack EXIF GPS
-    missing_paths = [p for p in image_paths if os.path.exists(p) and extract_exif_gps(p) is None]
-    if not missing_paths:
-        logger.info("All %d local images already contain valid EXIF GPS; skipping telemetry geotagging.", len(image_paths))
+    target_paths = [p for p in image_paths if os.path.exists(p)]
+    if not target_paths:
         return matched_by_path
 
     # Detect GoPro timelapse static DateTimeOriginal behavior
     use_0th_datetime = False
-    if len(missing_paths) >= 2:
-        dto0, dt0_0 = _read_image_capture_times(missing_paths[0])
-        dto1, dt0_1 = _read_image_capture_times(missing_paths[1])
+    if len(target_paths) >= 2:
+        dto0, dt0_0 = _read_image_capture_times(target_paths[0])
+        dto1, dt0_1 = _read_image_capture_times(target_paths[1])
         if dto0 and dto1 and dto0 == dto1 and dt0_0 and dt0_1 and dt0_0 != dt0_1:
             use_0th_datetime = True
             logger.info("Detected static DateTimeOriginal (GoPro timelapse); using 0th.DateTime per frame.")
@@ -1406,7 +1405,7 @@ def geotag_local_images_from_telemetry(
 
     # Auto-detect camera timezone offset (in 30-minute increments, e.g. +7.0h = +25200s)
     effective_offset = 0.0
-    for sample_path in missing_paths[:5]:
+    for sample_path in target_paths[:5]:
         t_str = pick_time_str(sample_path)
         if not t_str:
             continue
@@ -1430,7 +1429,7 @@ def geotag_local_images_from_telemetry(
             continue
 
     tagged_exif_count = 0
-    for filepath in missing_paths:
+    for filepath in target_paths:
         t_str = pick_time_str(filepath)
         if not t_str:
             continue
@@ -1470,9 +1469,9 @@ def geotag_local_images_from_telemetry(
                 logger.warning("piexif insert skipped for %s (using in-memory GPS fallback): %s", filepath, ex)
 
     logger.info(
-        "Local temp geotagging summary: %d/%d missing-GPS images matched telemetry (%d EXIF headers written).",
+        "Local temp geotagging summary: %d/%d images matched telemetry (%d EXIF headers written; unmatched images keep existing EXIF GPS).",
         len(matched_by_path),
-        len(missing_paths),
+        len(target_paths),
         tagged_exif_count,
     )
     return matched_by_path
@@ -1578,10 +1577,11 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
             )
 
         for local_path, img_filename, storage_key in downloaded_candidates:
-            gps_coords = extract_exif_gps(local_path)
-            if gps_coords is None and local_path in telemetry_gps_map:
+            if local_path in telemetry_gps_map:
                 lat, lon, _ = telemetry_gps_map[local_path]
                 gps_coords = (lat, lon)
+            else:
+                gps_coords = extract_exif_gps(local_path)
             if gps_coords is None:
                 image_outcomes.append(ImageInferenceOutcome(storage_key=storage_key, status="FAILED", error_message="Missing or invalid EXIF GPS"))
                 continue
