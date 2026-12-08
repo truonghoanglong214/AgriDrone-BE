@@ -26,7 +26,6 @@ public sealed class SurveyPaymentProcessingDbContext(
     public DbSet<SurveyFundingReconciliationDecision> SurveyFundingReconciliationDecisions => Set<SurveyFundingReconciliationDecision>();
     public DbSet<SurveyRefundObligation> SurveyRefundObligations => Set<SurveyRefundObligation>();
     public DbSet<PaymentEvent> PaymentEvents => Set<PaymentEvent>();
-    public DbSet<PriceAdjustment> PriceAdjustments => Set<PriceAdjustment>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
@@ -115,7 +114,6 @@ public sealed class SurveyPaymentProcessingDbContext(
         modelBuilder.ApplyConfiguration(new SurveyFundingReconciliationDecisionConfiguration());
         modelBuilder.ApplyConfiguration(new SurveyRefundObligationConfiguration());
         modelBuilder.ApplyConfiguration(new PaymentEventConfiguration());
-        modelBuilder.ApplyConfiguration(new PriceAdjustmentConfiguration());
         modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
         modelBuilder.ApplyConfiguration(new OutboxMessageConfiguration());
 

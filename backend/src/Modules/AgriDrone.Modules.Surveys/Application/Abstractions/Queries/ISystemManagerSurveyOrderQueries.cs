@@ -10,31 +10,10 @@ public interface ISystemManagerSurveyOrderQueries
         SystemManagerSurveyOrderFilter filter,
         PagedRequest page,
         CancellationToken cancellationToken = default);
-
-    Task<PagedResult<SystemManagerSurveyOrderItem>> GetAllAsync(
-        SystemAdminSurveyOrderFilter filter,
-        PagedRequest page,
-        CancellationToken cancellationToken = default);
-
-    Task<PagedResult<TenantOwnerSurveyOrderItem>> GetTenantOwnerPageAsync(
-        Guid tenantId,
-        SurveyOrderStatus? status,
-        PagedRequest page,
-        CancellationToken cancellationToken = default);
-
-    Task<TenantOwnerSurveyOrderItem?> GetTenantOwnerByIdAsync(
-        Guid tenantId,
-        Guid surveyOrderId,
-        CancellationToken cancellationToken = default);
 }
 
 public sealed record SystemManagerSurveyOrderFilter(
     SurveyOrderStatus? Status = null);
-
-public sealed record SystemAdminSurveyOrderFilter(
-    SurveyOrderStatus? Status = null,
-    Guid? TenantId = null,
-    Guid? FarmId = null);
 
 public sealed record SystemManagerSurveyOrderItem(
     Guid SurveyOrderId,
@@ -59,29 +38,10 @@ public sealed record SystemManagerSurveyOrderItem(
     DateTimeOffset UpdatedAt,
     SurveyAppointmentPurpose? CurrentAppointmentPurpose = null,
     DateTimeOffset? CurrentAppointmentStartAt = null,
-    DateTimeOffset? CurrentAppointmentEndAt = null);
-
-public sealed record TenantOwnerSurveyOrderItem(
-    Guid SurveyOrderId,
-    string OrderNumber,
-    Guid FarmId,
-    string FarmName,
-    SurveyOrderStatus Status,
-    uint OrderVersion,
-    decimal DepositAmount,
-    decimal? TotalAmount,
-    decimal? RemainingAmount,
-    string Currency,
-    TenantOwnerCurrentAppointmentItem? CurrentAppointment,
-    SurveyServiceType ServiceType,
-    int? ConfirmedMappingPoleCount = null,
-    int? ConfirmedPlantHealthPoleCount = null,
-    decimal? MappingPricePerPole = null,
-    decimal? PlantHealthPricePerPole = null,
-    decimal? MappingSubtotal = null,
-    decimal? PlantHealthSubtotal = null,
-    decimal? ComboDiscountPercentage = null,
-    decimal? ComboDiscountAmount = null);
+    DateTimeOffset? CurrentAppointmentEndAt = null,
+    DateTimeOffset? PreferredStartAt = null,
+    DateTimeOffset? PreferredEndAt = null,
+    string? CurrentAppointmentRescheduleReason = null);
 
 public sealed record TenantOwnerCurrentAppointmentItem(
     Guid AppointmentId,

@@ -112,9 +112,6 @@ public sealed class SurveyResultPublicationDbContext(
 
     private static void IgnoreUnrelatedNavigations(ModelBuilder modelBuilder)
     {
-        modelBuilder.Entity<SurveyResult>()
-            .Ignore(result => result.HarvestReadinessAssessments);
-
         modelBuilder.Entity<Plant>()
             .Ignore(plant => plant.Scans)
             .Ignore(plant => plant.ChangeEvents);

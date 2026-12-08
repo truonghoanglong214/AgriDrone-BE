@@ -2,7 +2,6 @@ using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.InitiateSurveyPayment;
-using AgriDrone.Modules.Surveys.Application.Features.Payments.ReconcileSurveyPayment;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.ProcessSurveyPaymentEvent;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
@@ -16,36 +15,6 @@ public sealed class SurveyPaymentHandlerRegressionTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 0, 0, 0, TimeSpan.Zero);
     private static readonly Guid Actor = Guid.NewGuid();
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ReconcileDepositSupportsBothBaselineAndFollowUp(bool baseline)
-    {
-        var order = NewOrder(baseline);
-        if (baseline) order.MarkBaselineAppointmentConfirmed(Start.AddHours(1));
-        var payment = NewPayment(order, 500000m, PaymentPurpose.BaselineDeposit);
-        var result = await Reconcile(order, payment, 500000m);
-        Assert.True(result.IsSuccess);
-        Assert.Equal(SurveyPaymentStatus.Paid, order.DepositPaymentStatus);
-        Assert.Equal(payment.Id, order.DepositPaymentId);
-        Assert.Equal(baseline ? SurveyOrderStatus.BaselineReady : SurveyOrderStatus.PendingBoundaryVerification,
-            order.Status);
-    }
-
-    [Theory]
-    [InlineData(1500000, true)]
-    [InlineData(2000000, false)]
-    public async Task ReconcileFinalBalanceUsesOutstandingBalance(decimal settled, bool accepted)
-    {
-        var order = PricedOrder(1000, true);
-        var payment = NewPayment(order, 1500000m, PaymentPurpose.FinalBalance);
-        var result = await Reconcile(order, payment, settled);
-        Assert.Equal(accepted, result.IsSuccess);
-        Assert.Equal(accepted ? SurveyOrderStatus.ReadyForPaidService : SurveyOrderStatus.AwaitingPayment,
-            order.Status);
-        Assert.Equal(accepted ? SurveyPaymentStatus.Paid : SurveyPaymentStatus.Processing, payment.Status);
-    }
 
     [Fact]
     public async Task ZeroBalanceSettlesWithoutCallingCheckout()
@@ -65,17 +34,6 @@ public sealed class SurveyPaymentHandlerRegressionTests
         var handler = NewInitiationHandler(new Repository(order, null));
         var result = await handler.Handle(new InitiateSurveyPaymentCommand(order.Id, order.Version), default);
         Assert.True(result.IsFailure);
-        Assert.Equal(SurveyOrderStatus.AwaitingPayment, order.Status);
-    }
-
-    [Fact]
-    public async Task ReconciliationCannotBypassAnUnpaidRequiredDeposit()
-    {
-        var order = PricedOrder(1000, false);
-        var payment = NewPayment(order, 2000000m, PaymentPurpose.FinalBalance);
-        var result = await Reconcile(order, payment, 2000000m);
-        Assert.True(result.IsFailure);
-        Assert.Equal(SurveyPaymentStatus.Processing, payment.Status);
         Assert.Equal(SurveyOrderStatus.AwaitingPayment, order.Status);
     }
 
@@ -134,12 +92,9 @@ public sealed class SurveyPaymentHandlerRegressionTests
     [Theory]
     [InlineData("CALLBACK", 0, 15000, false)]
     [InlineData("CALLBACK", 20, 11000, false)]
-    [InlineData("RECONCILE", 0, 15000, false)]
-    [InlineData("RECONCILE", 20, 11000, false)]
     [InlineData("ZERO", 0, 0, false)]
     [InlineData("ZERO", 20, 0, false)]
     [InlineData("CALLBACK", 20, 20600, true)]
-    [InlineData("RECONCILE", 20, 20600, true)]
     [InlineData("ZERO", 20, 0, true)]
     public async Task PostFlightSettlementCompletesAndStagesUnlockOnlyOnce(string route, decimal discount, decimal balance, bool components)
     {
@@ -174,13 +129,6 @@ public sealed class SurveyPaymentHandlerRegressionTests
                     new InitiateSurveyPaymentCommand(order.Id, order.Version), default);
             Assert.True(result.IsSuccess);
         }
-        else if (route == "RECONCILE")
-        {
-            var result = await new ReconcileSurveyPaymentCommandHandler(new UnitOfWork(), repository, outbox,
-                new Audit(), new Context(), new Clock()).Handle(new ReconcileSurveyPaymentCommand(payment!.Id,
-                    "REFERENCE", balance, "VND", "Verified transfer", "BANK-EVIDENCE", payment.Version, order.Version), default);
-            Assert.True(result.IsSuccess);
-        }
         else
         {
             var handler = new ProcessSurveyPaymentEventCommandHandler(new UnitOfWork(), repository, outbox, new Context());
@@ -196,13 +144,6 @@ public sealed class SurveyPaymentHandlerRegressionTests
 
     private static InitiateSurveyPaymentCommandHandler NewInitiationHandler(Repository repository) =>
         new(new UnitOfWork(), repository, new Outbox(), new UnusedGateway(), new Audit(), new Context(), new Clock());
-
-    private static Task<Result<ReconcileSurveyPaymentResponse>> Reconcile(
-        SurveyOrder order, SurveyPayment payment, decimal amount) =>
-        new ReconcileSurveyPaymentCommandHandler(new UnitOfWork(), new Repository(order, payment),
-            new Outbox(), new Audit(), new Context(), new Clock()).Handle(
-                new ReconcileSurveyPaymentCommand(payment.Id, "REFERENCE", amount, "VND",
-                    "Verified transfer", "BANK-EVIDENCE", payment.Version, order.Version), default);
 
     private static SurveyOrder NewOrder(bool baseline) => SurveyOrder.Create(
         "REGRESSION", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
@@ -300,17 +241,11 @@ public sealed class SurveyPaymentHandlerRegressionTests
             (decimal Amount, string Currency)? receivedMoney = null,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(Result.Success(new SurveyPaymentEventState(order, payment!, false, null, null)));
-        public Task<Result<SurveyPriceAdjustmentRequestState>> GetForPriceAdjustmentRequestAsync(Guid surveyOrderId,
-            Guid actorUserId, DateTimeOffset evaluatedAt, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-        public Task<Result<SurveyPriceAdjustmentReviewState>> GetForPriceAdjustmentReviewAsync(Guid surveyOrderId,
-            Guid adjustmentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public void AddPayment(SurveyPayment value) => throw new NotSupportedException();
         public void AddEvent(PaymentEvent value) { }
         public void AddFundingReceipt(SurveyFundingReceipt value) => throw new NotSupportedException();
         public void AddFundingAllocation(SurveyFundingAllocation value) => throw new NotSupportedException();
         public void AddFundingReversal(SurveyFundingReversal value) => throw new NotSupportedException();
         public void AddRefundObligation(SurveyRefundObligation value) => throw new NotSupportedException();
-        public void AddPriceAdjustment(PriceAdjustment value) => throw new NotSupportedException();
     }
 }

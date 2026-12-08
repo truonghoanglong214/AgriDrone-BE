@@ -171,7 +171,6 @@ public sealed class SurveyOrder : AggregateRoot
     public Guid? CountVerifiedBy { get; private set; }
     public DateTimeOffset? CountVerifiedAt { get; private set; }
     public Guid? BoundaryCaptureSessionId { get; private set; }
-    public Guid? BaselineRoutePlanId { get; private set; }
     public SurveyPoleCountSource? PoleCountSource { get; private set; }
     public string? PoleCountEvidenceReference { get; private set; }
     public Guid? PoleCountConfirmedBy { get; private set; }
@@ -1613,7 +1612,6 @@ public sealed class SurveyOrder : AggregateRoot
     {
         TransitionTo(SurveyOrderStatus.AwaitingBaselineAppointment, occurredAt);
         BoundaryCaptureSessionId = null;
-        BaselineRoutePlanId = null;
     }
 
     public void RecordBoundaryCapture(
@@ -1635,35 +1633,11 @@ public sealed class SurveyOrder : AggregateRoot
         ValidateBoundaryAndScope(farmBoundaryVersionId, verifiedBy, verifiedAt);
         SurveyTransitionGuard.EnsureTimestamp(verifiedAt, UpdatedAt);
         BoundaryCaptureSessionId = boundaryCaptureSessionId;
-        BaselineRoutePlanId = null;
         FarmBoundaryVersionId = farmBoundaryVersionId;
         ScopeConfirmedBy = verifiedBy;
         ScopeConfirmedAt = verifiedAt;
         UpdatedAt = verifiedAt;
         Version++;
-    }
-
-    public void ApproveBaselineRoute(
-        Guid baselineRoutePlanId,
-        Guid boundaryCaptureSessionId,
-        Guid farmBoundaryVersionId,
-        DateTimeOffset approvedAt)
-    {
-        DomainGuard.NotEmpty(baselineRoutePlanId);
-        DomainGuard.NotEmpty(boundaryCaptureSessionId);
-        DomainGuard.NotEmpty(farmBoundaryVersionId);
-
-        if (BoundaryCaptureSessionId != boundaryCaptureSessionId ||
-            FarmBoundaryVersionId != farmBoundaryVersionId)
-        {
-            throw new SurveyDomainException(
-                SurveyOrderDomainErrorCodes.InvalidTransition,
-                "The route plan does not match the current capture session and boundary version.");
-        }
-
-        EnsureTransitionTo(SurveyOrderStatus.BaselineReady, approvedAt);
-        BaselineRoutePlanId = baselineRoutePlanId;
-        ApplyTransition(SurveyOrderStatus.BaselineReady, approvedAt);
     }
 
     public void StartBaselineMapping(DateTimeOffset occurredAt) =>
@@ -2049,66 +2023,6 @@ public sealed class SurveyOrder : AggregateRoot
             UpdatedAt = occurredAt;
             Version++;
         }
-    }
-
-    public void ApplyPriceAdjustment(
-        Guid surveyServicePriceId,
-        ConfirmedSurveyPoleCount confirmedPoleCount,
-        PricePerPole pricePerPole,
-        CurrencyCode currency,
-        Guid appliedBy,
-        DateTimeOffset appliedAt)
-    {
-        DomainGuard.NotEmpty(surveyServicePriceId);
-        DomainGuard.NotEmpty(appliedBy);
-        DomainGuard.Utc(appliedAt);
-        SurveyTransitionGuard.EnsureTimestamp(appliedAt, UpdatedAt);
-        if (UsesComponentPricing)
-            throw new SurveyDomainException(SurveyOrderDomainErrorCodes.PricingSnapshotIncomplete,
-                "A single-count price adjustment cannot replace a two-component Combo invoice.");
-
-        if (Status is not (
-            SurveyOrderStatus.AwaitingPaidAppointment or
-            SurveyOrderStatus.AwaitingPayment or
-            SurveyOrderStatus.ReadyForPaidService))
-        {
-            throw new SurveyDomainException(
-                SurveyOrderDomainErrorCodes.InvalidTransition,
-                $"Order in state '{Status}' cannot apply a price adjustment.");
-        }
-
-        if (FarmBoundaryVersionId is null || FarmBaseMapVersionId is null)
-        {
-            throw new SurveyDomainException(
-                SurveyOrderDomainErrorCodes.PricingSnapshotIncomplete,
-                "Boundary and base-map snapshots are required for a price adjustment.");
-        }
-
-        var finalPrice = Money.CalculateSurveyPrice(
-            confirmedPoleCount,
-            pricePerPole,
-            currency);
-        SurveyServicePriceId = surveyServicePriceId;
-        ConfirmedSurveyPoleCount = confirmedPoleCount;
-        PricePerPoleSnapshot = pricePerPole;
-        Currency = currency.Value;
-        FinalPrice = finalPrice.Amount;
-        var depositCredit = DepositPaymentStatus == SurveyPaymentStatus.Paid
-            ? DepositAmount
-            : 0m;
-        RemainingAmount = Math.Max(0m, finalPrice.Amount - depositCredit);
-        PoleCountConfirmedBy = appliedBy;
-        PoleCountConfirmedAt = appliedAt;
-        PricingConfirmedBy = appliedBy;
-        PricingConfirmedAt = appliedAt;
-        UpdatedAt = appliedAt;
-
-        if (Status == SurveyOrderStatus.ReadyForPaidService)
-        {
-            Status = SurveyOrderStatus.AwaitingPayment;
-        }
-
-        Version++;
     }
 
     private void CaptureOriginalCommercialSnapshot(

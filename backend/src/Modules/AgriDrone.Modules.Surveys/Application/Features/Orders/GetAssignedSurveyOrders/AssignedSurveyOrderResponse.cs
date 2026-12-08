@@ -25,4 +25,7 @@ public sealed record AssignedSurveyOrderResponse(
     DateTimeOffset UpdatedAt,
     SurveyAppointmentPurpose? CurrentAppointmentPurpose = null,
     DateTimeOffset? CurrentAppointmentStartAt = null,
-    DateTimeOffset? CurrentAppointmentEndAt = null);
+    DateTimeOffset? CurrentAppointmentEndAt = null,
+    DateTimeOffset? PreferredStartAt = null,
+    DateTimeOffset? PreferredEndAt = null,
+    string? CurrentAppointmentRescheduleReason = null);

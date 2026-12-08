@@ -54,8 +54,6 @@ public static class DependencyInjection
             SurveyOrderOperationalContextV3Query>();
         services.AddScoped<ISurveyOrderCommercialSnapshotQuery,
             SurveyOrderCommercialSnapshotQuery>();
-        services.AddScoped<ISurveyOrderOperationalContextV4Query,
-            SurveyOrderOperationalContextV4Query>();
         services.AddScoped<ISurveyOrderCaptureContextV5Query,
             SurveyOrderCaptureContextV5Query>();
         services.AddScoped<IActiveCaptureAssignmentGuard,
@@ -138,12 +136,6 @@ public static class DependencyInjection
 
         services.AddScoped<IMappingPublicationUnitOfWork>(serviceProvider =>
             serviceProvider.GetRequiredService<MappingPublicationDbContext>());
-
-        services.AddScoped<
-            IIntegrationMessageHandler<MappingCandidatesApprovedV1>,
-            MappingCandidatesApprovedHandler>();
-        services.AddIntegrationConsumer<MappingCandidatesApprovedProcessor>(
-            IntegrationConsumerNames.Be1MappingCandidatesApprovedV1);
 
         services.AddScoped<
             IIntegrationMessageHandler<MappingCandidatesReadyV4>,
@@ -320,8 +312,6 @@ public static class DependencyInjection
             SurveyAppointmentSchedulingRepository>();
         services.AddScoped<ISurveyAppointmentSchedulingOutbox,
             SurveyAppointmentSchedulingOutbox>();
-        services.AddScoped<ISurveyOrderReadinessStateQueries,
-            SurveyOrderReadinessStateQueries>();
 
         return services;
     }

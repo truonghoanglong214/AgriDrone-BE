@@ -115,13 +115,7 @@ public static class DependencyInjection
             ISurveyOrderCommercialSnapshotQuery,
             UnavailableSurveyOrderCommercialSnapshotQuery>();
         services.TryAddScoped<
-            ISurveyOrderOperationalContextQuery,
-            UnavailableSurveyOrderOperationalContextQuery>();
-        services.TryAddScoped<
             ISurveyOrderOperationalContextV3Query,
-            UnavailableSurveyOrderOperationalContextQuery>();
-        services.TryAddScoped<
-            ISurveyOrderOperationalContextV4Query,
             UnavailableSurveyOrderOperationalContextQuery>();
         services.TryAddScoped<
             ISurveyOrderMissionPlanningQuery,
@@ -136,28 +130,12 @@ public static class DependencyInjection
             includeInternalTypes: true);
 
         services.AddScoped<
-            IIntegrationMessageHandler<ZoneMapPublishedV1>,
-            ZoneMapPublishedHandler>();
-        services.AddIntegrationConsumer<ZoneMapPublishedProcessor>(
-            IntegrationConsumerNames.Be2ZoneMapPublishedV1);
-
-        services.AddScoped<
-            IIntegrationMessageHandler<FarmBaseMapPublishedV2>,
-            FarmBaseMapPublishedV2Handler>();
-        services.AddIntegrationConsumer<FarmBaseMapPublishedV2Processor>(
-            IntegrationConsumerNames.Be2FarmBaseMapPublishedV2);
-
-        services.AddScoped<
             IIntegrationMessageHandler<FarmBaseMapInternallyApprovedV1>,
             FarmBaseMapInternallyApprovedV1Handler>();
         services.AddIntegrationConsumer<FarmBaseMapInternallyApprovedV1Processor>(
             IntegrationConsumerNames.Be2FarmBaseMapInternallyApprovedV1);
         services.AddScoped<IIntegrationMessageHandler<PlantHealthPreliminaryResultPublishedV1>, PlantHealthPreliminaryResultPublishedHandler>();
         services.AddIntegrationConsumer<PlantHealthPreliminaryResultPublishedProcessor>(IntegrationConsumerNames.Be2PlantHealthPreliminaryResultPublishedV1);
-
-        services.AddScoped<
-            IIntegrationMessageHandler<HealthReviewStateChangedV1>,
-            HealthReviewStateChangedHandler>();
 
         services.AddScoped<
             IDroneMissionRepository, DroneMissionRepository>();
@@ -172,11 +150,6 @@ public static class DependencyInjection
         services.AddScoped<
             IMissionArchiveReferenceQuery,
             MissionArchiveReferenceQuery>();
-
-        services.AddIntegrationConsumer<
-            HealthReviewStateChangedProcessor>(
-            IntegrationConsumerNames
-                .Be2HealthReviewStateChangedV1);
 
         services.AddScoped<
             IMediaUploadSessionRepository, MediaUploadSessionRepository>();

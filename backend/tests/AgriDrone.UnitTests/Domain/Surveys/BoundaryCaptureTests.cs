@@ -20,36 +20,6 @@ public sealed class BoundaryCaptureTests
     }
 
     [Fact]
-    public void RouteMustMatchFinalizedCaptureAndBoundary()
-    {
-        var order = CreateOrder();
-        var captureId = Guid.NewGuid();
-        var boundaryId = Guid.NewGuid();
-        order.MarkBaselineAppointmentConfirmed(Now.AddMinutes(1));
-        order.RecordBoundaryCapture(
-            captureId,
-            boundaryId,
-            Guid.NewGuid(),
-            Now.AddMinutes(2));
-
-        Assert.Throws<SurveyDomainException>(() =>
-            order.ApproveBaselineRoute(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                boundaryId,
-                Now.AddMinutes(3)));
-
-        order.ApproveBaselineRoute(
-            Guid.NewGuid(),
-            captureId,
-            boundaryId,
-            Now.AddMinutes(3));
-
-        Assert.Equal(SurveyOrderStatus.BaselineReady, order.Status);
-        Assert.NotNull(order.BaselineRoutePlanId);
-    }
-
-    [Fact]
     public void SampleSyncIsIdempotentByClientOperationId()
     {
         var session = BoundaryCaptureSession.Start(

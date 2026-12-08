@@ -12,7 +12,6 @@ using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
 using AgriDrone.Modules.Surveys.Application.Services;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.Common;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurveyRequest;
-using AgriDrone.Modules.Surveys.Application.Abstractions.Adjustments;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Approvals;
 using AgriDrone.Modules.Surveys.Infrastructure.Health;
@@ -70,11 +69,6 @@ public static class DependencyInjection
             serviceProvider.GetRequiredService<SurveysDbContext>());
         services.AddScoped<ISurveyServiceRepository, SurveyServiceRepository>();
         services.AddScoped<IBusinessPolicyRepository, BusinessPolicyRepository>();
-        services.AddScoped<ISurveyDepositPolicyRepository, SurveyDepositPolicyRepository>();
-        services.AddScoped<ISurveyComboDiscountPolicyRepository, SurveyComboDiscountPolicyRepository>();
-        services.AddScoped<IScopeAdjustmentRepository, ScopeAdjustmentRepository>();
-        services.AddScoped<IAdjustmentSettlementRepository, AdjustmentSettlementRepository>();
-        services.AddScoped<IExtraFlightRequestRepository, ExtraFlightRequestRepository>();
         services.AddScoped<ISurveyRequestRepository, SurveyRequestRepository>();
         services.AddScoped<ISpatialPolicyRepository, SpatialPolicyRepository>();
         services.AddScoped<ISurveyIntegrationOutbox, SurveyIntegrationOutbox>();
@@ -93,8 +87,6 @@ public static class DependencyInjection
         services.AddScoped<IQualityRefundWorkflow, QualityRefundWorkflow>();
         services.AddScoped<ISurveyPaymentCallbackVerifier,
             SurveyPaymentCallbackVerifier>();
-        services.AddScoped<ISurveyOrderReadinessService,
-            SurveyOrderReadinessService>();
         var dataProtectionAppName = configuration["DataProtection:ApplicationName"]?.Trim();
         if (string.IsNullOrWhiteSpace(dataProtectionAppName))
         {
@@ -144,12 +136,6 @@ public static class DependencyInjection
         services.AddIntegrationConsumer<PaidMissionStartedProcessor>(
             IntegrationConsumerNames.Be1PaidMissionStartedV1);
 
-        services.AddScoped<
-            IIntegrationMessageHandler<BaselineOrthophotoCompletedV1>,
-            BaselineOrthophotoCompletedHandler>();
-        services.AddIntegrationConsumer<BaselineOrthophotoCompletedProcessor>(
-            IntegrationConsumerNames.Be1BaselineOrthophotoCompletedV1);
-
         services.TryAddSingleton(TimeProvider.System);
 
         var assembly = typeof(DependencyInjection).Assembly;
@@ -190,11 +176,7 @@ public static class DependencyInjection
         npgsql.MapEnum<SurveyAppointmentPurpose>("survey_appointment_purpose", "system", translator);
         npgsql.MapEnum<SurveyAppointmentStatus>("survey_appointment_status", "system", translator);
         npgsql.MapEnum<SurveyPaymentStatus>("survey_payment_status", "system", translator);
-        npgsql.MapEnum<PriceAdjustmentStatus>("price_adjustment_status", "system", translator);
         npgsql.MapEnum<SurveyResultStatus>("survey_result_status", "system", translator);
-        npgsql.MapEnum<HarvestReadinessReviewStatus>("harvest_readiness_review_status", "system", translator);
-        npgsql.MapEnum<HarvestReadinessCriterionStatus>("harvest_readiness_criterion_status", "system", translator);
-        npgsql.MapEnum<HarvestReadinessGranularity>("harvest_readiness_granularity", "system", translator);
         npgsql.MapEnum<AuditActorType>("audit_actor_type", "system", translator);
     }
 }

@@ -16,9 +16,7 @@ internal interface ISurveyApprovalPrerequisiteResolver
 }
 
 internal sealed class SurveyApprovalPrerequisiteResolver(
-    ISurveyApprovalReferenceQueries referenceQueries,
-    ISurveyDepositPolicyRepository? depositPolicyRepository = null,
-    ISurveyComboDiscountPolicyRepository? comboDiscountPolicyRepository = null)
+    ISurveyApprovalReferenceQueries referenceQueries)
     : ISurveyApprovalPrerequisiteResolver
 {
     public async Task<Result<SurveyApprovalPrerequisites>> ResolveAsync(
@@ -55,28 +53,15 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                 "Configure both MappingPricePerPole and PlantHealthPricePerPole before approving a new Combo Order."));
 
         // V3 commercial terms are resolved atomically from the pinned policy bundle.
-        // Legacy Admin policies must never override or gate a V3 approval.
-        var applicableDeposit = 0m;
-        var applicableDiscount = 0m;
+        // Legacy approval is retired; reject non-V3 service scopes cleanly.
         if (service.Scope == ContractScope.Legacy)
         {
-            var activeDepositPolicy = depositPolicyRepository is null
-                ? null
-                : await depositPolicyRepository.GetCurrentAsync(cancellationToken);
-            applicableDeposit = activeDepositPolicy?.AmountVnd ?? SurveyOrder.DefaultBaselineDepositAmountVnd;
-
-            if (applicableDeposit <= 0m)
-            {
-                return Result.Failure<SurveyApprovalPrerequisites>(AppError.Conflict(
-                    "SurveyDepositPolicy.PositiveDepositRequired",
-                    "A positive shared pre-flight deposit is required for a new post-flight order."));
-            }
-            // Both first and Follow-up Combo orders pin the current Admin policy at approval.
-            var activeDiscountPolicy = comboDiscountPolicyRepository is null
-                ? null
-                : await comboDiscountPolicyRepository.GetCurrentAsync(cancellationToken);
-            applicableDiscount = activeDiscountPolicy?.DiscountPercentage ?? SurveyOrder.DefaultComboDiscountPercentage;
+            return Result.Failure<SurveyApprovalPrerequisites>(
+                SurveyApprovalError.ServiceUnavailable());
         }
+
+        var applicableDeposit = 0m;
+        var applicableDiscount = 0m;
 
         return request.Kind switch
         {

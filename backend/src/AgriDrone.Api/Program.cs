@@ -327,3 +327,5 @@ app.Run();
 
 static string GetPublicRateLimitPartition(HttpContext httpContext) =>
     httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown-client";
+
+public partial class Program;

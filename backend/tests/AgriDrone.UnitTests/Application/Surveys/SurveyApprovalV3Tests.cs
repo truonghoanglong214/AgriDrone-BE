@@ -244,33 +244,6 @@ public sealed class SurveyApprovalV3Tests
     }
 
     [Fact]
-    public async Task ExistingFarmLegacyApprovalWithoutBaselineSucceedsAndRequiresBaselineMapping()
-    {
-        var harness = new ApprovalTestHarness();
-        var tenantId = Guid.NewGuid();
-        var farmId = Guid.NewGuid();
-        var requestedByUserId = Guid.NewGuid();
-        var request = harness.CreateExistingFarmFollowUpRequest(ContractScope.Legacy, tenantId, farmId, requestedByUserId);
-        harness.RequestRepository.Request = request;
-
-        harness.PrerequisiteResolver.BaselineToReturn = new SurveyApprovalFarmBaselineReference(
-            tenantId,
-            farmId,
-            CurrentPublishedBaseMapVersionId: null,
-            ConfirmedActivePoleCount: null);
-
-        var command = ApprovalTestHarness.CreateValidCommand(request.Id, request.Version);
-        var result = await harness.Handler.Handle(command, CancellationToken.None);
-
-        Assert.True(result.IsSuccess, result.Error?.Description);
-        var order = harness.OrderRepository.SavedOrder;
-        Assert.NotNull(order);
-        Assert.Equal(ContractScope.Legacy, order.Scope);
-        Assert.True(order.RequiresBaselineMapping);
-        Assert.Equal(SurveyOrderStatus.AwaitingBaselineAppointment, order.Status);
-    }
-
-    [Fact]
     public async Task ExistingFarmV3ApprovalWithoutBaselineFailsWithRequestContextInvalid()
     {
         var harness = new ApprovalTestHarness();
