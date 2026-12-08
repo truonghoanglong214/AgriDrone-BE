@@ -177,12 +177,6 @@ internal sealed class BoundaryCaptureRepository(
         context.BoundaryCaptureSessions.Add(session);
     }
 
-    public void Add(BaselineRoutePlanReference routePlanReference)
-    {
-        context.EnsureTransaction();
-        context.BaselineRoutePlanReferences.Add(routePlanReference);
-    }
-
     private Task<bool> LockOrderAsync(
         Guid surveyOrderId,
         CancellationToken cancellationToken) => ExistsAsync(

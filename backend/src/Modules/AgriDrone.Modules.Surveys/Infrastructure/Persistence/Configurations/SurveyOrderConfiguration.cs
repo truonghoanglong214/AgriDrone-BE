@@ -158,7 +158,6 @@ public sealed class SurveyOrderConfiguration : IEntityTypeConfiguration<SurveyOr
         builder.Property(order => order.CountVerifiedBy).HasColumnName("count_verified_by").HasColumnType("uuid");
         builder.Property(order => order.CountVerifiedAt).HasColumnName("count_verified_at").HasColumnType("timestamp with time zone");
         builder.Property(order => order.BoundaryCaptureSessionId).HasColumnName("boundary_capture_session_id").HasColumnType("uuid");
-        builder.Property(order => order.BaselineRoutePlanId).HasColumnName("baseline_route_plan_id").HasColumnType("uuid");
         builder.Property(order => order.PoleCountSource).HasColumnName("pole_count_source").HasColumnType("system.survey_pole_count_source");
         builder.Property(order => order.PoleCountEvidenceReference).HasColumnName("pole_count_evidence_reference").HasColumnType("character varying(1000)").HasMaxLength(1000);
         builder.Property(order => order.PoleCountConfirmedBy).HasColumnName("pole_count_confirmed_by").HasColumnType("uuid");

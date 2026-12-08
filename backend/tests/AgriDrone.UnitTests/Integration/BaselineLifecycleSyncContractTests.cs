@@ -59,42 +59,6 @@ public sealed class BaselineLifecycleSyncContractTests
     }
 
     [Fact]
-    public void BaselineOrthophotoCompletedValidatorAcceptsValidPayload()
-    {
-        var payload = new BaselineOrthophotoCompletedV1(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            "https://minio.agridrone.internal/orthophoto.tif",
-            Now);
-
-        var errors = BaselineOrthophotoCompletedV1Validator.Validate(payload);
-
-        Assert.Empty(errors);
-    }
-
-    [Fact]
-    public void BaselineOrthophotoCompletedValidatorRejectsEmptyIds()
-    {
-        var payload = new BaselineOrthophotoCompletedV1(
-            Guid.Empty,
-            Guid.Empty,
-            Guid.Empty,
-            Guid.Empty,
-            null,
-            default);
-
-        var errors = BaselineOrthophotoCompletedV1Validator.Validate(payload);
-
-        Assert.Contains("SurveyOrderId is required.", errors);
-        Assert.Contains("MissionId is required.", errors);
-        Assert.Contains("TenantId is required.", errors);
-        Assert.Contains("FarmId is required.", errors);
-        Assert.Contains("CompletedAt is required.", errors);
-    }
-
-    [Fact]
     public void OperationalContextV3PreservesCandidateSurveyEnvelope()
     {
         var context = new SurveyOrderOperationalContextV3(
@@ -154,8 +118,6 @@ public sealed class BaselineLifecycleSyncContractTests
     public void DescriptorsAndConsumerNamesAreProperlyConfigured()
     {
         Assert.Equal("mission.baseline-started.v1", IntegrationEventDescriptors.BaselineMissionStartedV1.EventType);
-        Assert.Equal("mission.baseline-orthophoto-completed.v1", IntegrationEventDescriptors.BaselineOrthophotoCompletedV1.EventType);
         Assert.Equal("be1-baseline-mission-started-v1", IntegrationConsumerNames.Be1BaselineMissionStartedV1);
-        Assert.Equal("be1-baseline-orthophoto-completed-v1", IntegrationConsumerNames.Be1BaselineOrthophotoCompletedV1);
     }
 }

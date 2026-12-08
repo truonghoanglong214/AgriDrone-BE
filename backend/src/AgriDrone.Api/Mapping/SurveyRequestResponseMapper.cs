@@ -7,47 +7,11 @@ using AgriDrone.Modules.Surveys.Application.Features.Requests.RejectSurveyReques
 using AgriDrone.Modules.Surveys.Application.Features.Requests.StartSurveyRequestReview;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application.Pagination;
-using ExistingFarmResponse = AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitExistingFarmSurveyRequest.SubmitExistingFarmSurveyRequestResponse;
-using NewCustomerResponse = AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitNewCustomerSurveyRequest.SubmitNewCustomerSurveyRequestResponse;
-using NewFarmResponse = AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitNewFarmSurveyRequest.SubmitNewFarmSurveyRequestResponse;
 
 namespace AgriDrone.Api.Mapping;
 
 internal static class SurveyRequestResponseMapper
 {
-    public static SurveyRequestAcknowledgementApiResponse ToResponse(
-        NewCustomerResponse response) =>
-        ToAcknowledgement(
-            response.Id,
-            response.RequestNumber,
-            response.TenantCode,
-            response.TenantName,
-            response.Kind,
-            response.Status,
-            response.CreatedAt);
-
-    public static SurveyRequestAcknowledgementApiResponse ToResponse(
-        NewFarmResponse response) =>
-        ToAcknowledgement(
-            response.Id,
-            response.RequestNumber,
-            tenantCode: null,
-            tenantName: null,
-            response.Kind,
-            response.Status,
-            response.CreatedAt);
-
-    public static SurveyRequestAcknowledgementApiResponse ToResponse(
-        ExistingFarmResponse response) =>
-        ToAcknowledgement(
-            response.Id,
-            response.RequestNumber,
-            tenantCode: null,
-            tenantName: null,
-            response.Kind,
-            response.Status,
-            response.CreatedAt);
-
     public static PagedResult<SurveyRequestInboxItemApiResponse> ToResponse(
         PagedResult<SurveyRequestInboxItemResponse> page) =>
         new(
@@ -165,23 +129,6 @@ internal static class SurveyRequestResponseMapper
             response.CreatedAt,
             response.UpdatedAt,
             response.Version);
-
-    private static SurveyRequestAcknowledgementApiResponse ToAcknowledgement(
-        Guid id,
-        string requestNumber,
-        string? tenantCode,
-        string? tenantName,
-        SurveyRequestKind kind,
-        SurveyRequestStatus status,
-        DateTimeOffset createdAt) =>
-        new(
-            id,
-            requestNumber,
-            tenantCode,
-            tenantName,
-            MapKind(kind),
-            MapStatus(status),
-            createdAt);
 
     private static string MapKind(SurveyRequestKind kind) =>
         kind switch

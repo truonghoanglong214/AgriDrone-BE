@@ -103,11 +103,7 @@ internal static class PostgreSqlEnumMappings
         modelBuilder.HasPostgresEnum<SurveyAppointmentPurpose>(DbSchemas.System, "survey_appointment_purpose", translator);
         modelBuilder.HasPostgresEnum<SurveyAppointmentStatus>(DbSchemas.System, "survey_appointment_status", translator);
         modelBuilder.HasPostgresEnum<SurveyPaymentStatus>(DbSchemas.System, "survey_payment_status", translator);
-        modelBuilder.HasPostgresEnum<PriceAdjustmentStatus>(DbSchemas.System, "price_adjustment_status", translator);
         modelBuilder.HasPostgresEnum<SurveyResultStatus>(DbSchemas.System, "survey_result_status", translator);
-        modelBuilder.HasPostgresEnum<HarvestReadinessReviewStatus>(DbSchemas.System, "harvest_readiness_review_status", translator);
-        modelBuilder.HasPostgresEnum<HarvestReadinessCriterionStatus>(DbSchemas.System, "harvest_readiness_criterion_status", translator);
-        modelBuilder.HasPostgresEnum<HarvestReadinessGranularity>(DbSchemas.System, "harvest_readiness_granularity", translator);
     }
 
     public static void ConfigureDataSource(NpgsqlDataSourceBuilder dataSourceBuilder)
@@ -183,11 +179,7 @@ internal static class PostgreSqlEnumMappings
         dataSourceBuilder.MapEnum<SurveyAppointmentPurpose>("system.survey_appointment_purpose", translator);
         dataSourceBuilder.MapEnum<SurveyAppointmentStatus>("system.survey_appointment_status", translator);
         dataSourceBuilder.MapEnum<SurveyPaymentStatus>("system.survey_payment_status", translator);
-        dataSourceBuilder.MapEnum<PriceAdjustmentStatus>("system.price_adjustment_status", translator);
         dataSourceBuilder.MapEnum<SurveyResultStatus>("system.survey_result_status", translator);
-        dataSourceBuilder.MapEnum<HarvestReadinessReviewStatus>("system.harvest_readiness_review_status", translator);
-        dataSourceBuilder.MapEnum<HarvestReadinessCriterionStatus>("system.harvest_readiness_criterion_status", translator);
-        dataSourceBuilder.MapEnum<HarvestReadinessGranularity>("system.harvest_readiness_granularity", translator);
     }
 
     public static void ConfigureOptions(
@@ -263,11 +255,7 @@ internal static class PostgreSqlEnumMappings
         optionsBuilder.MapEnum<SurveyAppointmentPurpose>("survey_appointment_purpose", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyAppointmentStatus>("survey_appointment_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyPaymentStatus>("survey_payment_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<PriceAdjustmentStatus>("price_adjustment_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyResultStatus>("survey_result_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<HarvestReadinessReviewStatus>("harvest_readiness_review_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<HarvestReadinessCriterionStatus>("harvest_readiness_criterion_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<HarvestReadinessGranularity>("harvest_readiness_granularity", DbSchemas.System, translator);
     }
 
     public static void ConfigureSurveyApprovalOptions(

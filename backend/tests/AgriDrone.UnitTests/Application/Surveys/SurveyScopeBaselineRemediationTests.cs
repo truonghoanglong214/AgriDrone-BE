@@ -118,61 +118,6 @@ public sealed class SurveyScopeBaselineRemediationTests
     }
 
     // -----------------------------------------------------------------------------------
-    // Test 1: Legacy có published baseline/count hợp lệ -> Approval không yêu cầu mapping lại
-    // -----------------------------------------------------------------------------------
-    [Fact]
-    public async Task LegacyWithPublishedBaselineAndConfirmedCountDoesNotRequireMapping()
-    {
-        var publishedBaseMapId = Guid.NewGuid();
-        var baseline = new SurveyApprovalFarmBaselineReference(
-            TenantId,
-            FarmId,
-            CurrentPublishedBaseMapVersionId: publishedBaseMapId,
-            ConfirmedActivePoleCount: 100);
-
-        var harness = new RemediationApprovalTestHarness(baseline);
-        var request = harness.CreateExistingFarmRequest(ContractScope.Legacy, TenantId, FarmId, OwnerUserId);
-        harness.RequestRepository.Request = request;
-
-        var command = RemediationApprovalTestHarness.CreateValidCommand(request.Id, request.Version);
-        var result = await harness.Handler.Handle(command, CancellationToken.None);
-
-        Assert.True(result.IsSuccess, result.Error?.Description);
-        var order = harness.OrderRepository.SavedOrder;
-        Assert.NotNull(order);
-        Assert.Equal(ContractScope.Legacy, order.Scope);
-        Assert.False(order.RequiresBaselineMapping);
-        Assert.Equal(SurveyOrderStatus.PendingBoundaryVerification, order.Status);
-    }
-
-    // -----------------------------------------------------------------------------------
-    // Test 2: Legacy chưa có baseline -> Approval tạo Order cần mapping
-    // -----------------------------------------------------------------------------------
-    [Fact]
-    public async Task LegacyWithoutPublishedBaselineApprovalCreatesOrderRequiringMapping()
-    {
-        var baseline = new SurveyApprovalFarmBaselineReference(
-            TenantId,
-            FarmId,
-            CurrentPublishedBaseMapVersionId: null,
-            ConfirmedActivePoleCount: null);
-
-        var harness = new RemediationApprovalTestHarness(baseline);
-        var request = harness.CreateExistingFarmRequest(ContractScope.Legacy, TenantId, FarmId, OwnerUserId);
-        harness.RequestRepository.Request = request;
-
-        var command = RemediationApprovalTestHarness.CreateValidCommand(request.Id, request.Version);
-        var result = await harness.Handler.Handle(command, CancellationToken.None);
-
-        Assert.True(result.IsSuccess, result.Error?.Description);
-        var order = harness.OrderRepository.SavedOrder;
-        Assert.NotNull(order);
-        Assert.Equal(ContractScope.Legacy, order.Scope);
-        Assert.True(order.RequiresBaselineMapping);
-        Assert.Equal(SurveyOrderStatus.AwaitingBaselineAppointment, order.Status);
-    }
-
-    // -----------------------------------------------------------------------------------
     // Test 3: V3 chỉ có map legacy chưa adoption -> Intake và approval đều từ chối
     // -----------------------------------------------------------------------------------
     [Fact]
@@ -609,75 +554,36 @@ public sealed class SurveyScopeBaselineRemediationTests
     // Test Harness & Fakes
     // -----------------------------------------------------------------------------------
 
-    [Theory]
-    [InlineData(ContractScope.Legacy, false)]
-    [InlineData(ContractScope.Legacy, true)]
-    [InlineData(ContractScope.V3, false)]
-    public async Task ApprovalKeepsMainLegacyPoliciesSeparateFromPinnedV3Terms(ContractScope scope, bool components)
+    [Fact]
+    public async Task ApprovalRejectsLegacyScopeAndPinsV3Terms()
     {
         var baseline = new SurveyApprovalFarmBaselineReference(TenantId, FarmId, Guid.NewGuid(), 100);
-        var policies = new LegacyPolicyProbe();
-        var harness = new RemediationApprovalTestHarness(baseline, scope, policies, policies, components);
-        var request = harness.CreateExistingFarmRequest(scope, TenantId, FarmId, OwnerUserId);
-        harness.RequestRepository.Request = request;
+        var legacyHarness = new RemediationApprovalTestHarness(baseline, ContractScope.Legacy);
+        var legacyRequest = legacyHarness.CreateExistingFarmRequest(ContractScope.Legacy, TenantId, FarmId, OwnerUserId);
+        legacyHarness.RequestRepository.Request = legacyRequest;
 
-        var result = await harness.Handler.Handle(
-            RemediationApprovalTestHarness.CreateValidCommand(request.Id, request.Version),
+        var legacyResult = await legacyHarness.Handler.Handle(
+            RemediationApprovalTestHarness.CreateValidCommand(legacyRequest.Id, legacyRequest.Version),
             CancellationToken.None);
 
-        if (scope == ContractScope.Legacy && !components)
-        {
-            Assert.True(result.IsFailure);
-            Assert.Equal(SurveyApprovalError.PolicyConfigurationMissingCode, result.Error.Code);
-            Assert.Null(harness.OrderRepository.SavedOrder);
-            return;
-        }
-        Assert.True(result.IsSuccess, result.Error?.Description);
-        var order = Assert.IsType<SurveyOrder>(harness.OrderRepository.SavedOrder);
-        Assert.Equal(scope, order.Scope);
-        if (scope == ContractScope.V3)
-        {
-            Assert.Equal(0, policies.DepositReads);
-            Assert.Equal(0, policies.DiscountReads);
-            Assert.Equal(harness.SnapshotResolver.Snapshot!.DepositAmount, order.DepositAmount);
-            Assert.Equal(harness.SnapshotResolver.Snapshot.BusinessPolicyVersionId, order.BusinessPolicyVersionId);
-            Assert.Null(order.ComboDiscountPercentage);
-        }
-        else
-        {
-            Assert.Equal(1, policies.DepositReads);
-            Assert.Equal(1, policies.DiscountReads);
-            Assert.Equal(25_000m, order.DepositAmount);
-            Assert.Equal(35m, order.ComboDiscountPercentage);
-            Assert.Equal(components ? 600m : (decimal?)null, order.BookedMappingPricePerPole);
-            Assert.Equal(components ? 400m : (decimal?)null, order.BookedPlantHealthPricePerPole);
-            Assert.Null(order.BusinessPolicyVersionId);
-        }
-    }
+        Assert.True(legacyResult.IsFailure);
+        Assert.Equal("SurveyApproval.ServiceUnavailable", legacyResult.Error.Code);
+        Assert.Null(legacyHarness.OrderRepository.SavedOrder);
 
-    private sealed class LegacyPolicyProbe : ISurveyDepositPolicyRepository, ISurveyComboDiscountPolicyRepository
-    {
-        public int DepositReads { get; private set; }
-        public int DiscountReads { get; private set; }
+        var v3Harness = new RemediationApprovalTestHarness(baseline, ContractScope.V3);
+        var v3Request = v3Harness.CreateExistingFarmRequest(ContractScope.V3, TenantId, FarmId, OwnerUserId);
+        v3Harness.RequestRepository.Request = v3Request;
 
-        Task<LegacySurveyDepositPolicy?> ISurveyDepositPolicyRepository.GetCurrentAsync(CancellationToken cancellationToken)
-        {
-            DepositReads++;
-            return Task.FromResult<LegacySurveyDepositPolicy?>(LegacySurveyDepositPolicy.Create(1, 25_000m, AdminActorId, T0));
-        }
+        var v3Result = await v3Harness.Handler.Handle(
+            RemediationApprovalTestHarness.CreateValidCommand(v3Request.Id, v3Request.Version),
+            CancellationToken.None);
 
-        Task<SurveyComboDiscountPolicy?> ISurveyComboDiscountPolicyRepository.GetCurrentAsync(CancellationToken cancellationToken)
-        {
-            DiscountReads++;
-            return Task.FromResult<SurveyComboDiscountPolicy?>(SurveyComboDiscountPolicy.Create(1, 35m, AdminActorId, T0));
-        }
-
-        Task<LegacySurveyDepositPolicy?> ISurveyDepositPolicyRepository.GetCurrentForUpdateAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        Task<IReadOnlyList<LegacySurveyDepositPolicy>> ISurveyDepositPolicyRepository.GetHistoryAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        void ISurveyDepositPolicyRepository.Add(LegacySurveyDepositPolicy policy) => throw new NotSupportedException();
-        Task<SurveyComboDiscountPolicy?> ISurveyComboDiscountPolicyRepository.GetCurrentForUpdateAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        Task<IReadOnlyList<SurveyComboDiscountPolicy>> ISurveyComboDiscountPolicyRepository.GetHistoryAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-        void ISurveyComboDiscountPolicyRepository.Add(SurveyComboDiscountPolicy policy) => throw new NotSupportedException();
+        Assert.True(v3Result.IsSuccess, v3Result.Error?.Description);
+        var order = Assert.IsType<SurveyOrder>(v3Harness.OrderRepository.SavedOrder);
+        Assert.Equal(ContractScope.V3, order.Scope);
+        Assert.Equal(v3Harness.SnapshotResolver.Snapshot!.DepositAmount, order.DepositAmount);
+        Assert.Equal(v3Harness.SnapshotResolver.Snapshot.BusinessPolicyVersionId, order.BusinessPolicyVersionId);
+        Assert.Null(order.ComboDiscountPercentage);
     }
 
     private sealed class RemediationApprovalTestHarness
@@ -698,8 +604,6 @@ public sealed class SurveyScopeBaselineRemediationTests
         public RemediationApprovalTestHarness(
             SurveyApprovalFarmBaselineReference baseline,
             ContractScope scope = ContractScope.Legacy,
-            ISurveyDepositPolicyRepository? depositPolicies = null,
-            ISurveyComboDiscountPolicyRepository? discountPolicies = null,
             bool components = true,
             bool hasPrimaryManager = true)
         {
@@ -734,7 +638,7 @@ public sealed class SurveyScopeBaselineRemediationTests
             SnapshotResolver.Snapshot = snapshot;
 
             var referenceQueries = new FakeSurveyApprovalReferenceQueries(baseline, scope, components, hasPrimaryManager);
-            var prerequisiteResolver = new SurveyApprovalPrerequisiteResolver(referenceQueries, depositPolicies, discountPolicies);
+            var prerequisiteResolver = new SurveyApprovalPrerequisiteResolver(referenceQueries);
 
             var orchestrators = new ISurveyRequestKindApprovalOrchestrator[]
             {

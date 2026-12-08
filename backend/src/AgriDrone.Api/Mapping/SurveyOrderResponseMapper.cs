@@ -1,8 +1,6 @@
 using AgriDrone.Api.Contracts.Surveys.Orders;
 using AgriDrone.Modules.Surveys.Application.Features.Orders.GetSurveyOrderBoundaryScope;
 using AgriDrone.Modules.Surveys.Application.Features.Orders.GetAssignedSurveyOrders;
-using AgriDrone.Modules.Surveys.Application.Features.Orders.GetSystemAdminSurveyOrders;
-using AgriDrone.Modules.Surveys.Application.Features.Orders.ConfirmSurveyOrderPoleCount;
 using AgriDrone.Modules.Surveys.Application.Features.Orders.VerifySurveyOrderBoundaryAndScope;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application.Pagination;
@@ -11,35 +9,6 @@ namespace AgriDrone.Api.Mapping;
 
 internal static class SurveyOrderResponseMapper
 {
-    public static PagedResult<SystemAdminSurveyOrderApiResponse> ToResponse(
-        PagedResult<SystemAdminSurveyOrderResponse> page) =>
-        new(
-            page.Items.Select(response => new SystemAdminSurveyOrderApiResponse(
-                    response.SurveyOrderId,
-                    response.OrderNumber,
-                    response.TenantId,
-                    response.FarmId,
-                    response.FarmCode,
-                    response.FarmName,
-                    response.SurveyServiceId,
-                    response.SurveyServiceCode,
-                    response.SurveyServiceName,
-                    MapStatus(response.Status),
-                    response.OrderVersion,
-                    response.RequiresBaselineMapping,
-                    response.FarmBoundaryVersionId,
-                    response.BoundaryCaptureSessionId,
-                    response.BaselineRoutePlanId,
-                    response.CurrentAppointmentId,
-                    response.CurrentAppointmentVersion,
-                    response.CurrentAppointmentStatus?.ToString().ToUpperInvariant(),
-                    response.CreatedAt,
-                    response.UpdatedAt))
-                .ToArray(),
-            page.PageNumber,
-            page.PageSize,
-            page.TotalCount);
-
     public static PagedResult<AssignedSurveyOrderApiResponse> ToResponse(
         PagedResult<AssignedSurveyOrderResponse> page) =>
         new(
@@ -68,7 +37,10 @@ internal static class SurveyOrderResponseMapper
                         ? SurveyAppointmentResponseMapper.MapPurpose(purpose)
                         : null,
                     response.CurrentAppointmentStartAt,
-                    response.CurrentAppointmentEndAt))
+                    response.CurrentAppointmentEndAt,
+                    response.PreferredStartAt,
+                    response.PreferredEndAt,
+                    response.CurrentAppointmentRescheduleReason))
                 .ToArray(),
             page.PageNumber,
             page.PageSize,
@@ -124,43 +96,6 @@ internal static class SurveyOrderResponseMapper
             MapStatus(response.OrderStatus),
             response.OrderVersion,
             response.VerifiedAt);
-
-    public static ConfirmSurveyOrderPoleCountApiResponse ToResponse(
-        ConfirmSurveyOrderPoleCountResponse response) =>
-        new(
-            response.SurveyOrderId,
-            response.OrderNumber,
-            response.TenantId,
-            response.FarmId,
-            response.SurveyServiceId,
-            response.FarmBoundaryVersionId,
-            response.FarmBaseMapVersionId,
-            response.PoleCountSource switch
-            {
-                SurveyPoleCountSource.BaselinePublication =>
-                    "BASELINE_PUBLICATION",
-                SurveyPoleCountSource.CurrentPublishedInventory =>
-                    "CURRENT_PUBLISHED_INVENTORY",
-                _ => throw new ArgumentOutOfRangeException(
-                    nameof(response),
-                    response.PoleCountSource,
-                    "Unsupported pole-count source.")
-            },
-            response.PoleCountEvidenceReference,
-            response.ConfirmedSurveyPoleCount,
-            response.SurveyServicePriceId,
-            response.PricePerPole,
-            response.Currency,
-            response.FinalPrice,
-            response.SystemManagerProfileId,
-            MapStatus(response.OrderStatus),
-            response.OrderVersion,
-            response.ConfirmedAt,
-            response.RemainingAmount,
-            response.ConfirmedMappingPoleCount, response.ConfirmedPlantHealthPoleCount,
-            response.MappingPricePerPole, response.PlantHealthPricePerPole,
-            response.MappingSubtotal, response.PlantHealthSubtotal,
-            response.ComboDiscountPercentage, response.ComboDiscountAmount);
 
     internal static string MapStatus(SurveyOrderStatus status) =>
         status switch

@@ -991,27 +991,6 @@ internal static class CrossModuleRelationshipConfiguration
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_survey_appointments_users_proposed_by");
 
-        modelBuilder.Entity<PriceAdjustment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(adjustment => adjustment.RequestedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_price_adjustments_users_requested_by");
-
-        modelBuilder.Entity<PriceAdjustment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(adjustment => adjustment.ReviewedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_price_adjustments_users_reviewed_by");
-
-        modelBuilder.Entity<PriceAdjustment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(adjustment => adjustment.AppliedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_price_adjustments_users_applied_by");
-
         modelBuilder.Entity<SurveyResult>()
             .HasOne<User>()
             .WithMany()
@@ -1025,94 +1004,6 @@ internal static class CrossModuleRelationshipConfiguration
             .HasForeignKey(result => result.PublishedBy)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_survey_results_users_published_by");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<Plant>()
-            .WithMany()
-            .HasForeignKey(assessment => new { assessment.PlantId, assessment.FarmId })
-            .HasPrincipalKey(plant => new { plant.Id, plant.FarmId })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_plants_same_farm");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<DroneMission>()
-            .WithMany()
-            .HasForeignKey(assessment => new { assessment.MissionId, assessment.FarmId })
-            .HasPrincipalKey(mission => new { mission.Id, mission.FarmId })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_missions_same_farm");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(assessment => assessment.ReviewedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_users_reviewed_by");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<AiModelVersion>()
-            .WithMany()
-            .HasForeignKey(assessment => assessment.AiModelVersionId)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_assessments_ai_model_version");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<AiThresholdProfile>()
-            .WithMany()
-            .HasForeignKey(assessment => new
-            {
-                assessment.AiThresholdProfileId,
-                assessment.AiModelVersionId
-            })
-            .HasPrincipalKey(profile => new
-            {
-                profile.Id,
-                profile.ModelVersionId
-            })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_assessments_threshold_same_model");
-
-        modelBuilder.Entity<HarvestReadinessCriterion>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(criterion => criterion.CreatedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_criteria_users_created_by");
-
-        modelBuilder.Entity<HarvestReadinessCriterion>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(criterion => criterion.ValidatedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_criteria_users_validated_by");
-
-        modelBuilder.Entity<HarvestReadinessCriterion>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(criterion => criterion.RetiredBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_criteria_users_retired_by");
-
-        modelBuilder.Entity<AiProcessingJob>()
-            .HasOne<HarvestReadinessCriterion>()
-            .WithMany()
-            .HasForeignKey(job => new
-            {
-                job.HarvestReadinessCriterionId,
-                job.HarvestReadinessCriterionVersionNumber
-            })
-            .HasPrincipalKey(criterion => new
-            {
-                criterion.Id,
-                criterion.VersionNumber
-            })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_ai_jobs_harvest_readiness_criterion_version");
 
         modelBuilder.Entity<FarmBaseMapVersion>()
             .HasOne<SurveyOrder>()

@@ -1,9 +1,7 @@
 using AgriDrone.Api.Contracts.Surveys.Appointments;
-using AgriDrone.Api.Contracts.Surveys.Orders;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ConfirmSurveyAppointment;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ProposeSurveyAppointment;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.RequestSurveyAppointmentReschedule;
-using AgriDrone.Modules.Surveys.Application.Features.Orders.GetSurveyOrderReadiness;
 using AgriDrone.Modules.Surveys.Domain;
 
 namespace AgriDrone.Api.Mapping;
@@ -105,20 +103,6 @@ internal static class SurveyAppointmentResponseMapper
             startDate,
             endDate);
     }
-
-    public static SurveyOrderReadinessApiResponse ToResponse(
-        SurveyOrderReadinessResponse response) => new(
-            response.SurveyOrderId,
-            response.MissionId,
-            response.TenantId,
-            response.FarmId,
-            response.RequestedMissionPurpose,
-            response.OrderVersion,
-            response.AppointmentId,
-            response.SystemManagerProfileId,
-            response.IsReady,
-            response.ReadinessFailures,
-            response.EvaluatedAt);
 
     internal static string MapPurpose(SurveyAppointmentPurpose purpose) =>
         purpose switch

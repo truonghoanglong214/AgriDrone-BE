@@ -214,10 +214,6 @@ public sealed class SurveyApprovalDbContext(
             .Ignore(order => order.SurveyServicePrice)
             .Ignore(order => order.Appointments)
             .Ignore(order => order.Payments);
-        modelBuilder.Entity<SurveyResult>()
-            .Ignore(result => result.HarvestReadinessAssessments);
-
-
     }
 
     private static void ConfigureCrossModuleRelationships(ModelBuilder modelBuilder)

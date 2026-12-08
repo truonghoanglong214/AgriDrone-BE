@@ -38,7 +38,6 @@ public sealed class SurveyBoundaryVerificationDbContext(
     public DbSet<SurveyAppointment> SurveyAppointments => Set<SurveyAppointment>();
     public DbSet<BoundaryCaptureSession> BoundaryCaptureSessions => Set<BoundaryCaptureSession>();
     public DbSet<BoundaryCaptureSample> BoundaryCaptureSamples => Set<BoundaryCaptureSample>();
-    public DbSet<BaselineRoutePlanReference> BaselineRoutePlanReferences => Set<BaselineRoutePlanReference>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
@@ -129,7 +128,6 @@ public sealed class SurveyBoundaryVerificationDbContext(
         modelBuilder.ApplyConfiguration(new SurveyAppointmentConfiguration());
         modelBuilder.ApplyConfiguration(new BoundaryCaptureSessionConfiguration());
         modelBuilder.ApplyConfiguration(new BoundaryCaptureSampleConfiguration());
-        modelBuilder.ApplyConfiguration(new BaselineRoutePlanReferenceConfiguration());
         modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
         modelBuilder.ApplyConfiguration(new OutboxMessageConfiguration());
 
