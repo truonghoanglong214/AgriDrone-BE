@@ -19,7 +19,7 @@ public sealed class EmailTemplateRendererTests
             new Dictionary<string, string>
             {
                 [EmailTemplateVariableKeys.TenantName] = "Farm <One>",
-                [EmailTemplateVariableKeys.RoleName] = "Tenant Owner",
+                [EmailTemplateVariableKeys.RoleName] = "Chủ doanh nghiệp",
                 [EmailTemplateVariableKeys.ActionUrl] =
                     "https://example.test/accept?token=a&next=b",
                 [EmailTemplateVariableKeys.ExpiresAt] =
@@ -29,7 +29,8 @@ public sealed class EmailTemplateRendererTests
 
         Assert.Contains("Farm &lt;One&gt;", message.HtmlBody);
         Assert.Contains("token=a&amp;next=b", message.HtmlBody);
-        Assert.Contains("Farm <One>", message.Subject);
+        Assert.Contains("07:00 ngày 12/09/2026 (GMT+7)", message.HtmlBody);
+        Assert.Equal("[AgriDrone] Lời mời tham gia Farm <One> với vai trò Chủ doanh nghiệp", message.Subject);
         Assert.DoesNotContain("&lt;", message.Subject);
         Assert.Equal("notification@example.test", message.MessageId);
     }
@@ -45,16 +46,16 @@ public sealed class EmailTemplateRendererTests
             [new EmailRecipient("owner@example.com", "Owner")],
             new Dictionary<string, string>
             {
-                [EmailTemplateVariableKeys.UserName] = "Owner <Admin>",
+                [EmailTemplateVariableKeys.UserName] = "Nguyễn Văn A <Admin>",
                 [EmailTemplateVariableKeys.TenantName] = "Farm <One>",
-                [EmailTemplateVariableKeys.RoleName] = "Tenant & Owner"
+                [EmailTemplateVariableKeys.RoleName] = "Chủ & Doanh nghiệp"
             },
             "welcome@example.test");
 
-        Assert.Contains("Owner &lt;Admin&gt;", message.HtmlBody);
+        Assert.Contains("Nguyễn Văn A &lt;Admin&gt;", message.HtmlBody);
         Assert.Contains("Farm &lt;One&gt;", message.HtmlBody);
-        Assert.Contains("Tenant &amp; Owner", message.HtmlBody);
-        Assert.Equal("Welcome to Farm <One>", message.Subject);
+        Assert.Contains("Chủ &amp; Doanh nghiệp", message.HtmlBody);
+        Assert.Equal("[AgriDrone] Chào mừng bạn đến với Farm <One>", message.Subject);
         Assert.Contains("Farm <One>", message.TextBody);
         Assert.Equal("welcome@example.test", message.MessageId);
     }
@@ -88,12 +89,12 @@ public sealed class EmailTemplateRendererTests
             {
                 [EmailTemplateVariableKeys.UserName] = "Owner",
                 [EmailTemplateVariableKeys.TenantName] = "Farm\r\nInjected",
-                [EmailTemplateVariableKeys.RoleName] = "Tenant Owner"
+                [EmailTemplateVariableKeys.RoleName] = "Chủ doanh nghiệp"
             },
             "welcome@example.test");
 
         Assert.DoesNotContain('\r', message.Subject);
         Assert.DoesNotContain('\n', message.Subject);
-        Assert.Equal("Welcome to Farm  Injected", message.Subject);
+        Assert.Equal("[AgriDrone] Chào mừng bạn đến với Farm  Injected", message.Subject);
     }
 }

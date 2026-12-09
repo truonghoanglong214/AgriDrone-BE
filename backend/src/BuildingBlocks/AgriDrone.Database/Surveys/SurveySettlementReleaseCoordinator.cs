@@ -9,6 +9,7 @@ using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.SharedInfrastructure.Messaging.Outbox;
 using AgriDrone.SharedInfrastructure.Messaging.Persistence;
+using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Domain;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -489,7 +490,7 @@ internal sealed class SurveySettlementReleaseCoordinator(
                 map.Supersede(now);
             order.TransitionToCompletedV3(now);
             db.Set<Notification>().Add(notice);
-            AddReleaseEmail(owner, order, notice.Id, request.CorrelationId, now);
+            AddReleaseEmail(owner, order, notice.Id, request.CorrelationId, deadline, now);
             using var audit = JsonSerializer.SerializeToDocument(new { PublicationId = publicationId, InvoiceId = invoice.Id, Deadline = deadline });
             db.Set<AuditLog>().Add(AuditLog.ForSystemAction(order.TenantId, order.FarmId,
                 request.CorrelationId, "SurveyOrder", order.Id, "SurveyResult.ReleasedV3", audit, now));
@@ -542,15 +543,23 @@ internal sealed class SurveySettlementReleaseCoordinator(
         }
     }
 
-    private sealed record ReleaseOwner(Guid Id, string Email);
+    private sealed record ReleaseOwner(
+        Guid Id,
+        string Email,
+        string? FullName,
+        string FarmName,
+        string ServiceName);
 
     private async Task<ReleaseOwner?> ReadOwnerAsync(OrderDiscoveryRow order, CancellationToken cancellationToken) =>
         await db.Database.SqlQuery<ReleaseOwner>($"""
-            SELECT u.id AS "Id", u.email AS "Email"
+            SELECT u.id AS "Id", u.email AS "Email", u.full_name AS "FullName",
+                   f.name AS "FarmName", ss.name AS "ServiceName"
             FROM identity.tenant_memberships tm
             JOIN identity.users u ON u.id = tm.user_id
             JOIN identity.tenants t ON t.id = tm.tenant_id
             JOIN farm.farms f ON f.tenant_id = t.id
+            JOIN survey.survey_orders so ON so.id = {order.Id}
+            JOIN survey.survey_services ss ON ss.id = so.survey_service_id
             WHERE tm.tenant_id = {order.TenantId} AND f.id = {order.FarmId}
               AND tm.role = 'OWNER' AND tm.status = 'ACTIVE'
               AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
@@ -578,12 +587,26 @@ internal sealed class SurveySettlementReleaseCoordinator(
     }
 
     private void AddReleaseEmail(
-        ReleaseOwner owner, SurveyOrder order, Guid noticeId, Guid correlationId, DateTimeOffset now)
+        ReleaseOwner owner,
+        SurveyOrder order,
+        Guid noticeId,
+        Guid correlationId,
+        DateTimeOffset claimDeadlineAt,
+        DateTimeOffset now)
     {
-        var message = new EmailNotificationRequestedV1(noticeId, EmailTemplateKeys.V3SurveyResultReleased,
-            [new EmailRecipientV1(owner.Email, null)], new Dictionary<string, string>
+        var displayName = string.IsNullOrWhiteSpace(owner.FullName) ? owner.Email : owner.FullName.Trim();
+        var message = new EmailNotificationRequestedV1(
+            noticeId,
+            EmailTemplateKeys.V3SurveyResultReleased,
+            [new EmailRecipientV1(owner.Email, displayName)],
+            new Dictionary<string, string>
             {
-                [EmailTemplateVariableKeys.OrderNumber] = order.OrderNumber
+                [EmailTemplateVariableKeys.OrderNumber] = order.OrderNumber,
+                [EmailTemplateVariableKeys.ApplicantName] = displayName,
+                [EmailTemplateVariableKeys.FarmName] = owner.FarmName,
+                [EmailTemplateVariableKeys.SurveyServiceName] = owner.ServiceName,
+                [EmailTemplateVariableKeys.ClaimDeadlineAt] =
+                    VietnameseEmailFormatting.FormatVietnamDateTime(claimDeadlineAt)
             });
         var envelope = IntegrationEventEnvelopeFactory.Create(IntegrationEventDescriptors.EmailNotificationRequestedV1,
             noticeId, correlationId, order.TenantId, null, now, message);

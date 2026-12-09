@@ -1,4 +1,4 @@
-﻿using AgriDrone.Modules.Identity.Application.Abstractions.Services;
+using AgriDrone.Modules.Identity.Application.Abstractions.Services;
 using AgriDrone.Modules.Identity.Application.Errors;
 using AgriDrone.Modules.Identity.Domain.SystemManagerInvitations;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
@@ -70,7 +70,8 @@ internal sealed class PreviewSystemManagerInvitationQueryHandler(
                 MaskEmail(invitation.Email),
                 "SYSTEM_MANAGER",
                 invitation.ExpiresAt,
-                RequiresAccountCreation: user is null));
+                RequiresAccountCreation: user is null,
+                RequiresPhone: user is null || string.IsNullOrWhiteSpace(user.Phone)));
     }
 
     private static string MaskEmail(string email)

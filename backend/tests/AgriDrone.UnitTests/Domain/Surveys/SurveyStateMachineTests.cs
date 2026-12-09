@@ -24,7 +24,7 @@ public sealed class SurveyStateMachineTests
         Assert.Equal(expected, SurveyRequest.CanTransition(from, to));
 
     [Fact]
-    public void NewCustomerRequestUsesRegisteredTenantCode()
+    public void NewCustomerRequestNormalizesTenantNameAndLeavesTenantCodeUnassignedInitially()
     {
         var service = SurveyService.Create(
             "PLANT_HEALTH",
@@ -37,7 +37,6 @@ public sealed class SurveyStateMachineTests
             "SR-001",
             service,
             RequestIdempotency.Create("public:test", "request-1"),
-            " acme-vn ",
             "Acme Company",
             "John Doe",
             "owner@acme.test",
@@ -52,8 +51,13 @@ public sealed class SurveyStateMachineTests
             notes: null,
             createdAt: Now);
 
-        Assert.Equal("ACME-VN", request.TenantCode);
+        Assert.Null(request.TenantCode);
         Assert.Equal("Acme Company", request.TenantName);
+        Assert.Equal("acme company", request.NormalizedTenantName);
+        Assert.Equal("0901234567", request.ApplicantPhone);
+
+        request.AssignProvisionedTenantCode("ten-001", Now.AddMinutes(5));
+        Assert.Equal("TEN-001", request.TenantCode);
     }
 
     [Theory]

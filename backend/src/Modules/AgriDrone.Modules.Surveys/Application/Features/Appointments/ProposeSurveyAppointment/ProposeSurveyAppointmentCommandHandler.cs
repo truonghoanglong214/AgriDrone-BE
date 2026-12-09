@@ -1,6 +1,8 @@
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.Common;
 using AgriDrone.Modules.Surveys.Domain;
@@ -20,7 +22,8 @@ internal sealed class ProposeSurveyAppointmentCommandHandler(
     ISurveyAppointmentSchedulingOutbox outbox,
     IAuditWriter auditWriter,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ISurveyCustomerEmailRecipientResolver? customerEmailResolver = null)
     : IRequestHandler<ProposeSurveyAppointmentCommand,
         Result<ProposeSurveyAppointmentResponse>>
 {
@@ -302,6 +305,42 @@ internal sealed class ProposeSurveyAppointmentCommandHandler(
                 appointment,
                 proposedAt));
         outbox.Add(envelope, order.Id.ToString("D"));
+
+        if (command.Purpose == SurveyAppointmentPurpose.Capture && customerEmailResolver is not null)
+        {
+            var recipient = await customerEmailResolver.ResolveForOrderAsync(
+                order.Id,
+                unitOfWork.CurrentTransaction,
+                cancellationToken);
+            if (recipient is not null)
+            {
+                var emailId = Guid.CreateVersion7();
+                var proposedEmail = new EmailNotificationRequestedV1(
+                    NotificationId: emailId,
+                    TemplateKey: EmailTemplateKeys.SurveyAppointmentProposed,
+                    Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+                    Variables: new Dictionary<string, string>
+                    {
+                        [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                        [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                        [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                        [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                        [EmailTemplateVariableKeys.AppointmentStartAt] = appointment.ProposedStartAt.ToString("O"),
+                        [EmailTemplateVariableKeys.AppointmentEndAt] = appointment.ProposedEndAt.ToString("O"),
+                        [EmailTemplateVariableKeys.IsFreeReflight] = "false"
+                    });
+                var emailEnvelope = IntegrationEventEnvelopeFactory.Create(
+                    IntegrationEventDescriptors.EmailNotificationRequestedV1,
+                    emailId,
+                    executionContext.CorrelationId,
+                    order.TenantId,
+                    actorId,
+                    proposedAt,
+                    proposedEmail);
+                outbox.Add(emailEnvelope, order.Id.ToString("D"));
+            }
+        }
+
         await unitOfWork.FlushAsync(cancellationToken);
 
         return Result.Success(new ProposeSurveyAppointmentResponse(

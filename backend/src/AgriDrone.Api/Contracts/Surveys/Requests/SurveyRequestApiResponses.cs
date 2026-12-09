@@ -27,7 +27,8 @@ public sealed record SurveyRequestInboxItemApiResponse(
     int? EstimatedPoleCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    uint Version);
+    uint Version,
+    bool HasPotentialDuplicateCompany = false);
 
 public sealed record SurveyRequestDetailApiResponse(
     Guid Id,
@@ -58,7 +59,27 @@ public sealed record SurveyRequestDetailApiResponse(
     DateTimeOffset UpdatedAt,
     string ChecklistVersion,
     IReadOnlyList<SurveyRequestChecklistItemApiResponse> ChecklistItems,
-    IReadOnlyList<SurveyRequestReviewApiResponse> Reviews);
+    IReadOnlyList<SurveyRequestReviewApiResponse> Reviews,
+    SurveyRequestDuplicateCompanyWarningApiResponse? DuplicateCompanyWarning = null);
+
+public sealed record SurveyRequestDuplicateCompanyWarningApiResponse(
+    bool HasPotentialDuplicate,
+    IReadOnlyList<DuplicateTenantMatchApiResponse> MatchingTenants,
+    IReadOnlyList<DuplicateSurveyRequestMatchApiResponse> MatchingRequests);
+
+public sealed record DuplicateTenantMatchApiResponse(
+    Guid TenantId,
+    string Code,
+    string Name,
+    string Status);
+
+public sealed record DuplicateSurveyRequestMatchApiResponse(
+    Guid RequestId,
+    string RequestNumber,
+    string TenantName,
+    string ApplicantEmail,
+    string Status,
+    DateTimeOffset CreatedAt);
 
 public sealed record SurveyRequestCandidateLocationApiResponse(
     double Longitude,

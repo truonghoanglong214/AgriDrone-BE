@@ -1,8 +1,13 @@
+using System.Globalization;
 using System.Text.Json;
 using AgriDrone.Database.Notifications;
+using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
+using AgriDrone.SharedInfrastructure.Messaging.Outbox;
+using AgriDrone.SharedInfrastructure.Messaging.Persistence;
 using AgriDrone.SharedInfrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Authorization;
@@ -13,7 +18,10 @@ using Npgsql;
 namespace AgriDrone.Database.Surveys;
 
 internal sealed class V3OrderLifecycleActions(
-    AgriDroneSchemaDbContext db, IExecutionContext executionContext, TimeProvider timeProvider)
+    AgriDroneSchemaDbContext db,
+    IExecutionContext executionContext,
+    TimeProvider timeProvider,
+    OutboxMessageFactory? outboxFactory = null)
     : IV3OrderLifecycleActions
 {
     public async Task<Result<V3CancellationRequestView>> RequestCancellationAsync(
@@ -256,6 +264,46 @@ internal sealed class V3OrderLifecycleActions(
             db.Set<AuditLog>().Add(AuditLog.ForSystemAdminAction(
                 actorId, executionContext.CorrelationId, nameof(SurveyRefundObligation), obligationId,
                 "RECORD_CANCELLATION_REFUND_TRANSFER", null, audit, now));
+
+            if (outboxFactory is not null)
+            {
+                var recipient = await SurveyCustomerEmailRecipientLookup.ResolveForOrderAsync(
+                    db, order.Id, token);
+                if (recipient is not null)
+                {
+                    var notificationId = Guid.CreateVersion7();
+                    var correlationId = executionContext.CorrelationId != Guid.Empty
+                        ? executionContext.CorrelationId
+                        : Guid.CreateVersion7();
+                    var emailPayload = new EmailNotificationRequestedV1(
+                        NotificationId: notificationId,
+                        TemplateKey: EmailTemplateKeys.SurveyCancellationRefunded,
+                        Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+                        Variables: new Dictionary<string, string>
+                        {
+                            [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                            [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                            [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                            [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                            [EmailTemplateVariableKeys.RefundAmount] = amount.ToString(CultureInfo.InvariantCulture),
+                            [EmailTemplateVariableKeys.TransferReference] = transferReference,
+                            [EmailTemplateVariableKeys.OccurredAt] = now.ToString("O")
+                        });
+                    var envelope = IntegrationEventEnvelopeFactory.Create(
+                        IntegrationEventDescriptors.EmailNotificationRequestedV1,
+                        notificationId,
+                        correlationId,
+                        order.TenantId,
+                        actorId != Guid.Empty ? actorId : null,
+                        now,
+                        emailPayload);
+                    db.Set<OutboxMessage>().Add(outboxFactory.Create(
+                        envelope,
+                        IntegrationEventTypes.EmailNotificationRequestedV1,
+                        order.Id.ToString("D")));
+                }
+            }
+
             await db.SaveChangesAsync(token);
             return Result.Success(new V3CancellationRefundTransferView(obligationId, operationId, amount, now));
         }, cancellationToken);

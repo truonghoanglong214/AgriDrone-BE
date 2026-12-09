@@ -255,6 +255,10 @@ public sealed class TenantInvitationInactiveTests
 
         public void Add(Tenant tenantToAdd) =>
             throw new NotSupportedException();
+
+        public void Detach(Tenant tenantToDetach)
+        {
+        }
     }
 
     private sealed class StubTenantMembershipRepository

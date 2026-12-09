@@ -117,6 +117,7 @@ public sealed class SurveyRequestV3IntakeTests
             policyRepo,
             idempotencyResolver,
             new FakeNumberGenerator("REQ-001"),
+            new FakeDuplicateCheckQuery(),
             new FakeOutbox(),
             context,
             TokenProtector,
@@ -126,7 +127,6 @@ public sealed class SurveyRequestV3IntakeTests
         var command = new SubmitNewCustomerSurveyRequestV3Command(
             RequestIdempotency.Create("public:test", "key-1"),
             service.Id,
-            "T-NEW",
             "New Farm Corp",
             "Nguyen Van A",
             "nva@example.com",
@@ -163,6 +163,7 @@ public sealed class SurveyRequestV3IntakeTests
             policyRepo,
             idempotencyResolver,
             new FakeNumberGenerator("REQ-RELEASE-OFF"),
+            new FakeDuplicateCheckQuery(),
             new FakeOutbox(),
             context,
             TokenProtector,
@@ -172,7 +173,6 @@ public sealed class SurveyRequestV3IntakeTests
         var command = new SubmitNewCustomerSurveyRequestV3Command(
             RequestIdempotency.Create("public:test", "key-rel-off"),
             service.Id,
-            "T-NEW",
             "New Farm Corp",
             "Nguyen Van A",
             "nva@example.com",
@@ -209,6 +209,7 @@ public sealed class SurveyRequestV3IntakeTests
             policyRepo,
             idempotencyResolver,
             new FakeNumberGenerator("REQ-002"),
+            new FakeDuplicateCheckQuery(),
             new FakeOutbox(),
             context,
             TokenProtector,
@@ -218,7 +219,6 @@ public sealed class SurveyRequestV3IntakeTests
         var command = new SubmitNewCustomerSurveyRequestV3Command(
             RequestIdempotency.Create("public:test", "key-2"),
             service.Id,
-            "T-NEW-2",
             "New Farm 2",
             "Nguyen Van B",
             "nvb@example.com",
@@ -272,6 +272,7 @@ public sealed class SurveyRequestV3IntakeTests
             policyRepo,
             idempotencyResolver,
             new FakeNumberGenerator("REQ-REPLAY"),
+            new FakeDuplicateCheckQuery(),
             new FakeOutbox(),
             context,
             TokenProtector,
@@ -281,7 +282,6 @@ public sealed class SurveyRequestV3IntakeTests
         var command = new SubmitNewCustomerSurveyRequestV3Command(
             RequestIdempotency.Create("public:test", "key-replay"),
             service.Id,
-            "T-REP",
             "Replay Corp",
             "Nguyen Van C",
             "nvc@example.com",
@@ -325,6 +325,7 @@ public sealed class SurveyRequestV3IntakeTests
             policyRepo,
             idempotencyResolver,
             new FakeNumberGenerator("REQ-CONFLICT"),
+            new FakeDuplicateCheckQuery(),
             new FakeOutbox(),
             context,
             TokenProtector,
@@ -334,7 +335,6 @@ public sealed class SurveyRequestV3IntakeTests
         var command1 = new SubmitNewCustomerSurveyRequestV3Command(
             RequestIdempotency.Create("public:test", "key-conflict"),
             service.Id,
-            "T-CONF",
             "Conflict Corp",
             "Nguyen Van D",
             "nvd@example.com",
@@ -376,6 +376,7 @@ public sealed class SurveyRequestV3IntakeTests
             policyRepo,
             idempotencyResolver,
             new FakeNumberGenerator("REQ-TRACK"),
+            new FakeDuplicateCheckQuery(),
             new FakeOutbox(),
             context,
             TokenProtector,
@@ -385,7 +386,6 @@ public sealed class SurveyRequestV3IntakeTests
         var submitResult = await submitHandler.Handle(new SubmitNewCustomerSurveyRequestV3Command(
             RequestIdempotency.Create("public:test", "key-track"),
             service.Id,
-            "T-TRK",
             "Track Corp",
             "Secret Applicant",
             "secret@example.com",
@@ -651,7 +651,243 @@ public sealed class SurveyRequestV3IntakeTests
         Assert.Equal("SurveyRequest.FarmNotOwnedByTenant", result.Error.Code);
     }
 
+    [Fact]
+    public async Task NewCustomerRejectsDuplicateOpenRequestBySameEmailWithDifferentIdempotencyKey()
+    {
+        using var context = CreateContext();
+        var (service, _) = await SeedPoliciesAsync(context, enablePublicIntake: true);
+
+        var requestRepo = new SurveyRequestRepository(context);
+        var serviceRepo = new SurveyServiceRepository(context);
+        var policyRepo = new BusinessPolicyRepository(context);
+        var idempotencyResolver = new SurveyRequestIdempotencyResolver(requestRepo);
+        var handler = new SubmitNewCustomerSurveyRequestV3CommandHandler(
+            requestRepo,
+            serviceRepo,
+            policyRepo,
+            idempotencyResolver,
+            new FakeNumberGenerator("REQ-DUP-1"),
+            new FakeDuplicateCheckQuery(),
+            new FakeOutbox(),
+            context,
+            TokenProtector,
+            new FakeExecutionContext(TenantId, ActorId),
+            new FixedTimeProvider(T1));
+
+        var first = await handler.Handle(new SubmitNewCustomerSurveyRequestV3Command(
+            RequestIdempotency.Create("public:test", "key-dup-1"),
+            service.Id,
+            "Company A",
+            "Nguyen Van A",
+            "dup@example.com",
+            "0901234567",
+            "Farm A",
+            "Addr A",
+            10m,
+            106.6,
+            10.8,
+            50,
+            null,
+            null,
+            null), CancellationToken.None);
+
+        Assert.True(first.IsSuccess);
+        Assert.Null(first.Value.TenantCode);
+
+        var second = await handler.Handle(new SubmitNewCustomerSurveyRequestV3Command(
+            RequestIdempotency.Create("public:test", "key-dup-2"),
+            service.Id,
+            "Company B",
+            "Nguyen Van A",
+            "DUP@EXAMPLE.COM",
+            "0901234567",
+            "Farm B",
+            "Addr B",
+            10m,
+            106.6,
+            10.8,
+            50,
+            null,
+            null,
+            null), CancellationToken.None);
+
+        Assert.False(second.IsSuccess);
+        Assert.Equal(SurveyRequestError.OpenNewCustomerRequestAlreadyExistsCode, second.Error.Code);
+    }
+
+    [Fact]
+    public async Task NewCustomerRejectsEmailBelongingToActiveTenantOwner()
+    {
+        using var context = CreateContext();
+        var (service, _) = await SeedPoliciesAsync(context, enablePublicIntake: true);
+
+        var requestRepo = new SurveyRequestRepository(context);
+        var serviceRepo = new SurveyServiceRepository(context);
+        var policyRepo = new BusinessPolicyRepository(context);
+        var idempotencyResolver = new SurveyRequestIdempotencyResolver(requestRepo);
+        var handler = new SubmitNewCustomerSurveyRequestV3CommandHandler(
+            requestRepo,
+            serviceRepo,
+            policyRepo,
+            idempotencyResolver,
+            new FakeNumberGenerator("REQ-OWNER-DUP"),
+            new FakeDuplicateCheckQuery(hasActiveTenantOwner: true),
+            new FakeOutbox(),
+            context,
+            TokenProtector,
+            new FakeExecutionContext(TenantId, ActorId),
+            new FixedTimeProvider(T1));
+
+        var result = await handler.Handle(new SubmitNewCustomerSurveyRequestV3Command(
+            RequestIdempotency.Create("public:test", "key-owner-dup"),
+            service.Id,
+            "Existing Owner Corp",
+            "Existing Owner",
+            "owner@example.com",
+            "0901234567",
+            "Farm X",
+            "Addr X",
+            10m,
+            106.6,
+            10.8,
+            50,
+            null,
+            null,
+            null), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SurveyRequestError.EmailAlreadyBelongsToActiveTenantOwnerCode, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task NewCustomerRejectsEmailWithPendingOwnerInvitation()
+    {
+        using var context = CreateContext();
+        var (service, _) = await SeedPoliciesAsync(context, enablePublicIntake: true);
+
+        var requestRepo = new SurveyRequestRepository(context);
+        var serviceRepo = new SurveyServiceRepository(context);
+        var policyRepo = new BusinessPolicyRepository(context);
+        var idempotencyResolver = new SurveyRequestIdempotencyResolver(requestRepo);
+        var handler = new SubmitNewCustomerSurveyRequestV3CommandHandler(
+            requestRepo,
+            serviceRepo,
+            policyRepo,
+            idempotencyResolver,
+            new FakeNumberGenerator("REQ-INV-DUP"),
+            new FakeDuplicateCheckQuery(hasPendingOwnerInvitation: true),
+            new FakeOutbox(),
+            context,
+            TokenProtector,
+            new FakeExecutionContext(TenantId, ActorId),
+            new FixedTimeProvider(T1));
+
+        var result = await handler.Handle(new SubmitNewCustomerSurveyRequestV3Command(
+            RequestIdempotency.Create("public:test", "key-inv-dup"),
+            service.Id,
+            "Pending Invite Corp",
+            "Pending Owner",
+            "pending@example.com",
+            "0901234567",
+            "Farm Y",
+            "Addr Y",
+            10m,
+            106.6,
+            10.8,
+            50,
+            null,
+            null,
+            null), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SurveyRequestError.EmailAlreadyBelongsToActiveTenantOwnerCode, result.Error.Code);
+    }
+
+    [Fact]
+    public async Task NewCustomerIdempotentReplayStillMatchesAfterApprovalAssignsTenantCode()
+    {
+        using var context = CreateContext();
+        var (service, _) = await SeedPoliciesAsync(context, enablePublicIntake: true);
+
+        var requestRepo = new SurveyRequestRepository(context);
+        var serviceRepo = new SurveyServiceRepository(context);
+        var policyRepo = new BusinessPolicyRepository(context);
+        var idempotencyResolver = new SurveyRequestIdempotencyResolver(requestRepo);
+        var handler = new SubmitNewCustomerSurveyRequestV3CommandHandler(
+            requestRepo,
+            serviceRepo,
+            policyRepo,
+            idempotencyResolver,
+            new FakeNumberGenerator("REQ-REPLAY-POST-APPROVE"),
+            new FakeDuplicateCheckQuery(hasPendingOwnerInvitation: true),
+            new FakeOutbox(),
+            context,
+            TokenProtector,
+            new FakeExecutionContext(TenantId, ActorId),
+            new FixedTimeProvider(T1));
+
+        // Initial submission happens before approval / owner invitation exists.
+        var initialHandler = new SubmitNewCustomerSurveyRequestV3CommandHandler(
+            requestRepo,
+            serviceRepo,
+            policyRepo,
+            idempotencyResolver,
+            new FakeNumberGenerator("REQ-REPLAY-POST-APPROVE"),
+            new FakeDuplicateCheckQuery(),
+            new FakeOutbox(),
+            context,
+            TokenProtector,
+            new FakeExecutionContext(TenantId, ActorId),
+            new FixedTimeProvider(T1));
+
+        var command = new SubmitNewCustomerSurveyRequestV3Command(
+            RequestIdempotency.Create("public:test", "key-replay-approved"),
+            service.Id,
+            "Replay Approved Corp",
+            "Nguyen Van E",
+            "nve@example.com",
+            "0901234567",
+            "Farm E",
+            "Addr E",
+            12m,
+            106.7,
+            10.85,
+            60,
+            null,
+            null,
+            null);
+
+        var firstResult = await initialHandler.Handle(command, CancellationToken.None);
+        Assert.True(firstResult.IsSuccess);
+        Assert.Null(firstResult.Value.TenantCode);
+
+        // Simulate approval assigning backend-generated TenantCode.
+        var persisted = await context.SurveyRequests.SingleAsync(r => r.Id == firstResult.Value.Id);
+        persisted.AssignProvisionedTenantCode("TEN-APPROVED001", T1.AddMinutes(10));
+        await context.SaveChangesAsync();
+
+        // Retry with the same Idempotency-Key even after TenantCode & Owner invitation exist.
+        var replayResult = await handler.Handle(command, CancellationToken.None);
+        Assert.True(replayResult.IsSuccess);
+        Assert.Equal(firstResult.Value.Id, replayResult.Value.Id);
+        Assert.Equal("TEN-APPROVED001", replayResult.Value.TenantCode);
+        Assert.Equal(firstResult.Value.TrackingToken, replayResult.Value.TrackingToken);
+    }
+
     // --- Helpers / Fakes ---
+
+    private sealed class FakeDuplicateCheckQuery(
+        bool hasActiveTenantOwner = false,
+        bool hasPendingOwnerInvitation = false) : INewCustomerDuplicateCheckQuery
+    {
+        public Task<NewCustomerEmailCheckResult> CheckEmailAsync(
+            string normalizedEmail,
+            DateTimeOffset evaluatedAt,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new NewCustomerEmailCheckResult(
+                hasActiveTenantOwner,
+                hasPendingOwnerInvitation));
+    }
 
     private sealed class FakeNumberGenerator(string requestNumber) : ISurveyRequestNumberGenerator
     {

@@ -1971,6 +1971,16 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnName("purpose")
                         .HasDefaultValueSql("'MEMBERSHIP'::system.tenant_invitation_purpose");
 
+                    b.Property<string>("PresetFullName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("preset_full_name");
+
+                    b.Property<string>("PresetPhone")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("preset_phone");
+
                     b.Property<TenantMemberRole>("Role")
                         .HasColumnType("system.tenant_member_role")
                         .HasColumnName("role");
@@ -2058,6 +2068,12 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("normalized_name");
+
                     b.Property<GeneralStatus>("Status")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("system.general_status")
@@ -2076,6 +2092,10 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("ux_tenants_code_active")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_tenants_normalized_name_active")
                         .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("tenants", "identity", t =>
@@ -11825,6 +11845,11 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("text")
                         .HasColumnName("notes");
 
+                    b.Property<string>("NormalizedTenantName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("normalized_tenant_name");
+
                     b.Property<DateTimeOffset?>("PreferredEndAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("preferred_end_at");
@@ -11895,10 +11920,14 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasIndex("SurveyServiceId");
 
-                    b.HasIndex("TenantCode")
+                    b.HasIndex("ApplicantEmail")
                         .IsUnique()
-                        .HasDatabaseName("ux_survey_requests_active_tenant_code")
-                        .HasFilter("tenant_code IS NOT NULL AND status IN ('SUBMITTED'::system.survey_request_status, 'UNDER_REVIEW'::system.survey_request_status, 'APPROVED'::system.survey_request_status)");
+                        .HasDatabaseName("ux_survey_requests_open_new_customer_email")
+                        .HasFilter("kind = 'NEW_CUSTOMER'::system.survey_request_kind AND status IN ('SUBMITTED'::system.survey_request_status, 'UNDER_REVIEW'::system.survey_request_status)");
+
+                    b.HasIndex("NormalizedTenantName")
+                        .HasDatabaseName("ix_survey_requests_normalized_tenant_name")
+                        .HasFilter("normalized_tenant_name IS NOT NULL");
 
                     b.HasIndex("CallerScope", "IdempotencyKey")
                         .IsUnique()
@@ -11917,7 +11946,7 @@ namespace AgriDrone.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_survey_requests_area_positive", "approximate_area_ha > 0");
 
-                            t.HasCheckConstraint("ck_survey_requests_kind_context", "(kind = 'NEW_CUSTOMER'::system.survey_request_kind AND tenant_id IS NULL AND farm_id IS NULL AND requested_by_user_id IS NULL AND tenant_code IS NOT NULL AND tenant_name IS NOT NULL) OR (kind = 'EXISTING_TENANT_NEW_FARM'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL) OR (kind = 'EXISTING_FARM_SURVEY'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NOT NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL)");
+                            t.HasCheckConstraint("ck_survey_requests_kind_context", "(kind = 'NEW_CUSTOMER'::system.survey_request_kind AND tenant_id IS NULL AND farm_id IS NULL AND requested_by_user_id IS NULL AND tenant_name IS NOT NULL AND normalized_tenant_name IS NOT NULL) OR (kind = 'EXISTING_TENANT_NEW_FARM'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL AND normalized_tenant_name IS NULL) OR (kind = 'EXISTING_FARM_SURVEY'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NOT NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL AND normalized_tenant_name IS NULL)");
 
                             t.HasCheckConstraint("ck_survey_requests_pole_count", "estimated_pole_count IS NULL OR estimated_pole_count > 0");
 

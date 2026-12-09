@@ -1,9 +1,9 @@
 # AgriDrone — Tài liệu Tích hợp API Backend dành cho Frontend (Web / Mobile)
 
-> **Môi trường:** Live AWS Lightsail Demo (Singapore `ap-southeast-1`)  
+> **Môi trường:** Live AWS Lightsail Demo (Singapore `ap-southeast-1`, Public IP: `13.229.94.2`)  
 > **Phiên bản Backend:** .NET 10, Clean Architecture, PostgreSQL 17 + PostGIS 3.5  
-> **Cập nhật lần cuối:** 2026-11-21  
-> **Trạng thái:** Backend Core đã UP & HEALTHY 100%, sẵn sàng ghép nối.
+> **Cập nhật lần cuối:** 2026-12-03  
+> **Trạng thái:** Production stack (`caddy`, `api`, `postgres`, `rabbitmq`, `redis`, `minio`, `metashape-service`) đang UP & HEALTHY; SePay Payment & Gmail SMTP đã bật.
 
 ---
 
@@ -13,8 +13,9 @@ Toàn bộ dịch vụ Backend chạy sau Caddy Reverse Proxy với chứng ch�
 
 | Mục đích | URL | Ghi chú |
 |---|---|---|
-| **API Base URL** | `https://agridrone-api.duckdns.org` | Điểm truy cập chính cho mọi API RESTful |
-| **Media / S3 Storage URL** | `https://agridrone-media.duckdns.org` | Máy chủ lưu trữ ảnh flycam, bản đồ trắc địa (MinIO S3) |
+| **Frontend Domain** | `https://agridrone.cloud` | Domain Frontend đang được mở CORS & cấu hình SePay/Email redirect |
+| **API Base URL** | `https://agridrone-api.duckdns.org` | Điểm truy cập chính cho mọi API RESTful (qua Caddy -> `api:8080`) |
+| **Media / S3 Storage URL** | `https://agridrone-media.duckdns.org` | Máy chủ lưu trữ ảnh flycam, bản đồ trắc địa (qua Caddy -> `minio:9000`, chặn `/minio/ui*` và `/minio/admin*`) |
 | **Health Check (Liveness)** | `https://agridrone-api.duckdns.org/health/live` | Trả về `Healthy` (HTTP 200) |
 | **Health Check (Readiness)** | `https://agridrone-api.duckdns.org/health/ready` | Kiểm tra kết nối DB, RabbitMQ, Redis |
 | **Health Check (Storage)** | `https://agridrone-api.duckdns.org/health/minio` | Kiểm tra MinIO Object Storage |
@@ -51,16 +52,16 @@ const String mediaBaseUrl = "https://agridrone-media.duckdns.org";
 
 Backend áp dụng chính sách bảo mật CORS nghiêm ngặt trong môi trường Production:
 - Chỉ các domain nằm trong danh sách trắng (`Cors:AllowedOrigins`) mới được phép gửi request kèm Cookie/Header.
-- Mặc định server đã mở cho: `http://localhost:5173`, `http://localhost:3000`.
+- Trên server hiện tại đang cấu hình: `https://agridrone.cloud` (`Cors__AllowedOrigins__0=https://agridrone.cloud`). Các origin local (`http://localhost:5173`, `http://localhost:3000`) **không** được mở sẵn trên Production.
 
 > [!IMPORTANT]
-> **Khi bạn deploy Frontend** (lên Vercel, Netlify, Cloudflare Pages hoặc domain riêng như `https://agridrone-fe.vercel.app`):
-> Bạn chỉ cần mở file `/opt/agridrone/secrets/.env.production` trên server Lightsail và thêm dòng:
+> **Khi bạn cần thêm domain Frontend** (ví dụ môi trường preview/local `http://localhost:5173` hoặc domain khác):
+> Mở file `/opt/agridrone/secrets/.env.production` trên server Lightsail và thêm index tiếp theo (giữ nguyên `Cors__AllowedOrigins__0`):
 > ```ini
-> Cors__AllowedOrigins__0=https://agridrone-fe.vercel.app
+> Cors__AllowedOrigins__0=https://agridrone.cloud
 > Cors__AllowedOrigins__1=http://localhost:5173
 > ```
-> Sau đó khởi động lại API: `sudo docker compose --env-file secrets/.env.production -f compose.production.yaml up -d api`
+> Sau đó khởi động lại API tại `/opt/agridrone`: `sudo docker compose --env-file secrets/.env.production -f compose.production.yaml up -d --no-deps api`
 
 ---
 
@@ -251,7 +252,7 @@ Yêu cầu header: `Authorization: Bearer <TOKEN>` (Role: `SystemManager` hoặc
 - **Frontend chỉ cần**:
   - Gán trực tiếp link này vào thẻ `<img>` trong HTML/React/Vue.
   - Hoặc truyền link GeoTIFF/PNG vào các thư viện bản đồ như **Leaflet**, **OpenLayers**, **MapLibre GL** để hiển thị lớp bản đồ trực giao nông trại.
-  - Link Presigned có thời hạn hiệu lực (mặc định 60 phút).
+  - Link Presigned có thời hạn hiệu lực **15 phút** (`ObjectStorage__PresignedUrlExpiryMinutes=15`), bucket `agridrone-media` (`us-east-1`).
 
 ---
 
@@ -311,7 +312,70 @@ checkBackendConnection();
 
 ---
 
-## 9. Liên hệ Hỗ trợ Backend
+## 9. Chi tiết Hạ tầng & Cấu trúc thực tế trên Server
+
+### 9.1. Thông số Server & Mạng
+- **Nhà cung cấp / Region:** AWS Lightsail — Singapore (`ap-southeast-1`)
+- **Public IPv4:** `13.229.94.2` (SSH user: `ubuntu`)
+- **Hệ điều hành:** Ubuntu 24.04 LTS (`x86_64`)
+- **Tài nguyên:** 2 vCPU, 1.9 GiB RAM + 8.0 GiB Swap, 58 GB SSD
+- **Tailscale Mesh VPN:** Node `ip-172-26-14-210` (`100.74.122.71`), kết nối tới AI worker node `thanh` qua `Metashape__Endpoint=http://100.85.28.11:8000`
+- **Firewall / Exposure:** Chỉ Caddy mở cổng `80/tcp`, `443/tcp`, `443/udp` ra Internet; toàn bộ PostgreSQL, RabbitMQ, Redis, MinIO và `metashape-service` nằm trong Docker network nội bộ (`edge`, `internal`).
+
+### 9.2. Cấu trúc thư mục `/opt/agridrone`
+```text
+/opt/agridrone/
+├── compose.production.yaml          # File Docker Compose chính (project: agridrone-production)
+├── compose.blackbox.yaml            # Override mount blackbox_decode vào container api
+├── compose.metashape.override.yaml  # Override biến môi trường MinIO cho metashape-service
+├── infrastructure/
+│   └── caddy/
+│       └── Caddyfile                # Reverse proxy & Auto HTTPS cho API_DOMAIN và MEDIA_DOMAIN
+├── scripts/
+│   ├── deploy.sh                    # Script CD: lock -> backup -> pull -> migrate -> up -> smoke-test/rollback
+│   ├── backup.sh                    # Dump PostgreSQL pre-deploy kèm checksum .sha256
+│   ├── restore.sh                   # Khôi phục PostgreSQL từ file dump
+│   ├── smoke-test.sh                # Kiểm tra container health, HTTPS endpoints, port isolation, safety flags
+│   └── bootstrap-lightsail.sh       # Script khởi tạo server ban đầu
+├── secrets/
+│   └── .env.production              # Biến môi trường Production (mode 0600, không commit Git)
+├── releases/
+│   ├── current_release.txt          # Git SHA của release đang chạy
+│   └── previous_release.txt         # Git SHA của release trước đó (dùng để rollback)
+├── backups/                         # Chứa các bản dump PostgreSQL pre-deploy (*.dump & *.sha256)
+└── tools/
+    └── blackbox_decode              # Binary giải mã log blackbox telemetry
+```
+
+### 9.3. Các Container đang chạy (`agridrone-production`)
+| Service | Image | Vai trò & Trạng thái |
+|---|---|---|
+| `caddy` | `caddy:2.9-alpine` | Reverse proxy cổng `80/443`, cấp SSL tự động; tắt nén (`zstd`/`gzip`) cho SSE `/api/notifications/stream` |
+| `api` | `ghcr.io/truonghoanglong214/agridrone-be/agridrone-api:<git-sha>` | ASP.NET Core .NET 10 API (port nội bộ `8080`, healthcheck `/health/live`) |
+| `migrate` | `ghcr.io/truonghoanglong214/agridrone-be/agridrone-migrator:<git-sha>` | One-shot EF Core `efbundle`, chạy khi deploy rồi tự thoát (`restart: "no"`) |
+| `postgres` | `postgis/postgis:17-3.5` | Database chính PostgreSQL 17 + PostGIS 3.5 |
+| `rabbitmq` | `rabbitmq:4.2.7-management-alpine` | Message broker cho Outbox/Inbox |
+| `redis` | `redis:8.8.1-alpine` | Cache & trạng thái realtime |
+| `minio` | `cgr.dev/chainguard/minio:latest` | Object Storage S3 (bucket `agridrone-media` private, `MINIO_BROWSER=off`) |
+| `metashape-service` | `ghcr.io/truonghoanglong214/agridrone-be/agridrone-ai:18ea162` | FastAPI xử lý ảnh/AI nội bộ (port nội bộ `8000`) |
+
+### 9.4. Cấu hình Production đang kích hoạt (`.env.production`)
+- **Domains:** `APP_DOMAIN=agridrone.cloud`, `API_DOMAIN=agridrone-api.duckdns.org`, `MEDIA_DOMAIN=agridrone-media.duckdns.org`
+- **Database Migration:** `DatabaseInitialization__ApplyMigrationsOnStartup=false`, `DatabaseInitialization__ValidateCoreMasterDataOnStartup=true` (migration chỉ chạy qua job `migrate` trong `deploy.sh`)
+- **JWT:** `Jwt__Issuer=https://agridrone-api.duckdns.org`, `Jwt__Audience=agridrone-clients`, Access Token `15` phút, Tenant Selection Token `5` phút
+- **Object Storage:** `ObjectStorage__Enabled=true`, `ObjectStorage__Bucket=agridrone-media`, `ObjectStorage__Region=us-east-1`, `ObjectStorage__PresignedUrlExpiryMinutes=15`
+- **Email SMTP:** `Email__Smtp__Enabled=true` (`smtp.gmail.com:587`, `StartTls`)
+- **Thanh toán SePay:** `SurveyPayments__Enabled=true`, `SurveyPayments__Provider=sepay`, `SePay__Environment=Production`, Redirect URLs (`SuccessUrl`, `ErrorUrl`, `CancelUrl`) trỏ về `https://agridrone.cloud/survey-payments/return`
+- **Feature Flags:** `LegacyFeatures__EnableDeprecatedEndpoints=false`, `RabbitMq__Enabled=true`, `Redis__Enabled=true`
+
+### 9.5. Quy trình CD tự động (`.github/workflows/deploy-lightsail.yml`)
+1. Khi push lên nhánh `main` (hoặc tag `demo-v*`), GitHub Actions build và push 2 image `agridrone-api` và `agridrone-migrator` lên GHCR theo `github.sha`.
+2. Workflow SSH vào `13.229.94.2` và thực thi: `sudo /opt/agridrone/scripts/deploy.sh <git-sha> truonghoanglong214/agridrone-be`.
+3. `deploy.sh` chạy tuần tự theo lock `/tmp/agridrone-deploy.lock`: backup DB pre-deploy -> pull image -> đảm bảo `postgres`, `rabbitmq`, `redis`, `minio` & `minio-init` -> chạy one-shot `migrate` -> cập nhật `api` & `caddy` -> chạy `smoke-test.sh` (tự rollback về `previous_release.txt` nếu fail) -> ghi `current_release.txt` và prune image cũ hơn 24h.
+
+---
+
+## 10. Liên hệ Hỗ trợ Backend
 - **Nhánh triển khai chính:** `main` (tự động cập nhật qua GitHub Actions CD).
 - **Nhánh phát triển tính năng:** `LongTH`.
 - **Người phụ trách Backend:** @LongTH.

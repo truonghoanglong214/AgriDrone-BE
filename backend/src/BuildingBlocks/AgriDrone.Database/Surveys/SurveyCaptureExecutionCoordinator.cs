@@ -1,10 +1,12 @@
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Farms.Domain.Maps.Staging;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
@@ -18,6 +20,7 @@ using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Messaging.Outbox;
 using AgriDrone.SharedInfrastructure.Messaging.Persistence;
+using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
@@ -444,7 +447,38 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             db.Set<OutboxMessage>().Add(outboxFactory.Create(
                 envelope, IntegrationEventTypes.SurveyAppointmentChangedV1, order.Id.ToString("D")));
 
+            await EnqueueOrderEmailAsync(
+                order,
+                EmailTemplateKeys.SurveyAppointmentUpdated,
+                request.CorrelationId,
+                request.ActorId,
+                now,
+                new Dictionary<string, string>
+                {
+                    [EmailTemplateVariableKeys.UpdateEventType] = "POSTPONED_PREFLIGHT",
+                    [EmailTemplateVariableKeys.StatusLabel] =
+                        VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                    [EmailTemplateVariableKeys.AppointmentStartAt] = appointment.ProposedStartAt.ToString("O"),
+                    [EmailTemplateVariableKeys.AppointmentEndAt] = appointment.ProposedEndAt.ToString("O"),
+                    [EmailTemplateVariableKeys.Reason] = reason,
+                    [EmailTemplateVariableKeys.OccurredAt] = now.ToString("O")
+                },
+                token);
+
             await db.SaveChangesAsync(token);
+            if (db.Database.IsRelational())
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    SELECT notification.publish_order_notice(
+                        {order.Id},
+                        'SURVEY_APPOINTMENT_POSTPONED_PREFLIGHT',
+                        {attempt.Id.ToString("D")},
+                        ARRAY['OWNER'],
+                        'Lịch bay tạm hoãn trước khi bay',
+                        {$"Lịch bay được hoãn do điều kiện trước khi bay chưa đảm bảo. Lý do: {reason}."},
+                        {now})
+                    """, token);
+            }
             return result;
         },
         _ => PostponementFailure(request, "PREFLIGHT_POSTPONEMENT_CONFLICT",
@@ -587,6 +621,22 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             db.Set<DroneMission>().Add(mission);
             AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
                 "DISEASE_CAPTURE_PREPARED", now, attempt.Id, mission.Id);
+            await EnqueueOrderEmailAsync(
+                order,
+                EmailTemplateKeys.SurveyAppointmentUpdated,
+                request.CorrelationId,
+                request.ActorId,
+                now,
+                new Dictionary<string, string>
+                {
+                    [EmailTemplateVariableKeys.UpdateEventType] = "DISEASE_CAPTURE_SCHEDULED",
+                    [EmailTemplateVariableKeys.StatusLabel] =
+                        VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                    [EmailTemplateVariableKeys.AppointmentStartAt] = startAt.ToString("O"),
+                    [EmailTemplateVariableKeys.AppointmentEndAt] = endAt.ToString("O"),
+                    [EmailTemplateVariableKeys.OccurredAt] = now.ToString("O")
+                },
+                token);
             await db.SaveChangesAsync(token);
 
             return new PrepareCaptureAttemptResult(true, attempt.Id, attempt.AttemptIndex, mission.Id,
@@ -657,6 +707,22 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             order.RecordDiseaseCaptureSchedule(now);
             AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
                 "DISEASE_CAPTURE_RESCHEDULED", now, attempt.Id, mission.Id);
+            await EnqueueOrderEmailAsync(
+                order,
+                EmailTemplateKeys.SurveyAppointmentUpdated,
+                request.CorrelationId,
+                request.ActorId,
+                now,
+                new Dictionary<string, string>
+                {
+                    [EmailTemplateVariableKeys.UpdateEventType] = "DISEASE_CAPTURE_SCHEDULED",
+                    [EmailTemplateVariableKeys.StatusLabel] =
+                        VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                    [EmailTemplateVariableKeys.AppointmentStartAt] = startAt.ToString("O"),
+                    [EmailTemplateVariableKeys.AppointmentEndAt] = endAt.ToString("O"),
+                    [EmailTemplateVariableKeys.OccurredAt] = now.ToString("O")
+                },
+                token);
             await db.SaveChangesAsync(token);
 
             return new PrepareCaptureAttemptResult(true, attempt.Id, attempt.AttemptIndex, mission.Id,
@@ -2007,6 +2073,43 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             db.Set<CaptureAttempt>().Add(successor);
             AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
                 "QUALITY_REFLIGHT_PREPARED", now, successor.Id, mission.Id);
+            if (!isDiseaseCapture)
+            {
+                await EnqueueOrderEmailAsync(
+                    order,
+                    EmailTemplateKeys.SurveyAppointmentProposed,
+                    request.CorrelationId,
+                    request.ActorId,
+                    now,
+                    new Dictionary<string, string>
+                    {
+                        [EmailTemplateVariableKeys.AppointmentStartAt] = appointment.ProposedStartAt.ToString("O"),
+                        [EmailTemplateVariableKeys.AppointmentEndAt] = appointment.ProposedEndAt.ToString("O"),
+                        [EmailTemplateVariableKeys.IsFreeReflight] = "true",
+                        [EmailTemplateVariableKeys.Reason] = request.Reason
+                    },
+                    token);
+            }
+            else
+            {
+                await EnqueueOrderEmailAsync(
+                    order,
+                    EmailTemplateKeys.SurveyAppointmentUpdated,
+                    request.CorrelationId,
+                    request.ActorId,
+                    now,
+                    new Dictionary<string, string>
+                    {
+                        [EmailTemplateVariableKeys.UpdateEventType] = "DISEASE_CAPTURE_SCHEDULED",
+                        [EmailTemplateVariableKeys.StatusLabel] =
+                            VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                        [EmailTemplateVariableKeys.AppointmentStartAt] = appointment.ProposedStartAt.ToString("O"),
+                        [EmailTemplateVariableKeys.AppointmentEndAt] = appointment.ProposedEndAt.ToString("O"),
+                        [EmailTemplateVariableKeys.Reason] = request.Reason,
+                        [EmailTemplateVariableKeys.OccurredAt] = now.ToString("O")
+                    },
+                    token);
+            }
             await db.SaveChangesAsync(token);
             return new CreateQualityReflightResult(
                 true,
@@ -2392,6 +2495,20 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     fundingReversalIds = funding.ReversalIds,
                     existingRefundObligationIds = funding.ActiveOrCompletedRefundIds
                 });
+            await EnqueueOrderEmailAsync(
+                order,
+                EmailTemplateKeys.SurveyOrderCancelled,
+                request.CorrelationId,
+                request.ActorId,
+                now,
+                new Dictionary<string, string>
+                {
+                    [EmailTemplateVariableKeys.Reason] = request.ReasonDescription,
+                    [EmailTemplateVariableKeys.RetainedAmount] = decision.RetainedAmount.ToString(CultureInfo.InvariantCulture),
+                    [EmailTemplateVariableKeys.RefundAmount] = decision.RefundAmount.ToString(CultureInfo.InvariantCulture),
+                    [EmailTemplateVariableKeys.OccurredAt] = now.ToString("O")
+                },
+                token);
             await db.SaveChangesAsync(token);
             return new CancelCaptureOrderResult(
                 true,
@@ -2522,7 +2639,53 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     ? "NO_SHOW_FREE_RESCHEDULE_RECORDED"
                     : "NO_SHOW_ADMIN_REVIEW_REQUIRED",
                 request.OccurredAt);
+            await EnqueueOrderEmailAsync(
+                order,
+                EmailTemplateKeys.SurveyAppointmentUpdated,
+                request.CorrelationId,
+                request.ActorId,
+                recordedAt,
+                new Dictionary<string, string>
+                {
+                    [EmailTemplateVariableKeys.UpdateEventType] = "OWNER_NO_SHOW",
+                    [EmailTemplateVariableKeys.StatusLabel] =
+                        VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                    [EmailTemplateVariableKeys.AppointmentStartAt] = appointment.ProposedStartAt.ToString("O"),
+                    [EmailTemplateVariableKeys.AppointmentEndAt] = appointment.ProposedEndAt.ToString("O"),
+                    [EmailTemplateVariableKeys.Reason] = request.Reason,
+                    [EmailTemplateVariableKeys.OccurredAt] = request.OccurredAt.ToString("O")
+                },
+                token);
             await db.SaveChangesAsync(token);
+            if (db.Database.IsRelational())
+            {
+                if (disposition == SurveyNoShowDisposition.AdminReviewRequired)
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        SELECT notification.publish_order_notice(
+                            {order.Id},
+                            'SURVEY_APPOINTMENT_NO_SHOW',
+                            {noShow.Id.ToString("D")},
+                            ARRAY['OWNER', 'ADMIN'],
+                            'Ghi nhận vắng mặt tại lịch bay',
+                            {$"Đã ghi nhận vắng mặt theo lịch hẹn (cần Admin xem xét). Lý do: {request.Reason}."},
+                            {recordedAt})
+                        """, token);
+                }
+                else
+                {
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        SELECT notification.publish_order_notice(
+                            {order.Id},
+                            'SURVEY_APPOINTMENT_NO_SHOW',
+                            {noShow.Id.ToString("D")},
+                            ARRAY['OWNER'],
+                            'Ghi nhận vắng mặt tại lịch bay',
+                            {$"Đã ghi nhận vắng mặt theo lịch hẹn (được hỗ trợ dời lịch). Lý do: {request.Reason}."},
+                            {recordedAt})
+                        """, token);
+                }
+            }
 
             return new RecordCaptureNoShowResult(
                 true,
@@ -2904,4 +3067,49 @@ internal sealed class SurveyCaptureExecutionCoordinator(
         exception is SurveyDomainException domainException
             ? CancelFailure(orderId, domainException.Code, domainException.Message)
             : CancelFailure(orderId, "CANCELLATION_CONFLICT", GetErrorMessage(exception));
+
+    private async Task EnqueueOrderEmailAsync(
+        SurveyOrder order,
+        string templateKey,
+        Guid correlationId,
+        Guid? actorId,
+        DateTimeOffset occurredAt,
+        Dictionary<string, string> variables,
+        CancellationToken cancellationToken)
+    {
+        var recipient = await SurveyCustomerEmailRecipientLookup.ResolveForOrderAsync(
+            db,
+            order.Id,
+            cancellationToken);
+        if (recipient is null)
+        {
+            return;
+        }
+
+        variables[EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName;
+        variables[EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber;
+        variables[EmailTemplateVariableKeys.FarmName] = recipient.FarmName;
+        variables[EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName;
+
+        var notificationId = Guid.CreateVersion7();
+        var resolvedCorrelationId = correlationId != Guid.Empty ? correlationId : Guid.CreateVersion7();
+        var resolvedActorId = actorId is { } a && a != Guid.Empty ? a : (Guid?)null;
+        var payload = new EmailNotificationRequestedV1(
+            NotificationId: notificationId,
+            TemplateKey: templateKey,
+            Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+            Variables: variables);
+        var envelope = IntegrationEventEnvelopeFactory.Create(
+            IntegrationEventDescriptors.EmailNotificationRequestedV1,
+            notificationId,
+            resolvedCorrelationId,
+            order.TenantId,
+            resolvedActorId,
+            occurredAt,
+            payload);
+        db.Set<OutboxMessage>().Add(outboxFactory.Create(
+            envelope,
+            IntegrationEventTypes.EmailNotificationRequestedV1,
+            order.Id.ToString("D")));
+    }
 }

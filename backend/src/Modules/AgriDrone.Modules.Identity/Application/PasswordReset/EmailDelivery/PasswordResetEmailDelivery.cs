@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AgriDrone.Modules.Identity.Application.Options;
 using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using Microsoft.Extensions.Options;
@@ -20,23 +19,33 @@ internal sealed class PasswordResetEmailDelivery(
         CancellationToken cancellationToken = default)
     {
         var resetUrl = BuildResetUrl(plainTextToken);
-        var encodedFullName = HtmlEncoder.Default.Encode(fullName);
-        var encodedResetUrl = HtmlEncoder.Default.Encode(resetUrl);
+        var expiresAtDisplay = VietnameseEmailFormatting.FormatVietnamDateTime(expiresAt);
+        var encodedFullName = VietnameseEmailFormatting.EncodeHtml(fullName);
+        var encodedResetUrl = VietnameseEmailFormatting.EncodeHtml(resetUrl);
+        var encodedExpiresAt = VietnameseEmailFormatting.EncodeHtml(expiresAtDisplay);
+
+        var innerHtml = $"""
+            <p>Xin chào <strong>{encodedFullName}</strong>,</p>
+            <p>Hệ thống AgriDrone đã nhận được yêu cầu thiết lập hoặc đặt lại mật khẩu cho tài khoản của bạn.</p>
+            <p style="margin:20px 0;">
+                <a href="{encodedResetUrl}" style="display:inline-block;background-color:#15803d;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:6px;font-weight:600;">
+                    Đặt lại mật khẩu
+                </a>
+            </p>
+            <p>Liên kết này có hiệu lực đến <strong>{encodedExpiresAt}</strong>. Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.</p>
+            """;
 
         var message = new EmailMessage(
             To: [new EmailRecipient(email, fullName)],
-            Subject: "Reset your AgriDrone password",
-            HtmlBody: $"""
-                <h2>Reset your password</h2>
-                <p>Hello {encodedFullName},</p>
-                <p>We received a request to set or reset your AgriDrone password.</p>
-                <p><a href="{encodedResetUrl}">Set password</a></p>
-                <p>This link expires at {expiresAt:O}. If you did not request it, you can ignore this email.</p>
-                """,
+            Subject: "[AgriDrone] Yêu cầu đặt lại mật khẩu tài khoản AgriDrone",
+            HtmlBody: VietnameseEmailFormatting.WrapHtmlLayout(
+                "Đặt lại mật khẩu tài khoản",
+                innerHtml),
             TextBody:
-                $"Hello {fullName},{Environment.NewLine}" +
-                $"Set or reset your AgriDrone password: {resetUrl}{Environment.NewLine}" +
-                $"This link expires at {expiresAt:O}. If you did not request it, you can ignore this email.");
+                $"Xin chào {fullName},{Environment.NewLine}" +
+                $"Vui lòng đặt lại mật khẩu AgriDrone tại: {resetUrl}{Environment.NewLine}" +
+                $"Liên kết có hiệu lực đến {expiresAtDisplay}. Nếu bạn không yêu cầu, có thể bỏ qua email này.",
+            MessageId: $"password-reset-{Guid.NewGuid():D}@identity.agridrone");
 
         return emailSender.SendAsync(message, cancellationToken);
     }

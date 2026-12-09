@@ -1,7 +1,10 @@
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.IntegrationContracts.Surveys;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
@@ -26,7 +29,9 @@ internal sealed class QualityRefundWorkflow(
     AgriDrone.SharedKernel.Application.Abstractions.IRefundEvidenceStorage evidenceStorage,
     IQualityRefundNotificationWriter notificationWriter,
     IV3ResultReleaseProofReader? releaseProofReader = null,
-    IV3QualityRefundFundingReader? v3FundingReader = null) : IQualityRefundWorkflow
+    IV3QualityRefundFundingReader? v3FundingReader = null,
+    ISurveyCustomerEmailRecipientResolver? customerEmailResolver = null,
+    IQualityRefundEmailOutboxWriter? emailOutboxWriter = null) : IQualityRefundWorkflow
 {
     public async Task<Result<QualityRefundCaseView>> ReportAsync(
         Guid orderId,
@@ -479,6 +484,13 @@ internal sealed class QualityRefundWorkflow(
             await db.SaveChangesAsync(cancellationToken);
             await WriteNotificationAsync(transaction.GetDbTransaction(), refundCase,
                 QualityRefundNotificationEvent.Decided, now, cancellationToken);
+            await EnqueueQualityRefundDecidedEmailAsync(
+                transaction.GetDbTransaction(),
+                order,
+                refundCase,
+                adminId,
+                now,
+                cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(Map(refundCase));
         }
@@ -560,6 +572,13 @@ internal sealed class QualityRefundWorkflow(
             await db.SaveChangesAsync(cancellationToken);
             await WriteNotificationAsync(transaction.GetDbTransaction(), refundCase,
                 QualityRefundNotificationEvent.Transferred, now, cancellationToken);
+            await EnqueueQualityRefundTransferredEmailAsync(
+                transaction.GetDbTransaction(),
+                order,
+                refundCase,
+                adminId,
+                now,
+                cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Result.Success(Map(refundCase));
         }
@@ -611,6 +630,113 @@ internal sealed class QualityRefundWorkflow(
         refundCase.V3PublicationId.HasValue
             ? notificationWriter.WriteAsync(transaction, refundCase, notificationEvent, occurredAt, cancellationToken)
             : Task.CompletedTask;
+
+    private async Task EnqueueQualityRefundDecidedEmailAsync(
+        DbTransaction transaction,
+        SurveyOrder order,
+        QualityRefundCase refundCase,
+        Guid adminId,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        if (customerEmailResolver is null || emailOutboxWriter is null)
+        {
+            return;
+        }
+
+        var recipient = await customerEmailResolver.ResolveForQualityRefundAsync(
+            refundCase.Id,
+            transaction,
+            cancellationToken);
+        if (recipient is null)
+        {
+            return;
+        }
+
+        var notificationId = Guid.CreateVersion7();
+        var decisionStatus = refundCase.Status == QualityRefundStatus.Approved ? "APPROVED" : "REJECTED";
+        var payload = new EmailNotificationRequestedV1(
+            NotificationId: notificationId,
+            TemplateKey: EmailTemplateKeys.QualityRefundDecided,
+            Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+            Variables: new Dictionary<string, string>
+            {
+                [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                [EmailTemplateVariableKeys.CaseId] = refundCase.Id.ToString("D"),
+                [EmailTemplateVariableKeys.DecisionStatus] = decisionStatus,
+                [EmailTemplateVariableKeys.RefundAmount] =
+                    (refundCase.ApprovedAmount ?? 0m).ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.Reason] =
+                    string.IsNullOrWhiteSpace(refundCase.DecisionReason)
+                        ? "Đã xem xét theo hồ sơ khiếu nại."
+                        : refundCase.DecisionReason,
+                [EmailTemplateVariableKeys.OccurredAt] = occurredAt.ToString("O")
+            });
+
+        await emailOutboxWriter.EnqueueAsync(
+            transaction,
+            payload,
+            order.TenantId,
+            adminId,
+            executionContext.CorrelationId,
+            occurredAt,
+            order.Id.ToString("D"),
+            cancellationToken);
+    }
+
+    private async Task EnqueueQualityRefundTransferredEmailAsync(
+        DbTransaction transaction,
+        SurveyOrder order,
+        QualityRefundCase refundCase,
+        Guid adminId,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        if (customerEmailResolver is null || emailOutboxWriter is null)
+        {
+            return;
+        }
+
+        var recipient = await customerEmailResolver.ResolveForQualityRefundAsync(
+            refundCase.Id,
+            transaction,
+            cancellationToken);
+        if (recipient is null)
+        {
+            return;
+        }
+
+        var notificationId = Guid.CreateVersion7();
+        var payload = new EmailNotificationRequestedV1(
+            NotificationId: notificationId,
+            TemplateKey: EmailTemplateKeys.QualityRefundTransferred,
+            Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+            Variables: new Dictionary<string, string>
+            {
+                [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                [EmailTemplateVariableKeys.CaseId] = refundCase.Id.ToString("D"),
+                [EmailTemplateVariableKeys.RefundAmount] =
+                    (refundCase.ApprovedAmount ?? 0m).ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.TransferReference] = refundCase.BankTransferReference ?? string.Empty,
+                [EmailTemplateVariableKeys.OccurredAt] = (refundCase.TransferredAt ?? occurredAt).ToString("O")
+            });
+
+        await emailOutboxWriter.EnqueueAsync(
+            transaction,
+            payload,
+            order.TenantId,
+            adminId,
+            executionContext.CorrelationId,
+            occurredAt,
+            order.Id.ToString("D"),
+            cancellationToken);
+    }
 
     private Task<SurveyOrder?> LockOrderAsync(Guid orderId, Guid? tenantId, CancellationToken cancellationToken) =>
         db.SurveyOrders.FromSqlInterpolated($"""

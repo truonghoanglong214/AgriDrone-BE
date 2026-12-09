@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence.Configurations;
@@ -8,6 +9,7 @@ using AgriDrone.SharedInfrastructure.Messaging.Persistence.Configurations;
 using AgriDrone.SharedInfrastructure.Persistence.Configurations;
 using AgriDrone.SharedKernel.Application;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AgriDrone.Database.Surveys;
 
@@ -16,6 +18,8 @@ public sealed class SurveyPaymentProcessingDbContext(
     : DbContext(options), ISurveyPaymentProcessingUnitOfWork
 {
     private bool _transactionActive;
+
+    public DbTransaction? CurrentTransaction => Database.CurrentTransaction?.GetDbTransaction();
 
     public DbSet<SurveyOrder> SurveyOrders => Set<SurveyOrder>();
     public DbSet<SurveyPayment> SurveyPayments => Set<SurveyPayment>();

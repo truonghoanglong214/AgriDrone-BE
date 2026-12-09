@@ -45,6 +45,16 @@ public sealed class TenantInvitationConfiguration
             .HasMaxLength(320)
             .IsRequired();
 
+        builder.Property(invitation => invitation.PresetFullName)
+            .HasColumnName("preset_full_name")
+            .HasColumnType("character varying(150)")
+            .HasMaxLength(150);
+
+        builder.Property(invitation => invitation.PresetPhone)
+            .HasColumnName("preset_phone")
+            .HasColumnType("character varying(15)")
+            .HasMaxLength(15);
+
         builder.Property(invitation => invitation.Role)
             .HasColumnName("role")
             .HasColumnType("system.tenant_member_role")

@@ -1,3 +1,4 @@
+using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
 using AgriDrone.Modules.Surveys.Domain;
 
 namespace AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
@@ -74,6 +75,16 @@ public interface ISurveyApprovalReferenceQueries
             Guid farmId,
             Guid surveyServiceId,
             CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks inside the active approval transaction whether the applicant email
+    /// already belongs to an active Tenant Owner or has an active pending Owner
+    /// invitation, locking any matching rows with FOR SHARE.
+    /// </summary>
+    Task<NewCustomerEmailCheckResult> CheckNewCustomerEmailConflictForApprovalAsync(
+        string applicantEmail,
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record SurveyApprovalServiceReference(

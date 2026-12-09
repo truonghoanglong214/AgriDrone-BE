@@ -8,11 +8,18 @@ public sealed class Tenant : AggregateRoot
     {
     }
 
-    private Tenant(Guid id,string code, string name, GeneralStatus status, DateTimeOffset createdAt)
+    private Tenant(
+        Guid id,
+        string code,
+        string name,
+        string normalizedName,
+        GeneralStatus status,
+        DateTimeOffset createdAt)
     {
         Id = id;
         Code = code;
         Name = name;
+        NormalizedName = normalizedName;
         Status = status;
         CreatedAt = createdAt;
     }
@@ -20,6 +27,8 @@ public sealed class Tenant : AggregateRoot
     public string Code { get; private set; } = null!;
 
     public string Name { get; private set; } = null!;
+
+    public string NormalizedName { get; private set; } = null!;
 
     public GeneralStatus Status { get; private set; }
 
@@ -34,11 +43,16 @@ public sealed class Tenant : AggregateRoot
     public static Tenant Create(string code, string name, GeneralStatus status, DateTimeOffset createdAt)
     {
         DomainGuard.Utc(createdAt);
+        var trimmedName = string.IsNullOrWhiteSpace(name)
+            ? throw new ArgumentException("Tenant name is required.", nameof(name))
+            : name.Trim();
+        var normalizedName = TenantNameNormalizer.Normalize(trimmedName);
 
         return new Tenant(
             Guid.NewGuid(),
             code,
-            name,
+            trimmedName,
+            normalizedName,
             status,
             createdAt
             );

@@ -207,7 +207,9 @@ internal sealed class SurveyApprovalProvisioningPort(
             token.TokenHash,
             request.InvitedBy,
             expiresAt,
-            request.CreatedAt);
+            request.CreatedAt,
+            request.PresetFullName,
+            request.PresetPhone);
         context.TenantInvitations.Add(invitation);
 
         await context.FlushCheckpointAsync(

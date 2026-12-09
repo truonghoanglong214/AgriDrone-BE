@@ -1,6 +1,10 @@
+using System.Data.Common;
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.InitiateSurveyPayment;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.ProcessSurveyPaymentEvent;
 using AgriDrone.Modules.Surveys.Domain;
@@ -142,6 +146,106 @@ public sealed class SurveyPaymentHandlerRegressionTests
         Assert.Equal(1, outbox.UnlockCalls);
     }
 
+    [Fact]
+    public async Task V3DepositSatisfactionSendsDepositEmailOnceAndSkipsUnallocatedOverpayment()
+    {
+        var tenantId = Guid.NewGuid();
+        var farmId = Guid.NewGuid();
+        var policyVersionId = Guid.NewGuid();
+        var depositPolicyId = Guid.NewGuid();
+        var snapshot = new ResolvedSurveyCommercialSnapshot(
+            BusinessPolicyVersionId: policyVersionId,
+            PolicyFingerprint: "deposit-email-test",
+            SurveyServiceRevisionId: Guid.NewGuid(),
+            SurveyServiceRevisionVersion: 1,
+            ServiceCode: "MAP",
+            MapsPoles: true,
+            ScreensDisease: false,
+            PriceVersionId: Guid.NewGuid(),
+            PriceVersionNumber: 1,
+            PricePerPole: 10_000m,
+            Currency: "VND",
+            DepositPolicyId: depositPolicyId,
+            DepositVersionNumber: 1,
+            DepositAmount: 100_000m,
+            ClaimPolicyId: Guid.NewGuid(),
+            ClaimPolicyVersionNumber: 1,
+            ClaimWindowDays: 7,
+            ClaimTimeZoneId: "Asia/Ho_Chi_Minh",
+            ExcludeNoticeDate: false,
+            CancellationPolicyId: Guid.NewGuid(),
+            CancellationPolicyVersionNumber: 1,
+            RefundableBeforeCapture: true,
+            RetainDepositAfterCapture: true,
+            AllowedFreeNoShowReschedules: 1,
+            OwnerCancellationCutoffHours: 24,
+            EvaluatedAt: Start);
+        var order = SurveyOrder.CreateV3CaptureOrder(
+            "ORD-V3-DEP-01",
+            tenantId,
+            farmId,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            snapshot,
+            requiresBaselineMapping: true,
+            createdAt: Start);
+        var obligation = SurveyDepositObligation.Create(
+            Guid.NewGuid(),
+            order.Id,
+            tenantId,
+            farmId,
+            policyVersionId,
+            depositPolicyId,
+            100_000m,
+            "VND",
+            Start);
+        order.BindDepositObligation(obligation.Id);
+        order.TransitionToAwaitingDepositV3(Start.AddHours(1));
+
+        var payment = NewPayment(order, 100_000m, PaymentPurpose.OrderDeposit);
+        var repository = new Repository(order, payment, obligation);
+        var outbox = new Outbox();
+        var resolver = new StaticEmailResolver(new SurveyCustomerEmailContext(
+            Email: "khach@example.com",
+            DisplayName: "Nguyễn Văn A",
+            OrderNumber: order.OrderNumber,
+            FarmName: "Nông trại Đắk Lắk",
+            ServiceName: "Lập bản đồ vườn",
+            TenantId: tenantId));
+        var handler = new ProcessSurveyPaymentEventCommandHandler(
+            new UnitOfWork(), repository, outbox, new Context(), resolver);
+
+        using var payload = JsonDocument.Parse("{}");
+
+        // 1) Partial deposit receipt: must NOT send deposit-paid email yet
+        var partial = await handler.Handle(new ProcessSurveyPaymentEventCommand(
+            "sepay", "REFERENCE", "DEP-EVT-1", "payment.succeeded",
+            40_000m, "VND", Start.AddHours(2), Start.AddHours(2), payload, "TXN-1"), default);
+        Assert.True(partial.IsSuccess);
+        Assert.Equal("PARTIAL_RECEIPT_ALLOCATED", partial.Value.Disposition);
+        Assert.Empty(outbox.Envelopes.OfType<IntegrationEventEnvelope<EmailNotificationRequestedV1>>());
+
+        // 2) Final receipt completing obligation: must send exactly 1 email with total allocated deposit (100,000)
+        var completed = await handler.Handle(new ProcessSurveyPaymentEventCommand(
+            "sepay", "REFERENCE", "DEP-EVT-2", "payment.succeeded",
+            60_000m, "VND", Start.AddHours(3), Start.AddHours(3), payload, "TXN-2"), default);
+        Assert.True(completed.IsSuccess);
+        Assert.Equal("DEPOSIT_OBLIGATION_SATISFIED", completed.Value.Disposition);
+        var depositEmail = Assert.Single(
+            outbox.Envelopes.OfType<IntegrationEventEnvelope<EmailNotificationRequestedV1>>());
+        Assert.Equal(EmailTemplateKeys.SurveyDepositPaid, depositEmail.Payload.TemplateKey);
+        Assert.Equal("100000", depositEmail.Payload.Variables[EmailTemplateVariableKeys.PaidAmount]);
+        Assert.Equal("TXN-2", depositEmail.Payload.Variables[EmailTemplateVariableKeys.TransferReference]);
+
+        // 3) Extra unallocated overpayment receipt: must NOT send a duplicate deposit-paid email
+        var extra = await handler.Handle(new ProcessSurveyPaymentEventCommand(
+            "sepay", "REFERENCE", "DEP-EVT-3", "payment.succeeded",
+            50_000m, "VND", Start.AddHours(4), Start.AddHours(4), payload, "TXN-3"), default);
+        Assert.True(extra.IsSuccess);
+        Assert.Equal("RECEIPT_UNALLOCATED_OBLIGATION_SATISFIED", extra.Value.Disposition);
+        Assert.Single(outbox.Envelopes.OfType<IntegrationEventEnvelope<EmailNotificationRequestedV1>>());
+    }
+
     private static InitiateSurveyPaymentCommandHandler NewInitiationHandler(Repository repository) =>
         new(new UnitOfWork(), repository, new Outbox(), new UnusedGateway(), new Audit(), new Context(), new Clock());
 
@@ -197,12 +301,29 @@ public sealed class SurveyPaymentHandlerRegressionTests
     private sealed class Outbox : ISurveyPaymentProcessingOutbox
     {
         public int UnlockCalls { get; private set; }
+        public List<object> Envelopes { get; } = [];
         public Task AddPostFlightUnlockAsync(SurveyOrder order, Guid correlationId, CancellationToken cancellationToken = default)
         {
             if (order.PostFlightSettlement && order.Status == SurveyOrderStatus.Completed) UnlockCalls++;
             return Task.CompletedTask;
         }
-        public void Add<T>(IntegrationEventEnvelope<T> envelope, string? partitionKey = null) { }
+        public void Add<T>(IntegrationEventEnvelope<T> envelope, string? partitionKey = null) =>
+            Envelopes.Add(envelope);
+    }
+
+    private sealed class StaticEmailResolver(SurveyCustomerEmailContext? context) : ISurveyCustomerEmailRecipientResolver
+    {
+        public Task<SurveyCustomerEmailContext?> ResolveForOrderAsync(
+            Guid orderId,
+            DbTransaction? transaction = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(context);
+
+        public Task<SurveyCustomerEmailContext?> ResolveForQualityRefundAsync(
+            Guid refundCaseId,
+            DbTransaction? transaction = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(context);
     }
 
     private sealed class UnusedGateway : ISurveyPaymentGateway
@@ -223,15 +344,20 @@ public sealed class SurveyPaymentHandlerRegressionTests
             JsonDocument? newData, DateTimeOffset createdAt) { }
     }
 
-    private sealed class Repository(SurveyOrder order, SurveyPayment? payment) : ISurveyPaymentProcessingRepository
+    private sealed class Repository(
+        SurveyOrder order,
+        SurveyPayment? payment,
+        SurveyDepositObligation? depositObligation = null) : ISurveyPaymentProcessingRepository
     {
+        private readonly HashSet<string> _processedEvents = [];
+
         public Task<Result<SurveyPaymentReconciliationState>> GetForReconciliationAsync(Guid paymentId,
             CancellationToken cancellationToken = default) => Task.FromResult(Result.Success(
                 new SurveyPaymentReconciliationState(order, payment!)));
         public Task<Result<SurveyPaymentOwnerState>> GetForOwnerInitiationAsync(Guid surveyOrderId,
             Guid actorUserId, DateTimeOffset evaluatedAt, PaymentPurpose purpose = PaymentPurpose.FinalBalance,
             CancellationToken cancellationToken = default) => Task.FromResult(Result.Success(
-                new SurveyPaymentOwnerState(order, Guid.NewGuid(), payment, null)));
+                new SurveyPaymentOwnerState(order, Guid.NewGuid(), payment, depositObligation)));
         public Task<Result<IReadOnlyList<SurveyPayment>>> GetOwnerPaymentHistoryAsync(Guid surveyOrderId,
             Guid actorUserId, ContractScope? requiredScope = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<IReadOnlyList<SurveyPayment>>> GetSystemAdminPaymentHistoryAsync(Guid surveyOrderId,
@@ -240,11 +366,16 @@ public sealed class SurveyPaymentHandlerRegressionTests
             string providerReference, string deduplicationKey, string? providerTransactionId = null,
             (decimal Amount, string Currency)? receivedMoney = null,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Success(new SurveyPaymentEventState(order, payment!, false, null, null)));
+            Task.FromResult(Result.Success(new SurveyPaymentEventState(
+                order,
+                payment!,
+                _processedEvents.Contains(deduplicationKey),
+                depositObligation,
+                null)));
         public void AddPayment(SurveyPayment value) => throw new NotSupportedException();
-        public void AddEvent(PaymentEvent value) { }
-        public void AddFundingReceipt(SurveyFundingReceipt value) => throw new NotSupportedException();
-        public void AddFundingAllocation(SurveyFundingAllocation value) => throw new NotSupportedException();
+        public void AddEvent(PaymentEvent value) => _processedEvents.Add(value.DeduplicationKey);
+        public void AddFundingReceipt(SurveyFundingReceipt value) { }
+        public void AddFundingAllocation(SurveyFundingAllocation value) { }
         public void AddFundingReversal(SurveyFundingReversal value) => throw new NotSupportedException();
         public void AddRefundObligation(SurveyRefundObligation value) => throw new NotSupportedException();
     }
