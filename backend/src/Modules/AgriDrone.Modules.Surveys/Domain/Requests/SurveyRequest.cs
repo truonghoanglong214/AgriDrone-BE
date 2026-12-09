@@ -33,6 +33,7 @@ public sealed class SurveyRequest : AggregateRoot
     public Guid? RequestedByUserId { get; private set; }
     public string? TenantCode { get; private set; }
     public string? TenantName { get; private set; }
+    public string? NormalizedTenantName { get; private set; }
     public Guid SurveyServiceId { get; private set; }
     public string CallerScope { get; private set; } = null!;
     public string IdempotencyKey { get; private set; } = null!;
@@ -58,7 +59,6 @@ public sealed class SurveyRequest : AggregateRoot
         string requestNumber,
         SurveyService surveyService,
         RequestIdempotency idempotency,
-        string tenantCode,
         string tenantName,
         string applicantName,
         string applicantEmail,
@@ -77,7 +77,7 @@ public sealed class SurveyRequest : AggregateRoot
             tenantId: null,
             farmId: null,
             requestedByUserId: null,
-            tenantCode,
+            tenantCode: null,
             tenantName,
             requestNumber,
             surveyService,
@@ -207,7 +207,6 @@ public sealed class SurveyRequest : AggregateRoot
                 when !tenantId.HasValue &&
                      !farmId.HasValue &&
                      !requestedByUserId.HasValue &&
-                     !string.IsNullOrWhiteSpace(tenantCode) &&
                      !string.IsNullOrWhiteSpace(tenantName):
                 break;
             case SurveyRequestKind.ExistingTenantNewFarm
@@ -270,6 +269,9 @@ public sealed class SurveyRequest : AggregateRoot
         var normalizedTenantName = tenantName is null
             ? null
             : NormalizeRequired(tenantName, 150, nameof(tenantName));
+        var normalizedCompanyKey = normalizedTenantName is null
+            ? null
+            : TenantNameNormalizer.Normalize(normalizedTenantName);
         var normalizedApplicantName = NormalizeRequired(
             applicantName,
             150,
@@ -332,6 +334,7 @@ public sealed class SurveyRequest : AggregateRoot
             RequestedByUserId = requestedByUserId,
             TenantCode = normalizedTenantCode,
             TenantName = normalizedTenantName,
+            NormalizedTenantName = normalizedCompanyKey,
             SurveyServiceId = surveyService.Id,
             SurveyService = surveyService,
             CallerScope = idempotency.CallerScope,
@@ -360,6 +363,19 @@ public sealed class SurveyRequest : AggregateRoot
         SurveyRequestStatus from,
         SurveyRequestStatus to) =>
         AllowedTransitions.TryGetValue(from, out var allowed) && allowed.Contains(to);
+
+    public void AssignProvisionedTenantCode(string tenantCode, DateTimeOffset updatedAt)
+    {
+        if (Kind != SurveyRequestKind.NewCustomer)
+        {
+            throw new InvalidOperationException(
+                "Only NewCustomer survey requests can be assigned a provisioned tenant code.");
+        }
+
+        DomainGuard.Utc(updatedAt);
+        TenantCode = NormalizeRequired(tenantCode, 50, nameof(tenantCode)).ToUpperInvariant();
+        UpdatedAt = updatedAt;
+    }
 
     public void EnsureVersion(uint expectedVersion)
     {
@@ -493,47 +509,8 @@ public sealed class SurveyRequest : AggregateRoot
         return normalized;
     }
 
-    private static string NormalizePhone(string value)
-    {
-        var normalized = NormalizeRequired(value, 30, nameof(value));
-        var result = new System.Text.StringBuilder(normalized.Length);
-        var digitCount = 0;
-
-        for (var index = 0; index < normalized.Length; index++)
-        {
-            var character = normalized[index];
-            if (character is >= '0' and <= '9')
-            {
-                result.Append(character);
-                digitCount++;
-                continue;
-            }
-
-            if (character == '+' && index == 0)
-            {
-                result.Append(character);
-                continue;
-            }
-
-            if (character is ' ' or '-' or '(' or ')' or '.')
-            {
-                continue;
-            }
-
-            throw new ArgumentException(
-                "Phone number contains unsupported characters.",
-                nameof(value));
-        }
-
-        if (digitCount is < 7 or > 15)
-        {
-            throw new ArgumentException(
-                "Phone number must contain 7 to 15 digits and may start with '+'.",
-                nameof(value));
-        }
-
-        return result.ToString();
-    }
+    private static string NormalizePhone(string value) =>
+        PhoneNumberNormalizer.NormalizeRequired(value, nameof(value));
 
     private static void EnsurePreferredWindow(
         DateTimeOffset? preferredStartAt,

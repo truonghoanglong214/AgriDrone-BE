@@ -3,12 +3,8 @@ using AgriDrone.Modules.Identity.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Identity.Domain.Users;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
+using AgriDrone.SharedKernel.Domain;
 using MediatR;
-using Microsoft.EntityFrameworkCore.Query;
-using System;
-using System.Collections.Generic;
-using System.Reflection.Metadata;
-using System.Text;
 
 namespace AgriDrone.Modules.Identity.Application.Features.UpdateUser
 {
@@ -27,7 +23,8 @@ namespace AgriDrone.Modules.Identity.Application.Features.UpdateUser
                 return Result.Failure<UpdateUserResponse>(UserError.NotFound(currentUserId));
 
             var now = DateTimeOffset.UtcNow;
-            user.UpdateProfile(request.fullName, request.phone, now);
+            var normalizedPhone = PhoneNumberNormalizer.NormalizeRequired(request.phone, nameof(request.phone));
+            user.UpdateProfile(request.fullName, normalizedPhone, now);
             userRepository.Update(user);
             await unitOfWork.SaveChangesAsync(cancellationToken);
 

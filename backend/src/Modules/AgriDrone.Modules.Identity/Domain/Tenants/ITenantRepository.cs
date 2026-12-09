@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -10,5 +10,6 @@ namespace AgriDrone.Modules.Identity.Domain.Tenants
         Task<Tenant?> GetByIdIgnoreStatusAsync(Guid id, CancellationToken cancellationToken);
         Task<Tenant?> GetByCodeAsync(string tenantCode, CancellationToken cancellationToken);
         void Add(Tenant tenant);
+        void Detach(Tenant tenant);
     }
 }

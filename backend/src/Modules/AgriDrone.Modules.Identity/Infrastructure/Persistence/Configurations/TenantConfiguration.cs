@@ -34,6 +34,12 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
             .HasMaxLength(150)
             .IsRequired();
 
+        builder.Property(tenant => tenant.NormalizedName)
+            .HasColumnName("normalized_name")
+            .HasColumnType("character varying(150)")
+            .HasMaxLength(150)
+            .IsRequired();
+
         builder.Property(tenant => tenant.Status)
             .HasColumnName("status")
             .HasColumnType("system.general_status")
@@ -61,5 +67,9 @@ public sealed class TenantConfiguration : IEntityTypeConfiguration<Tenant>
             .HasDatabaseName("ux_tenants_code_active")
             .HasFilter("deleted_at IS NULL")
             .IsUnique();
+
+        builder.HasIndex(tenant => tenant.NormalizedName)
+            .HasDatabaseName("ix_tenants_normalized_name_active")
+            .HasFilter("deleted_at IS NULL");
     }
 }

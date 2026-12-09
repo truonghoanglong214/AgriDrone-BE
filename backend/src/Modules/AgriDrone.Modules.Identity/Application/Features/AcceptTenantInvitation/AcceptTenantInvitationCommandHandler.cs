@@ -107,19 +107,39 @@ internal sealed class AcceptTenantInvitationCommandHandler(
 
         if (user is null)
         {
+            var resolvedFullName = string.IsNullOrWhiteSpace(request.FullName)
+                ? invitation.PresetFullName
+                : request.FullName.Trim();
+
             if (string.IsNullOrWhiteSpace(request.Password) ||
                 request.Password.Length < 8 ||
-                string.IsNullOrWhiteSpace(request.FullName))
+                string.IsNullOrWhiteSpace(resolvedFullName))
             {
                 return Result.Failure<AcceptTenantInvitationResponse>(
                     TenantInvitationError.RegistrationDetailsRequired());
             }
 
+            var candidatePhone = string.IsNullOrWhiteSpace(request.Phone)
+                ? invitation.PresetPhone
+                : request.Phone;
+
+            if (string.IsNullOrWhiteSpace(candidatePhone))
+            {
+                return Result.Failure<AcceptTenantInvitationResponse>(
+                    TenantInvitationError.PhoneNumberRequired());
+            }
+
+            if (!PhoneNumberNormalizer.TryNormalize(candidatePhone, out var normalizedPhone))
+            {
+                return Result.Failure<AcceptTenantInvitationResponse>(
+                    TenantInvitationError.InvalidPhoneNumber());
+            }
+
             user = User.Create(
                 invitation.Email,
                 passwordService.HashPassword(request.Password),
-                request.FullName.Trim(),
-                NormalizePhone(request.Phone),
+                resolvedFullName,
+                normalizedPhone,
                 UserStatus.Active,
                 now);
 
@@ -130,6 +150,27 @@ internal sealed class AcceptTenantInvitationCommandHandler(
         {
             return Result.Failure<AcceptTenantInvitationResponse>(
                 TenantInvitationError.UserInactive());
+        }
+        else if (string.IsNullOrWhiteSpace(user.Phone))
+        {
+            var candidatePhone = string.IsNullOrWhiteSpace(request.Phone)
+                ? invitation.PresetPhone
+                : request.Phone;
+
+            if (string.IsNullOrWhiteSpace(candidatePhone))
+            {
+                return Result.Failure<AcceptTenantInvitationResponse>(
+                    TenantInvitationError.PhoneNumberRequired());
+            }
+
+            if (!PhoneNumberNormalizer.TryNormalize(candidatePhone, out var normalizedPhone))
+            {
+                return Result.Failure<AcceptTenantInvitationResponse>(
+                    TenantInvitationError.InvalidPhoneNumber());
+            }
+
+            user.UpdateProfile(user.FullName, normalizedPhone, now);
+            userRepository.Update(user);
         }
 
         var existingMembership =
@@ -193,12 +234,9 @@ internal sealed class AcceptTenantInvitationCommandHandler(
                 accountCreated));
     }
 
-    private static string? NormalizePhone(string? phone) =>
-        string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
-
     private static string GetRoleDisplayName(TenantMemberRole role) =>
         role == TenantMemberRole.Owner
-            ? "Tenant Owner"
+            ? "Chủ doanh nghiệp"
             : throw new ArgumentOutOfRangeException(
                 nameof(role),
                 role,

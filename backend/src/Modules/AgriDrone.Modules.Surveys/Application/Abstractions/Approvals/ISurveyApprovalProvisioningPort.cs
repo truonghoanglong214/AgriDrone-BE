@@ -75,7 +75,9 @@ public sealed record StageSurveyApprovalOwnerInvitation(
     Guid TenantId,
     Guid InvitedBy,
     string Email,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? PresetFullName = null,
+    string? PresetPhone = null);
 
 public sealed record SurveyApprovalOwnerInvitation(
     Guid InvitationId,

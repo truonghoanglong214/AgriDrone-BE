@@ -1,11 +1,13 @@
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgriDrone.IntegrationContracts.Health;
 using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Farms.Domain.Boundaries;
 using AgriDrone.Modules.Farms.Domain.Maps;
@@ -374,6 +376,11 @@ internal sealed class SurveyInvoiceTransaction(
             AddReleaseEvaluationOutbox(
                 order, invoice, ctx.ApprovedResult, ctx.CountSnapshot, SurveyReleaseTriggerSource.InvoiceFinalization,
                 command.OperationId, requestFingerprint, actorId, correlationId, finalizedAt);
+            if (invoice.DueAmount > 0m)
+            {
+                await AddInvoicePaymentDueEmailOutboxAsync(
+                    order, invoice, actorId, correlationId, finalizedAt, cancellationToken);
+            }
             await db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
             return Result.Success(response);
@@ -952,6 +959,11 @@ internal sealed class SurveyInvoiceTransaction(
             AddReleaseEvaluationOutbox(
                 order, newInvoice, newApproved, newSnapshot, SurveyReleaseTriggerSource.PreReleaseCorrection,
                 command.OperationId, requestFingerprint, actorId, correlationId, correctedAt);
+            if (newInvoice.DueAmount > 0m)
+            {
+                await AddInvoicePaymentDueEmailOutboxAsync(
+                    order, newInvoice, actorId, correlationId, correctedAt, cancellationToken);
+            }
             await db.SaveChangesAsync(cancellationToken);
             await tx.CommitAsync(cancellationToken);
             return Result.Success(response);
@@ -2057,5 +2069,60 @@ internal sealed class SurveyInvoiceTransaction(
 
         return AppError.Conflict($"{operation}.ConcurrencyConflict",
             $"Concurrent state change or database constraint conflict occurred during {operation}: {ex.GetBaseException().Message}");
+    }
+
+    private async Task AddInvoicePaymentDueEmailOutboxAsync(
+        SurveyOrder order,
+        SurveyInvoiceRevision invoice,
+        Guid actorId,
+        Guid correlationId,
+        DateTimeOffset occurredAt,
+        CancellationToken cancellationToken)
+    {
+        var recipient = await SurveyCustomerEmailRecipientLookup.ResolveForOrderAsync(
+            db,
+            order.Id,
+            cancellationToken);
+        if (recipient is null)
+        {
+            return;
+        }
+
+        var notificationId = Guid.CreateVersion7();
+        var payload = new EmailNotificationRequestedV1(
+            NotificationId: notificationId,
+            TemplateKey: EmailTemplateKeys.SurveyInvoicePaymentDue,
+            Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+            Variables: new Dictionary<string, string>
+            {
+                [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                [EmailTemplateVariableKeys.VerifiedPoleCount] =
+                    invoice.VerifiedBillablePoleCount.ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.PricePerPole] =
+                    invoice.PricePerPole.ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.TotalAmount] =
+                    invoice.TotalAmount.ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.DepositAmount] =
+                    invoice.ValidAllocatedDepositNet.ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.DueAmount] =
+                    invoice.DueAmount.ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.InvoiceRevisionNumber] =
+                    invoice.RevisionNumber.ToString(CultureInfo.InvariantCulture)
+            });
+        var envelope = IntegrationEventEnvelopeFactory.Create(
+            IntegrationEventDescriptors.EmailNotificationRequestedV1,
+            notificationId,
+            correlationId,
+            order.TenantId,
+            actorId != Guid.Empty ? actorId : null,
+            occurredAt,
+            payload);
+        db.Set<OutboxMessage>().Add(outboxFactory.Create(
+            envelope,
+            IntegrationEventTypes.EmailNotificationRequestedV1,
+            order.Id.ToString("D")));
     }
 }

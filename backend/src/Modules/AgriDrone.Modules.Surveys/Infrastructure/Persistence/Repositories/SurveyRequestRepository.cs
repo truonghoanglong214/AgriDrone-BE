@@ -42,6 +42,26 @@ internal sealed class SurveyRequestRepository(SurveysDbContext context)
                 cancellationToken);
     }
 
+    public Task<bool> HasOpenNewCustomerByEmailAsync(
+        string normalizedEmail,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(normalizedEmail);
+        var email = normalizedEmail.Trim().ToLowerInvariant();
+
+        return context.SurveyRequests
+            .AsNoTracking()
+            .AnyAsync(
+                request =>
+                    request.Kind == SurveyRequestKind.NewCustomer &&
+                    (request.Status == SurveyRequestStatus.Submitted ||
+                     request.Status == SurveyRequestStatus.UnderReview) &&
+#pragma warning disable CA1304, CA1311, CA1862 // EF Core Npgsql translates ToLower() to SQL lower(...) matching ux_survey_requests_open_new_customer_email.
+                    request.ApplicantEmail.ToLower() == email,
+#pragma warning restore CA1304, CA1311, CA1862
+                cancellationToken);
+    }
+
     public void Add(SurveyRequest surveyRequest)
     {
         ArgumentNullException.ThrowIfNull(surveyRequest);

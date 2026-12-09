@@ -1,8 +1,5 @@
-﻿using FluentValidation;
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Text;
+using AgriDrone.SharedKernel.Domain;
+using FluentValidation;
 
 namespace AgriDrone.Modules.Identity.Application.Features.UpdateUser
 {
@@ -10,12 +7,16 @@ namespace AgriDrone.Modules.Identity.Application.Features.UpdateUser
     {
         public UpdateUserCommandValidator()
         {
-
             RuleFor(x => x.fullName)
-                .NotEmpty().WithMessage("Full name is required.");
+                .NotEmpty().WithMessage("Full name is required.")
+                .MaximumLength(150);
 
             RuleFor(x => x.phone)
-                .NotEmpty().WithMessage("Full name is required.");
+                .Cascade(CascadeMode.Stop)
+                .NotEmpty().WithMessage("Phone number is required.")
+                .MaximumLength(PhoneNumberNormalizer.MaxRawLength)
+                .Must(PhoneNumberNormalizer.IsValid)
+                .WithMessage("Phone number must be a valid Vietnamese number (10 to 11 digits).");
         }
     }
 }

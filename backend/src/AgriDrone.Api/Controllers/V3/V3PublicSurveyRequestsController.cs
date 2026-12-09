@@ -55,7 +55,6 @@ public sealed class V3PublicSurveyRequestsController(
             new SubmitNewCustomerSurveyRequestV3Command(
                 idempotency,
                 request.SurveyServiceId,
-                request.TenantCode,
                 request.TenantName,
                 request.ApplicantName,
                 request.ApplicantEmail,

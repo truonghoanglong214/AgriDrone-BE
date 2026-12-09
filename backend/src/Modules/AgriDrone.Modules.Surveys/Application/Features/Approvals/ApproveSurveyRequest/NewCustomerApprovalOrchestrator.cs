@@ -1,15 +1,18 @@
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.Common;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application;
+using AgriDrone.SharedKernel.Domain;
 
 namespace AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurveyRequest;
 
 internal sealed class NewCustomerApprovalOrchestrator(
     ISurveyApprovalProvisioningPort provisioningPort,
     ISurveyApprovalNumberGenerator numberGenerator,
-    ISurveyOrderRepository orderRepository)
+    ISurveyOrderRepository orderRepository,
+    ISurveyApprovalReferenceQueries referenceQueries)
     : ISurveyRequestKindApprovalOrchestrator
 {
     public SurveyRequestKind RequestKind => SurveyRequestKind.NewCustomer;
@@ -25,7 +28,7 @@ internal sealed class NewCustomerApprovalOrchestrator(
             request.TenantId.HasValue ||
             request.FarmId.HasValue ||
             request.RequestedByUserId.HasValue ||
-            string.IsNullOrWhiteSpace(request.TenantCode) ||
+            string.IsNullOrWhiteSpace(request.TenantName) ||
             prerequisites.TenantOwner is not null ||
             prerequisites.Farm is not null ||
             prerequisites.CurrentPrimaryAssignment is not null)
@@ -34,9 +37,23 @@ internal sealed class NewCustomerApprovalOrchestrator(
                 SurveyApprovalError.RequestContextInvalid());
         }
 
+        var emailCheck = await referenceQueries.CheckNewCustomerEmailConflictForApprovalAsync(
+            request.ApplicantEmail,
+            context.ApprovedAt,
+            cancellationToken);
+        if (emailCheck.HasActiveTenantOwner || emailCheck.HasPendingOwnerInvitation)
+        {
+            return Result.Failure<SurveyApprovalOrchestrationResult>(
+                SurveyApprovalError.ApplicantEmailAlreadyOwnsTenant());
+        }
+
+        var tenantCode = string.IsNullOrWhiteSpace(request.TenantCode)
+            ? numberGenerator.CreateTenantCode()
+            : request.TenantCode;
+
         var tenantResult = await provisioningPort.StageTenantAsync(
             new StageSurveyApprovalTenant(
-                request.TenantCode,
+                tenantCode,
                 request.TenantName ?? request.ApplicantName,
                 context.ApprovedAt),
             cancellationToken);
@@ -44,6 +61,11 @@ internal sealed class NewCustomerApprovalOrchestrator(
         {
             return Result.Failure<SurveyApprovalOrchestrationResult>(
                 tenantResult.Error);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.TenantCode))
+        {
+            request.AssignProvisionedTenantCode(tenantResult.Value.Code, context.ApprovedAt);
         }
 
         var farmResult = await provisioningPort.StageFarmAsync(
@@ -156,12 +178,20 @@ internal sealed class NewCustomerApprovalOrchestrator(
                 assignmentResult.Error);
         }
 
+        var presetPhone = PhoneNumberNormalizer.TryNormalize(
+            request.ApplicantPhone,
+            out var normalizedPresetPhone)
+            ? normalizedPresetPhone
+            : null;
+
         var invitationResult = await provisioningPort.StageOwnerInvitationAsync(
             new StageSurveyApprovalOwnerInvitation(
                 tenantResult.Value.TenantId,
                 context.ActorId,
                 request.ApplicantEmail,
-                context.ApprovedAt),
+                context.ApprovedAt,
+                request.ApplicantName,
+                presetPhone),
             cancellationToken);
         if (invitationResult.IsFailure)
         {

@@ -74,7 +74,11 @@ internal sealed class PreviewTenantInvitationQueryHandler(
                 tenant.Name,
                 invitation.Role,
                 invitation.ExpiresAt,
-                RequiresAccountCreation: user is null));
+                RequiresAccountCreation: user is null,
+                PresetFullName: invitation.PresetFullName,
+                PresetPhone: invitation.PresetPhone,
+                RequiresFullName: user is null && string.IsNullOrWhiteSpace(invitation.PresetFullName),
+                RequiresPhone: (user is null || string.IsNullOrWhiteSpace(user.Phone)) && string.IsNullOrWhiteSpace(invitation.PresetPhone)));
     }
 
     private static string MaskEmail(string email)

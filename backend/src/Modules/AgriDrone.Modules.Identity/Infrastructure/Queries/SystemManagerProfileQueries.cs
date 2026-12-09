@@ -53,5 +53,6 @@ internal sealed class SystemManagerProfileQueries(IdentityDbContext dbContext)
             profile.User.FullName,
             profile.Status,
             profile.Availability,
-            profile.Version));
+            profile.Version,
+            profile.User.Phone));
 }

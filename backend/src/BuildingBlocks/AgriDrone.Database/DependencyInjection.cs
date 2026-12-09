@@ -9,6 +9,7 @@ using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
 using AgriDrone.Modules.Surveys.Application.Abstractions.BoundaryCapture;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
@@ -54,6 +55,10 @@ public static class DependencyInjection
             SurveyOrderOperationalContextV3Query>();
         services.AddScoped<ISurveyOrderCommercialSnapshotQuery,
             SurveyOrderCommercialSnapshotQuery>();
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Requests.INewCustomerDuplicateCheckQuery,
+            NewCustomerDuplicateCheckQuery>();
+        services.AddScoped<ISurveyRequestDuplicateWarningQuery,
+            SurveyRequestDuplicateWarningQuery>();
         services.AddScoped<ISurveyOrderCaptureContextV5Query,
             SurveyOrderCaptureContextV5Query>();
         services.AddScoped<IActiveCaptureAssignmentGuard,
@@ -85,6 +90,8 @@ public static class DependencyInjection
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3QualityRefundFundingReader, V3QualityRefundFundingReader>();
         services.AddScoped<IQualityRefundNotificationWriter, QualityRefundNotificationWriter>();
+        services.AddScoped<IQualityRefundEmailOutboxWriter, QualityRefundEmailOutboxWriter>();
+        services.AddScoped<ISurveyCustomerEmailRecipientResolver, SurveyCustomerEmailRecipientResolver>();
         services.AddScoped<WebNotificationStore>();
         services.AddScoped<IWebNotificationStore>(provider => provider.GetRequiredService<WebNotificationStore>());
         services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();

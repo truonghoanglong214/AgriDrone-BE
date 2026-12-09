@@ -1,15 +1,13 @@
-using AgriDrone.Modules.Identity.Application.Options;
+using System;
+using System.Collections.Generic;
 using AgriDrone.Modules.Identity.Application.Abstractions.Services;
+using AgriDrone.Modules.Identity.Application.Options;
 using AgriDrone.Modules.Identity.Domain.TenantInvitations;
 using AgriDrone.Modules.Identity.Domain.Tenants;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using AgriDrone.SharedKernel.Domain;
 using Microsoft.Extensions.Options;
-using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Text.Encodings.Web;
 
 namespace AgriDrone.Modules.Identity.Application.Invitations.EmailDelivery
 {
@@ -124,6 +122,7 @@ namespace AgriDrone.Modules.Identity.Application.Invitations.EmailDelivery
             var acceptUrl = BuildAcceptUrl(plainTextToken);
 
             await SendInvitationEmailAsync(
+                invitation.Id,
                 invitation.Email,
                 tenant.Name,
                 roleDisplayName,
@@ -148,6 +147,7 @@ namespace AgriDrone.Modules.Identity.Application.Invitations.EmailDelivery
         }
 
         private async Task SendInvitationEmailAsync(
+            Guid invitationId,
             string email,
             string tenantName,
             string roleDisplayName,
@@ -155,44 +155,52 @@ namespace AgriDrone.Modules.Identity.Application.Invitations.EmailDelivery
             DateTimeOffset expiresAt,
             CancellationToken cancellationToken)
         {
+            var expiresAtDisplay =
+                VietnameseEmailFormatting.FormatVietnamDateTime(expiresAt);
             var encodedTenantName =
-                HtmlEncoder.Default.Encode(tenantName);
+                VietnameseEmailFormatting.EncodeHtml(tenantName);
             var encodedRole =
-                HtmlEncoder.Default.Encode(roleDisplayName);
+                VietnameseEmailFormatting.EncodeHtml(roleDisplayName);
             var encodedAcceptUrl =
-                HtmlEncoder.Default.Encode(acceptUrl);
+                VietnameseEmailFormatting.EncodeHtml(acceptUrl);
+            var encodedExpiresAt =
+                VietnameseEmailFormatting.EncodeHtml(expiresAtDisplay);
+            var sanitizedTenantName =
+                VietnameseEmailFormatting.SanitizeSubject(tenantName);
+
+            var innerHtml = $"""
+                <p>
+                    Bạn đã được mời kích hoạt tài khoản doanh nghiệp
+                    <strong>{encodedTenantName}</strong> trên hệ thống <strong>AgriDrone</strong>
+                    với vai trò <strong>{encodedRole}</strong>.
+                </p>
+                <p style="margin:20px 0;">
+                    <a href="{encodedAcceptUrl}" style="display:inline-block;background-color:#15803d;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:6px;font-weight:600;">
+                        Kích hoạt tài khoản
+                    </a>
+                </p>
+                <p>Liên kết kích hoạt này có hiệu lực đến <strong>{encodedExpiresAt}</strong>.</p>
+                """;
 
             var message = new EmailMessage(
                 To: [new EmailRecipient(email)],
                 Subject:
-                    $"Invitation to join {tenantName} as {roleDisplayName}",
-                HtmlBody: $"""
-                <h2>AgriDrone tenant invitation</h2>
-                <p>
-                    You have been invited to join
-                    <strong>{encodedTenantName}</strong>
-                    as <strong>{encodedRole}</strong>.
-                </p>
-                <p>
-                    <a href="{encodedAcceptUrl}">
-                        Accept invitation
-                    </a>
-                </p>
-                <p>This invitation expires at {expiresAt:O}.</p>
-                """,
+                    $"[AgriDrone] Lời mời kích hoạt tài khoản doanh nghiệp {sanitizedTenantName}",
+                HtmlBody: VietnameseEmailFormatting.WrapHtmlLayout(
+                    "Lời mời kích hoạt tài khoản doanh nghiệp",
+                    innerHtml),
                 TextBody:
-                    $"You have been invited to join {tenantName} " +
-                    $"as {roleDisplayName}.{Environment.NewLine}" +
-                    $"Accept the invitation: {acceptUrl}" +
-                    $"{Environment.NewLine}" +
-                    $"Expires at: {expiresAt:O}");
+                    $"Bạn đã được mời kích hoạt tài khoản doanh nghiệp {tenantName} với vai trò {roleDisplayName}.{Environment.NewLine}" +
+                    $"Kích hoạt tài khoản tại: {acceptUrl}{Environment.NewLine}" +
+                    $"Hạn hiệu lực: {expiresAtDisplay}",
+                MessageId: $"tenant-invitation-{invitationId:D}@identity.agridrone");
 
             await emailSender.SendAsync(message, cancellationToken);
         }
 
         private static string GetRoleDisplayName(TenantMemberRole role) =>
             role == TenantMemberRole.Owner
-                ? "Tenant Owner"
+                ? "Chủ doanh nghiệp"
                 : throw new ArgumentOutOfRangeException(
                     nameof(role),
                     role,

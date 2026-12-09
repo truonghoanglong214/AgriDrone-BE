@@ -67,7 +67,27 @@ internal static class SurveyRequestResponseMapper
                         review.Reason,
                         review.ReviewedBy,
                         review.ReviewedAt))
-                .ToArray());
+                .ToArray(),
+            response.DuplicateCompanyWarning is null
+                ? null
+                : new SurveyRequestDuplicateCompanyWarningApiResponse(
+                    response.DuplicateCompanyWarning.HasPotentialDuplicate,
+                    response.DuplicateCompanyWarning.MatchingTenants
+                        .Select(item => new DuplicateTenantMatchApiResponse(
+                            item.TenantId,
+                            item.Code,
+                            item.Name,
+                            item.Status))
+                        .ToArray(),
+                    response.DuplicateCompanyWarning.MatchingRequests
+                        .Select(item => new DuplicateSurveyRequestMatchApiResponse(
+                            item.RequestId,
+                            item.RequestNumber,
+                            item.TenantName,
+                            item.ApplicantEmail,
+                            item.Status,
+                            item.CreatedAt))
+                        .ToArray()));
 
     public static SurveyRequestReviewMutationApiResponse ToResponse(
         StartSurveyRequestReviewResponse response) =>
@@ -128,7 +148,8 @@ internal static class SurveyRequestResponseMapper
             response.EstimatedPoleCount,
             response.CreatedAt,
             response.UpdatedAt,
-            response.Version);
+            response.Version,
+            response.HasPotentialDuplicateCompany);
 
     private static string MapKind(SurveyRequestKind kind) =>
         kind switch

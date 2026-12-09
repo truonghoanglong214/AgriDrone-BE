@@ -1,8 +1,10 @@
 using AgriDrone.Modules.Farms.Domain.Maps;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
+using AgriDrone.Modules.Identity.Domain.TenantInvitations;
 using AgriDrone.Modules.Identity.Domain.Tenants;
 using AgriDrone.Modules.Identity.Domain.Users;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -382,6 +384,86 @@ internal sealed class SurveyApprovalReferenceQueries(
             ReadProvenanceValue(
                 previous.Provenance.RootElement,
                 "annotationRuleVersion"));
+    }
+
+    public async Task<NewCustomerEmailCheckResult> CheckNewCustomerEmailConflictForApprovalAsync(
+        string applicantEmail,
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicantEmail);
+        DomainGuard.Utc(evaluatedAt);
+        var email = applicantEmail.Trim().ToLowerInvariant();
+
+        var hasActiveOwnerLock = await SurveyApprovalRowLock.ExistsAsync(
+            context,
+            """
+            SELECT membership.id
+            FROM identity.tenant_memberships AS membership
+            JOIN identity.users AS app_user
+              ON app_user.id = membership.user_id
+            JOIN identity.tenants AS tenant
+              ON tenant.id = membership.tenant_id
+            WHERE app_user.email = @email::citext
+              AND app_user.status = 'ACTIVE'::system.user_status
+              AND app_user.deleted_at IS NULL
+              AND tenant.status = 'ACTIVE'::system.general_status
+              AND tenant.deleted_at IS NULL
+              AND membership.role = 'OWNER'::system.tenant_member_role
+              AND membership.status = 'ACTIVE'::system.general_status
+            ORDER BY tenant.id, app_user.id, membership.id
+            FOR SHARE OF tenant, app_user, membership
+            """,
+            cancellationToken,
+            SurveyApprovalRowLock.String("email", email));
+
+        var hasActiveOwner = hasActiveOwnerLock && await (
+            from membership in context.TenantMemberships.AsNoTracking()
+            join user in context.Users.AsNoTracking() on membership.UserId equals user.Id
+            join tenant in context.Tenants.AsNoTracking() on membership.TenantId equals tenant.Id
+            where user.Email == email
+                  && user.Status == UserStatus.Active
+                  && user.DeletedAt == null
+                  && tenant.Status == GeneralStatus.Active
+                  && tenant.DeletedAt == null
+                  && membership.Role == TenantMemberRole.Owner
+                  && membership.Status == GeneralStatus.Active
+            select membership.Id)
+            .AnyAsync(cancellationToken);
+
+        var hasPendingInvitationLock = await SurveyApprovalRowLock.ExistsAsync(
+            context,
+            """
+            SELECT invitation.id
+            FROM identity.tenant_invitations AS invitation
+            JOIN identity.tenants AS tenant
+              ON tenant.id = invitation.tenant_id
+            WHERE invitation.email = @email::citext
+              AND invitation.role = 'OWNER'::system.tenant_member_role
+              AND invitation.status = 'PENDING'::system.tenant_invitation_status
+              AND invitation.expires_at > @evaluated_at
+              AND tenant.status = 'ACTIVE'::system.general_status
+              AND tenant.deleted_at IS NULL
+            ORDER BY tenant.id, invitation.id
+            FOR SHARE OF tenant, invitation
+            """,
+            cancellationToken,
+            SurveyApprovalRowLock.String("email", email),
+            SurveyApprovalRowLock.Timestamp("evaluated_at", evaluatedAt));
+
+        var hasPendingInvitation = hasPendingInvitationLock && await (
+            from invitation in context.TenantInvitations.AsNoTracking()
+            join tenant in context.Tenants.AsNoTracking() on invitation.TenantId equals tenant.Id
+            where invitation.Email == email
+                  && invitation.Role == TenantMemberRole.Owner
+                  && invitation.Status == TenantInvitationStatus.Pending
+                  && invitation.ExpiresAt > evaluatedAt
+                  && tenant.Status == GeneralStatus.Active
+                  && tenant.DeletedAt == null
+            select invitation.Id)
+            .AnyAsync(cancellationToken);
+
+        return new NewCustomerEmailCheckResult(hasActiveOwner, hasPendingInvitation);
     }
 
     private static string? ReadProvenanceValue(

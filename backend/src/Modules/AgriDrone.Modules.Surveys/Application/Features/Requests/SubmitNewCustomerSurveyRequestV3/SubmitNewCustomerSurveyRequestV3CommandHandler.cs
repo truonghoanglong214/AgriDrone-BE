@@ -24,6 +24,7 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
     IBusinessPolicyRepository businessPolicyRepository,
     ISurveyRequestIdempotencyResolver idempotencyResolver,
     ISurveyRequestNumberGenerator requestNumberGenerator,
+    INewCustomerDuplicateCheckQuery duplicateCheckQuery,
     ISurveyIntegrationOutbox integrationOutbox,
     ISurveysUnitOfWork unitOfWork,
     ITrackingTokenProtector tokenProtector,
@@ -53,7 +54,7 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                 farmId: null,
                 requestedByUserId: null,
                 request.SurveyServiceId,
-                request.TenantCode,
+                tenantCode: null,
                 request.TenantName,
                 request.ApplicantName,
                 request.ApplicantEmail,
@@ -111,7 +112,7 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                     return Result.Success(new SubmitNewCustomerSurveyRequestV3Response(
                         existingRequest.Id,
                         existingRequest.RequestNumber,
-                        existingRequest.TenantCode!,
+                        existingRequest.TenantCode,
                         existingRequest.TenantName ?? existingRequest.ApplicantName,
                         existingRequest.Kind,
                         existingRequest.Status,
@@ -135,6 +136,24 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
         }
 
         var now = timeProvider.GetUtcNow();
+
+        var emailCheck = await duplicateCheckQuery.CheckEmailAsync(
+            submission.ApplicantEmail,
+            now,
+            cancellationToken);
+        if (emailCheck.HasActiveTenantOwner || emailCheck.HasPendingOwnerInvitation)
+        {
+            return Result.Failure<SubmitNewCustomerSurveyRequestV3Response>(
+                SurveyRequestError.EmailAlreadyBelongsToActiveTenantOwner());
+        }
+
+        if (await requestRepository.HasOpenNewCustomerByEmailAsync(
+                submission.ApplicantEmail,
+                cancellationToken))
+        {
+            return Result.Failure<SubmitNewCustomerSurveyRequestV3Response>(
+                SurveyRequestError.OpenNewCustomerRequestAlreadyExists());
+        }
 
         var activation = await businessPolicyRepository.GetActivationAsync(cancellationToken);
         if (activation is null)
@@ -198,7 +217,6 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                 requestNumberGenerator.Create(),
                 service,
                 request.Idempotency,
-                submission.TenantCode!,
                 submission.TenantName!,
                 submission.ApplicantName,
                 submission.ApplicantEmail,
@@ -340,7 +358,7 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                     return Result.Success(new SubmitNewCustomerSurveyRequestV3Response(
                         raceResolution.ExistingResponse.Id,
                         raceResolution.ExistingResponse.RequestNumber,
-                        raceResolution.ExistingResponse.TenantCode!,
+                        raceResolution.ExistingResponse.TenantCode,
                         raceResolution.ExistingResponse.TenantName ?? string.Empty,
                         raceResolution.ExistingResponse.Kind,
                         raceResolution.ExistingResponse.Status,
@@ -362,16 +380,16 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
         }
         catch (DbUpdateException exception)
             when (exception.IsUniqueConstraintViolation(
-                SurveyRequestPersistenceConstraints.ActiveTenantCode))
+                SurveyRequestPersistenceConstraints.OpenNewCustomerEmail))
         {
             return Result.Failure<SubmitNewCustomerSurveyRequestV3Response>(
-                SurveyRequestError.TenantCodeUnavailable(surveyRequest.TenantCode!));
+                SurveyRequestError.OpenNewCustomerRequestAlreadyExists());
         }
 
         return Result.Success(new SubmitNewCustomerSurveyRequestV3Response(
             surveyRequest.Id,
             surveyRequest.RequestNumber,
-            surveyRequest.TenantCode!,
+            surveyRequest.TenantCode,
             surveyRequest.TenantName ?? surveyRequest.ApplicantName,
             surveyRequest.Kind,
             surveyRequest.Status,
