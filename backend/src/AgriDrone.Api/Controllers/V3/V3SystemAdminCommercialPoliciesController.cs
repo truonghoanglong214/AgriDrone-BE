@@ -9,6 +9,8 @@ using AgriDrone.Modules.Surveys.Application.Features.Policies.PublishClaimPolicy
 using AgriDrone.Modules.Surveys.Application.Features.Policies.PublishSurveyDepositPolicy;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.ReadCommercialPolicies;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.TransitionBusinessPolicyActivation;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
 using MediatR;
@@ -294,5 +296,179 @@ public sealed class V3SystemAdminCommercialPoliciesController(ISender sender) : 
         return result.ToHttpResult(
             HttpContext,
             response => Results.Ok(response));
+    }
+
+    /// <summary>Mô phỏng báo giá, tiền cọc và chi phí Manager (có thể chỉnh tay khoảng cách/phụ phí xa).</summary>
+    [HttpPost("pricing-estimate")]
+    [ProducesResponseType<SurveyPricingEstimateResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IResult> EstimatePricing(
+        [FromBody] AdminEstimateSurveyPricingV3ApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new EstimateSurveyPricingV3Query(
+                request.PackageKind,
+                request.DestinationLatitude,
+                request.DestinationLongitude,
+                request.EstimatedPoleCount,
+                request.OverrideDistanceKm,
+                request.OverrideLongDistanceSurcharge),
+            cancellationToken);
+
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Ok(response));
+    }
+
+    /// <summary>Lấy toàn bộ cấu hình giá dịch vụ, phí di chuyển, thời hạn vận hành và chi phí hiện hành.</summary>
+    [HttpGet("pricing-config")]
+    [ProducesResponseType<SurveyPricingConfigResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetPricingConfig(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetSurveyPricingConfigQuery(), cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>Lấy lịch sử các phiên bản cấu hình giá và chi phí đã lưu.</summary>
+    [HttpGet("pricing-config/history")]
+    [ProducesResponseType<IReadOnlyList<SurveyPricingConfigResponse>>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetPricingConfigHistory(
+        CancellationToken cancellationToken,
+        [FromQuery, Range(1, 100)] int limit = 20)
+    {
+        var result = await sender.Send(new GetSurveyPricingConfigHistoryQuery(limit), cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 1: Lấy cấu hình nhóm Giá dịch vụ và Tiền cọc.</summary>
+    [HttpGet("pricing-config/service-pricing")]
+    [ProducesResponseType<ServicePricingSectionResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetServicePricingConfig(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetServicePricingConfigQuery(), cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 1: Cập nhật nhóm Giá dịch vụ và Tiền cọc (tạo version mới bất biến).</summary>
+    [HttpPut("pricing-config/service-pricing")]
+    [ProducesResponseType<ServicePricingSectionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> UpdateServicePricingConfig(
+        [FromBody] UpdateServicePricingConfigApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new UpdateServicePricingConfigCommand(
+                request.PricePerPole,
+                request.MinTripFeeMap,
+                request.MinTripFeeCombo,
+                request.DepositRateOnFloor,
+                request.ExpectedLatestVersion,
+                request.ReasonCode,
+                request.EvidenceReference),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 2: Lấy cấu hình nhóm Trạm xuất phát và Phí di chuyển ô tô.</summary>
+    [HttpGet("pricing-config/travel")]
+    [ProducesResponseType<TravelPricingSectionResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetTravelPricingConfig(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetTravelPricingConfigQuery(), cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 2: Cập nhật nhóm Trạm xuất phát và Phí di chuyển ô tô (tạo version mới bất biến).</summary>
+    [HttpPut("pricing-config/travel")]
+    [ProducesResponseType<TravelPricingSectionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> UpdateTravelPricingConfig(
+        [FromBody] UpdateTravelPricingConfigApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new UpdateTravelPricingConfigCommand(
+                request.HubLatitude,
+                request.HubLongitude,
+                request.FreeRadiusKm,
+                request.TravelRatePerKm,
+                request.LongDistanceThresholdKm,
+                request.LongDistanceSurcharge,
+                request.MaxServiceRadiusKm,
+                request.ExpectedLatestVersion,
+                request.ReasonCode,
+                request.EvidenceReference),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 3: Lấy cấu hình nhóm Thời hạn hủy, khiếu nại và bay lại.</summary>
+    [HttpGet("pricing-config/operational-windows")]
+    [ProducesResponseType<OperationalWindowsSectionResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetOperationalWindowsConfig(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetOperationalWindowsConfigQuery(), cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 3: Cập nhật nhóm Thời hạn hủy, khiếu nại và bay lại (tạo version mới bất biến).</summary>
+    [HttpPut("pricing-config/operational-windows")]
+    [ProducesResponseType<OperationalWindowsSectionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> UpdateOperationalWindowsConfig(
+        [FromBody] UpdateOperationalWindowsConfigApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new UpdateOperationalWindowsConfigCommand(
+                request.CancellationCutoffHours,
+                request.HealthClaimWindowDays,
+                request.MapClaimWindowDays,
+                request.ReflightScheduleWindowDays,
+                request.ExpectedLatestVersion,
+                request.ReasonCode,
+                request.EvidenceReference),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 4: Lấy cấu hình nhóm Chi phí nội bộ và Hoa hồng Manager.</summary>
+    [HttpGet("pricing-config/operating-costs")]
+    [ProducesResponseType<OperatingCostsSectionResponse>(StatusCodes.Status200OK)]
+    public async Task<IResult> GetOperatingCostsConfig(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetOperatingCostsConfigQuery(), cancellationToken);
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
+    }
+
+    /// <summary>API 4: Cập nhật nhóm Chi phí nội bộ và Hoa hồng Manager (tạo version mới bất biến).</summary>
+    [HttpPut("pricing-config/operating-costs")]
+    [ProducesResponseType<OperatingCostsSectionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> UpdateOperatingCostsConfig(
+        [FromBody] UpdateOperatingCostsConfigApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new UpdateOperatingCostsConfigCommand(
+                request.ManagerCommissionRate,
+                request.LocalCarFuelAllowance,
+                request.MonthlyFixedCost,
+                request.ReflightReservePerFlight,
+                request.ExpectedLatestVersion,
+                request.ReasonCode,
+                request.EvidenceReference),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
     }
 }

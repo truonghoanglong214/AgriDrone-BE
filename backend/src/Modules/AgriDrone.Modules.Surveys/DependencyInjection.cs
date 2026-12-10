@@ -5,10 +5,12 @@ using AgriDrone.IntegrationContracts.Missions;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Messaging;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Services;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.Common;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurveyRequest;
@@ -20,6 +22,7 @@ using AgriDrone.Modules.Surveys.Infrastructure.Messaging.Consumers;
 using AgriDrone.Modules.Surveys.Infrastructure.Payments;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence.Repositories;
+using AgriDrone.Modules.Surveys.Infrastructure.Pricing;
 using AgriDrone.Modules.Surveys.Infrastructure.Queries;
 using AgriDrone.Modules.Surveys.Infrastructure.Requests;
 using AgriDrone.SharedInfrastructure.Auditing;
@@ -69,6 +72,7 @@ public static class DependencyInjection
             serviceProvider.GetRequiredService<SurveysDbContext>());
         services.AddScoped<ISurveyServiceRepository, SurveyServiceRepository>();
         services.AddScoped<IBusinessPolicyRepository, BusinessPolicyRepository>();
+        services.AddScoped<ISurveyPricingConfigRepository, SurveyPricingConfigRepository>();
         services.AddScoped<ISurveyRequestRepository, SurveyRequestRepository>();
         services.AddScoped<ISpatialPolicyRepository, SpatialPolicyRepository>();
         services.AddScoped<ISurveyIntegrationOutbox, SurveyIntegrationOutbox>();
@@ -81,6 +85,22 @@ public static class DependencyInjection
         services.AddOptions<SurveyPaymentProviderOptions>()
             .Bind(configuration.GetSection(SurveyPaymentProviderOptions.SectionName))
             .ValidateOnStart();
+        services.AddOptions<GeoapifyOptions>()
+            .Bind(configuration.GetSection(GeoapifyOptions.SectionName));
+        services.AddOptions<SurveyPricingEstimateOptions>()
+            .Bind(configuration.GetSection(SurveyPricingEstimateOptions.SectionName));
+        services.AddHttpClient<IDrivingDistanceService, GeoapifyDrivingDistanceService>(
+            (serviceProvider, client) =>
+            {
+                var geoapifyOptions = serviceProvider
+                    .GetRequiredService<IOptions<GeoapifyOptions>>()
+                    .Value;
+                var baseUrl = string.IsNullOrWhiteSpace(geoapifyOptions.BaseUrl)
+                    ? "https://api.geoapify.com"
+                    : geoapifyOptions.BaseUrl.Trim();
+                client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
+                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geoapifyOptions.TimeoutSeconds, 2, 15));
+            });
         services.AddSingleton<IValidateOptions<SurveyPaymentProviderOptions>,
             SurveyPaymentProviderOptionsValidator>();
         services.AddScoped<ISurveyPaymentGateway, SurveyPaymentGateway>();

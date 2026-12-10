@@ -32,6 +32,7 @@ internal sealed class SurveysDbContext(DbContextOptions<SurveysDbContext> option
     public DbSet<QualityRefundCase> QualityRefundCases => Set<QualityRefundCase>();
     public DbSet<SurveyServiceRevision> SurveyServiceRevisions => Set<SurveyServiceRevision>();
     public DbSet<SurveyDepositPolicy> SurveyDepositPolicies => Set<SurveyDepositPolicy>();
+    public DbSet<SurveyPricingConfig> SurveyPricingConfigs => Set<SurveyPricingConfig>();
     public DbSet<ClaimPolicy> ClaimPolicies => Set<ClaimPolicy>();
     public DbSet<CancellationPolicy> CancellationPolicies => Set<CancellationPolicy>();
     public DbSet<BusinessPolicyVersion> BusinessPolicyVersions => Set<BusinessPolicyVersion>();
