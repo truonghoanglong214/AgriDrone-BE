@@ -37,14 +37,7 @@ internal sealed class SystemManagerScheduleQueries(
             from profile in context.Set<SystemManagerProfile>().AsNoTracking()
             join user in context.Set<User>().AsNoTracking() on profile.UserId equals user.Id
             where user.DeletedAt == null && user.Status == UserStatus.Active
-            select new ManagerProfileRow(
-                profile.Id,
-                profile.UserId,
-                user.FullName,
-                user.Email,
-                user.Phone,
-                profile.Status,
-                profile.Availability);
+            select new { profile, user };
 
         if (!string.IsNullOrWhiteSpace(filter.Availability))
         {
@@ -54,7 +47,7 @@ internal sealed class SystemManagerScheduleQueries(
                     AppError.Validation("ManagerSchedule.InvalidAvailability", $"Invalid availability filter '{filter.Availability}'."));
             }
 
-            profilesQuery = profilesQuery.Where(x => x.Availability == availabilityFilter);
+            profilesQuery = profilesQuery.Where(x => x.profile.Availability == availabilityFilter);
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
@@ -62,14 +55,22 @@ internal sealed class SystemManagerScheduleQueries(
             var term = EscapeLikePattern(filter.Search.Trim());
             var pattern = $"%{term}%";
             profilesQuery = profilesQuery.Where(x =>
-                EF.Functions.ILike(x.FullName, pattern, "\\") ||
-                EF.Functions.ILike(x.Email, pattern, "\\") ||
-                (x.PhoneNumber != null && EF.Functions.ILike(x.PhoneNumber, pattern, "\\")));
+                EF.Functions.ILike(x.user.FullName, pattern, "\\") ||
+                EF.Functions.ILike(x.user.Email, pattern, "\\") ||
+                (x.user.Phone != null && EF.Functions.ILike(x.user.Phone, pattern, "\\")));
         }
 
         var profiles = await profilesQuery
-            .OrderBy(x => x.FullName)
-            .ThenBy(x => x.ManagerProfileId)
+            .OrderBy(x => x.user.FullName)
+            .ThenBy(x => x.profile.Id)
+            .Select(x => new ManagerProfileRow(
+                x.profile.Id,
+                x.profile.UserId,
+                x.user.FullName,
+                x.user.Email,
+                x.user.Phone,
+                x.profile.Status,
+                x.profile.Availability))
             .ToListAsync(cancellationToken);
 
         var boardItems = await BuildBoardItemsAsync(profiles, cancellationToken);
