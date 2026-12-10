@@ -63,7 +63,14 @@ internal sealed class GetAssignedSurveyOrdersQueryHandler(
                 item.CurrentAppointmentEndAt,
                 item.PreferredStartAt,
                 item.PreferredEndAt,
-                item.CurrentAppointmentRescheduleReason))
+                item.CurrentAppointmentRescheduleReason,
+                item.AssignmentStatus,
+                item.AcceptedAt,
+                item.CheckedOutAt,
+                item.FlightDeadlineDays,
+                item.CurrentFlightDeadlineAt,
+                item.IsDeadlineOverdue,
+                item.CanCheckout))
             .ToArray();
 
         return Result.Success(new PagedResult<AssignedSurveyOrderResponse>(
