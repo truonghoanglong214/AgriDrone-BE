@@ -437,12 +437,12 @@
   - `SystemManagerProfile.CanBeAssigned(DateTimeOffset now)` = `Status == Active && Availability == Available`.
   - `SystemManagerProfile.CanOperate(DateTimeOffset now)` = `Status == Active` (giữ nguyên).
 
-- [ ] **Step 1**: Thêm `Busy` vào `SystemManagerAvailabilityStatus.cs`, thêm `MarkBusy` và `ReleaseBusyToAvailable` vào `SystemManagerProfile.cs`.
-- [ ] **Step 2**: Đăng ký mapping PG enum mới đồng bộ tại `Modules.Identity/DependencyInjection.cs`, `Modules.Surveys/DependencyInjection.cs`, và `AgriDrone.Database/PostgreSqlEnumMappings.cs`.
-- [ ] **Step 3**: Tạo migration `20261209030000_AddBusySystemManagerAvailabilityStatus.cs` với `migrationBuilder.Sql("ALTER TYPE system.system_manager_availability_status ADD VALUE IF NOT EXISTS 'BUSY';", suppressTransaction: true);` và `Down` no-op + cập nhật `.Designer.cs` + `AgriDroneSchemaDbContextModelSnapshot.cs`.
-- [ ] **Step 4**: **Vá bẫy nghiêm trọng tại `SurveyAppointmentSchedulingRepository.cs:212`** (Review Focus #3): đổi điều kiện `AND profile.availability = 'AVAILABLE'` thành `AND profile.status = 'ACTIVE'` để Manager đang `Busy` vẫn đề xuất được lịch bay cho chính đơn đang giữ.
-- [ ] **Step 5**: Cập nhật `UpdateSystemManagerAvailabilityCommandHandler.cs`: không cho Admin set trực tiếp `Availability = Busy` bằng tay và chặn chuyển `Busy` → `Available` nếu Manager đang có bản ghi `SurveyOrderManagerAssignment` ở trạng thái `Assigned`/`Accepted` (kiểm tra qua port `IActiveManagerAssignmentGuard`, trả `409 MANAGER_HAS_ACTIVE_UNCHECKED_OUT_ORDER`). Bổ sung guard `IActiveCaptureAssignmentGuard` cho `AssignPrimaryFarmManagerCommandHandler.cs` và `SuspendSystemManagerProfileCommandHandler.cs`.
-- [ ] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
+- [x] **Step 1**: Thêm `Busy` vào `SystemManagerAvailabilityStatus.cs`, thêm `MarkBusy` và `ReleaseBusyToAvailable` vào `SystemManagerProfile.cs`.
+- [x] **Step 2**: Đăng ký mapping PG enum mới đồng bộ tại `Modules.Identity/DependencyInjection.cs`, `Modules.Surveys/DependencyInjection.cs`, và `AgriDrone.Database/PostgreSqlEnumMappings.cs`.
+- [x] **Step 3**: Tạo migration `20261209030000_AddBusySystemManagerAvailabilityStatus.cs` với `migrationBuilder.Sql("ALTER TYPE system.system_manager_availability_status ADD VALUE IF NOT EXISTS 'BUSY';", suppressTransaction: true);` và `Down` no-op + cập nhật `.Designer.cs` + `AgriDroneSchemaDbContextModelSnapshot.cs`.
+- [x] **Step 4**: **Vá bẫy nghiêm trọng tại `SurveyAppointmentSchedulingRepository.cs:212`** (Review Focus #3): đổi điều kiện `AND profile.availability = 'AVAILABLE'` thành `AND profile.status = 'ACTIVE'` để Manager đang `Busy` vẫn đề xuất được lịch bay cho chính đơn đang giữ.
+- [x] **Step 5**: Cập nhật `UpdateSystemManagerAvailabilityCommandHandler.cs`: không cho Admin set trực tiếp `Availability = Busy` bằng tay và chặn chuyển `Busy` → `Available` nếu Manager đang có bản ghi `SurveyOrderManagerAssignment` ở trạng thái `Assigned`/`Accepted` (kiểm tra qua port `IActiveManagerAssignmentGuard`, trả `409 MANAGER_HAS_ACTIVE_UNCHECKED_OUT_ORDER`). Bổ sung guard `IActiveCaptureAssignmentGuard` cho `AssignPrimaryFarmManagerCommandHandler.cs` và `SuspendSystemManagerProfileCommandHandler.cs`.
+- [x] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
 
 ---
 
@@ -456,17 +456,17 @@
     - Domain methods: `CreateAssigned(...)`, `Accept(Guid operationId, string? note, DateTimeOffset acceptedAt)`, `Decline(Guid operationId, string reason, DateTimeOffset rejectedAt)`, `CheckOut(Guid operationId, string? note, DateTimeOffset checkedOutAt)`, `MarkReassigned(string reason, DateTimeOffset releasedAt)`, `MarkCancelled(string reason, DateTimeOffset releasedAt)`.
   - `SurveyOrder.CurrentManagerAssignmentId` (`Guid?`) & `SurveyOrder.ClearAssignedManager()`.
 
-- [ ] **Step 1**: Tạo `SurveyOrderManagerAssignmentStatus.cs` và `SurveyOrderManagerAssignment.cs` trong `Modules.Surveys/Domain/Orders/` với state machine chuẩn (`Assigned -> Accepted | Rejected | Reassigned | Cancelled`; `Accepted -> CheckedOut | Reassigned | Cancelled`).
-- [ ] **Step 2**: Cập nhật `SurveyOrder.cs`: thêm `CurrentManagerAssignmentId`, cập nhật `AssignManager(Guid profileId, Guid? assignmentId = null)`, thêm `ClearAssignedManager()`.
-- [ ] **Step 3**: Tạo `SurveyOrderManagerAssignmentConfiguration.cs`:
+- [x] **Step 1**: Tạo `SurveyOrderManagerAssignmentStatus.cs` và `SurveyOrderManagerAssignment.cs` trong `Modules.Surveys/Domain/Orders/` với state machine chuẩn (`Assigned -> Accepted | Rejected | Reassigned | Cancelled`; `Accepted -> CheckedOut | Reassigned | Cancelled`).
+- [x] **Step 2**: Cập nhật `SurveyOrder.cs`: thêm `CurrentManagerAssignmentId`, cập nhật `AssignManager(Guid profileId, Guid? assignmentId = null)`, thêm `ClearAssignedManager()`.
+- [x] **Step 3**: Tạo `SurveyOrderManagerAssignmentConfiguration.cs`:
   - Bảng `survey.survey_order_manager_assignments`.
   - Unique index `uq_order_mgr_assignments_one_active_per_order` trên `(survey_order_id)` WHERE `status IN ('ASSIGNED', 'ACCEPTED')`.
   - Unique index `uq_order_mgr_assignments_one_active_per_manager` trên `(system_manager_profile_id)` WHERE `status IN ('ASSIGNED', 'ACCEPTED')` (**khóa cứng 1 Manager tối đa 1 đơn bận chưa checkout ở DB!**).
   - Unique index `uq_order_mgr_assignments_operation` trên `(survey_order_id, operation_id)`.
   - FK `Restrict` tới `survey.survey_orders(id)` và `identity.system_manager_profiles(id)` (trong `CrossModuleRelationshipConfiguration.cs`).
-- [ ] **Step 4**: Tạo migration `20261209040000_ManagerOrderAssignmentsAndCheckout` (+ `.Designer.cs` + `AgriDroneSchemaDbContextModelSnapshot.cs`).
+- [x] **Step 4**: Tạo migration `20261209040000_ManagerOrderAssignmentsAndCheckout` (+ `.Designer.cs` + `AgriDroneSchemaDbContextModelSnapshot.cs`).
   - *Chiến lược dữ liệu cũ an toàn*: Không tạo active assignment hàng loạt cho các đơn `Completed`/`Cancelled`; với các đơn V3 cũ chưa hoàn tất, chỉ tạo `ACCEPTED` assignment cho đơn mới nhất của mỗi Manager (tránh lỗi unique index nếu dữ liệu test cũ có 1 Manager gắn nhiều đơn) và cập nhật `Availability = 'BUSY'` tương ứng.
-- [ ] **Step 5**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
+- [x] **Step 5**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
 
 ---
 
@@ -479,7 +479,7 @@
   - `Task<Result<ManagerOrderAssignmentActionView>> DeclineOrderAsync(Guid orderId, uint expectedOrderVersion, Guid operationId, string reason, CancellationToken)`
   - `Task<Result<ManagerOrderAssignmentActionView>> CheckoutOrderAsync(Guid orderId, uint expectedOrderVersion, Guid operationId, string? note, CancellationToken)`
 
-- [ ] **Step 1**: Tạo `IManagerOrderAssignmentCoordinator` và implement `ManagerOrderAssignmentCoordinator` trong `AgriDrone.Database/Surveys/` (đăng ký DI tại `AgriDrone.Database/DependencyInjection.cs`):
+- [x] **Step 1**: Tạo `IManagerOrderAssignmentCoordinator` và implement `ManagerOrderAssignmentCoordinator` trong `AgriDrone.Database/Surveys/` (đăng ký DI tại `AgriDrone.Database/DependencyInjection.cs`):
   - **`AcceptOrderAsync`**:
     - Lock ADR 0020: Rank 1 (`SystemManagerProfile FOR SHARE`) → Rank 2 (`SurveyOrder FOR UPDATE`) → active `SurveyOrderManagerAssignment FOR UPDATE`.
     - Kiểm tra replay idempotency theo `AcceptOperationId` (khớp payload trả `IsReplay = true`, khác trả `409`).
@@ -498,9 +498,9 @@
       3. Đơn phải ở trạng thái đã hoàn tất bay & chốt dữ liệu đầu vào: `order.Status is AwaitingInputReview or AwaitingProcessing or Processing or AwaitingSettlement or Completed or Cancelled` (và không có `CaptureAttempt` đang ở `Planned`/`PreflightReady`/`InFlight`/`AwaitingUpload`/`ReflightRequired`/`FlightFailed` chưa xử lý). Nếu chưa đạt → trả `409 MANAGER_CHECKOUT_NOT_ELIGIBLE` (nêu rõ trạng thái hiện tại).
       4. *(Móc nối sang Wave 5)*: Nếu `CurrentFlightDeadlineAt` có giá trị và `now > CurrentFlightDeadlineAt` mà chưa có bản ghi giải trình + bằng chứng MinIO hợp lệ → trả `409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED`.
     - Gọi `assignment.CheckOut(operationId, note, now)`, `profile.ReleaseBusyToAvailable(now)` (giữ nguyên `order.AssignedSystemManagerProfileId` để Manager tiếp tục làm bước review/chốt hóa đơn cho đơn cũ trong khi đã rảnh nhận lịch bay mới!), ghi `AuditLog` (`MANAGER_CHECKOUT_ORDER`), phát notice cho `ADMIN` (`MANAGER_CHECKED_OUT_AVAILABLE`) + SSE `SURVEY_ORDER`.
-- [ ] **Step 2**: Chặn đề xuất lịch bay khi chưa bấm Nhận đơn:
+- [x] **Step 2**: Chặn đề xuất lịch bay khi chưa bấm Nhận đơn:
   - Trong `SurveyAppointmentSchedulingRepository.GetForManagerProposalAsync` & `ProposeSurveyAppointmentCommandHandler` (nhánh V3 `CAPTURE`): kiểm tra nếu đơn có `CurrentManagerAssignmentId` với trạng thái `Assigned` (chưa `Accepted`) → trả `409 MANAGER_ACCEPTANCE_REQUIRED` (`"Manager must accept the assigned order before proposing a flight appointment."`).
-- [ ] **Step 3**: Đồng bộ khóa `Busy` & tự giải phóng tại **3 luồng tạo/đổi/hủy đơn** (Review Focus #4 — giữ chặt ADR 0020 Rank 1 → Rank 2):
+- [x] **Step 3**: Đồng bộ khóa `Busy` & tự giải phóng tại **3 luồng tạo/đổi/hủy đơn** (Review Focus #4 — giữ chặt ADR 0020 Rank 1 → Rank 2):
   1. **Approve Request (`ApproveSurveyRequest` + 3 Orchestrators + `SurveyApprovalProvisioningPort`)**:
      - Lock `SystemManagerProfile` được chọn (`FOR UPDATE` tại Rank 1), kiểm tra `Status == Active && Availability == Available` và không có active `SurveyOrderManagerAssignment`.
      - Luôn gọi `order.AssignManager(managerId, assignment.Id)`, tạo `SurveyOrderManagerAssignment.CreateAssigned(...)`, và gọi `profile.MarkBusy(approvedAt)`.
@@ -512,12 +512,12 @@
   3. **Cancel Order (`SurveyCaptureExecutionCoordinator.CancelOrderAsync`)**:
      - Discovery active assignment's `SystemManagerProfileId` (nếu có) để khóa `SystemManagerProfile` ở Rank 1 (`FOR UPDATE`) TRƯỚC Rank 2 (`SurveyOrder FOR UPDATE`).
      - Khi hủy thành công: chuyển active assignment sang `Cancelled` (`MarkCancelled`) và gọi `profile.ReleaseBusyToAvailable(now)`.
-- [ ] **Step 4**: Expose 3 endpoint trên `V3SystemManagerSurveyOrdersController.cs` (policy `SystemManager`):
+- [x] **Step 4**: Expose 3 endpoint trên `V3SystemManagerSurveyOrdersController.cs` (policy `SystemManager`):
   - `POST /api/v3/system-manager/survey-orders/{orderId:guid}/accept`
   - `POST /api/v3/system-manager/survey-orders/{orderId:guid}/decline`
   - `POST /api/v3/system-manager/survey-orders/{orderId:guid}/checkout`
-- [ ] **Step 5**: Viết unit tests (`SurveyOrderManagerAssignmentTests.cs`) & đặc tả ca tích hợp V3-10 cho Review Focus #3 & #4 (concurrent assign race, accept -> propose -> freeze -> checkout -> available, cancel releases busy, unavailable not flipped to available).
-- [ ] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
+- [x] **Step 5**: Viết unit tests (`SurveyOrderManagerAssignmentTests.cs`) & đặc tả ca tích hợp V3-10 cho Review Focus #3 & #4 (concurrent assign race, accept -> propose -> freeze -> checkout -> available, cancel releases busy, unavailable not flipped to available).
+- [x] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
 
 ---
 
@@ -570,16 +570,16 @@
   - Admin API (`/api/v3/system-admin/manager-flight-deadline-policies`, policy `SystemAdmin`):
     - `GET /` (danh sách phiên bản), `GET /active` (chính sách đang hiệu lực), `POST /` (ban hành phiên bản mới với `ExpectedLatestVersion`, tự đóng `EffectiveTo = now` của bản cũ trong transaction, ghi `AuditLog`).
 
-- [ ] **Step 1**: Tạo `ManagerFlightDeadlinePolicy.cs`, `ManagerFlightDeadlineCalculator.cs`, `ManagerDeadlineOverrunEnums.cs`, và `ManagerFlightDeadlineOverrun.cs` trong `Modules.Surveys/Domain/`.
-- [ ] **Step 2**: Mở rộng `SurveyOrderManagerAssignment.cs` với các trường deadline bất biến theo lịch sử:
+- [x] **Step 1**: Tạo `ManagerFlightDeadlinePolicy.cs`, `ManagerFlightDeadlineCalculator.cs`, `ManagerDeadlineOverrunEnums.cs`, và `ManagerFlightDeadlineOverrun.cs` trong `Modules.Surveys/Domain/`.
+- [x] **Step 2**: Mở rộng `SurveyOrderManagerAssignment.cs` với các trường deadline bất biến theo lịch sử:
   - `FlightDeadlinePolicyVersionId` (`Guid?`), `FlightDeadlineDays` (`int?`), `InitialFlightDeadlineAt` (`DateTimeOffset?`), `CurrentFlightDeadlineAt` (`DateTimeOffset?`), `DeadlineLocalDate` (`DateOnly?`), `DeadlineTimeZoneId` (`string?`) — đặt check constraint **all-or-none** (hoặc tất cả non-null, hoặc tất cả null cho các bản ghi backfill trước Wave 5), trong khi factory `CreateAssigned(...)` bắt buộc đủ 6 giá trị non-null cho mọi lượt giao mới.
   - Bổ sung method `ApplyApprovedDeadlineExtension(DateTimeOffset newDeadlineAtUtc, DateOnly newLocalDate, int addedDays, DateTimeOffset updatedAt)` (giữ nguyên `InitialFlightDeadlineAt`, chỉ tịnh tiến `CurrentFlightDeadlineAt`).
-- [ ] **Step 3**: Cấu hình EF Core (`ManagerFlightDeadlinePolicyConfiguration.cs`, `ManagerFlightDeadlineOverrunConfiguration.cs`, cập nhật `SurveyOrderManagerAssignmentConfiguration.cs`), đăng ký PG enums mới (`manager_deadline_overrun_kind`, `manager_deadline_overrun_review_status`) tại cả 3 chỗ mapping, tạo migration `20261209050000_ManagerFlightDeadlinePolicyAndOverruns` (+ `.Designer.cs` + `AgriDroneSchemaDbContextModelSnapshot.cs`).
-- [ ] **Step 4**: Viết Commands/Queries/Validators/Handlers cho `ManagerFlightDeadlinePolicies` và controller `V3SystemAdminManagerDeadlinePoliciesController.cs`.
-- [ ] **Step 5**: Nối resolve deadline (dưới lock Rank 0 `FOR SHARE` trên `ManagerFlightDeadlinePolicy` đang hiệu lực — **fail-closed `409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED` nếu Admin chưa cấu hình, tuyệt đối không hard-code số ngày mặc định!**) vào:
+- [x] **Step 3**: Cấu hình EF Core (`ManagerFlightDeadlinePolicyConfiguration.cs`, `ManagerFlightDeadlineOverrunConfiguration.cs`, cập nhật `SurveyOrderManagerAssignmentConfiguration.cs`), đăng ký PG enums mới (`manager_deadline_overrun_kind`, `manager_deadline_overrun_review_status`) tại cả 3 chỗ mapping, tạo migration `20261209050000_ManagerFlightDeadlinePolicyAndOverruns` (+ `.Designer.cs` + `AgriDroneSchemaDbContextModelSnapshot.cs`).
+- [x] **Step 4**: Viết Commands/Queries/Validators/Handlers cho `ManagerFlightDeadlinePolicies` và controller `V3SystemAdminManagerDeadlinePoliciesController.cs`.
+- [x] **Step 5**: Nối resolve deadline (dưới lock Rank 0 `FOR SHARE` trên `ManagerFlightDeadlinePolicy` đang hiệu lực — **fail-closed `409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED` nếu Admin chưa cấu hình, tuyệt đối không hard-code số ngày mặc định!**) vào:
   - `ApproveSurveyRequest`: thêm `int? FlightDeadlineDays` tùy chọn trên `ApproveSurveyRequest` DTO & `ApproveSurveyRequestCommand`, bổ sung vào `SurveyApprovalCommandFingerprint.Create(command)` để idempotency phát hiện sai khác payload, kiểm tra `AllowPerOrderOverride` và khoảng `[Min, Max]`, và truyền biến `FlightDeadlineAt` vào email `survey-request-approved` (Wave 3).
   - `V3OrderLifecycleActions.AssignManagerAsync`: thêm `int? flightDeadlineDays` tùy chọn trên `AssignV3OrderManagerRequest`; khi đổi Manager mới sẽ tính mốc deadline mới theo policy/override của lượt giao mới.
-- [ ] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
+- [x] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
 
 ---
 
@@ -594,10 +594,10 @@
     - `GetOrderOverrunsAsync(Guid orderId, CancellationToken) -> Task<Result<IReadOnlyList<ManagerDeadlineOverrunView>>>`
     - `GetEvidenceDownloadUriAsync(Guid orderId, Guid overrunId, CancellationToken) -> Task<Result<Uri>>`
 
-- [ ] **Step 1**: Tạo `ManagerDeadlineEvidenceStorage.cs` trong `Integrations/AgriDrone.Integrations.Media/` (theo đúng mẫu `RefundEvidenceStorage.cs`, đăng ký DI tại `DependencyInjection.cs`):
+- [x] **Step 1**: Tạo `ManagerDeadlineEvidenceStorage.cs` trong `Integrations/AgriDrone.Integrations.Media/` (theo đúng mẫu `RefundEvidenceStorage.cs`, đăng ký DI tại `DependencyInjection.cs`):
   - Prefix riêng: `minio://{bucket}/deadline-overrun-evidence/{tenantId:D}/{orderId:D}/`.
   - Giới hạn ≤ 5 MB; xác thực magic bytes thật cho **PNG**, **JPEG**, và **PDF** (`%PDF-`); `ExistsAsync` kiểm tra đúng prefix + UUID filename + `IObjectStorage.GetInfoAsync`.
-- [ ] **Step 2**: Implement `ManagerFlightDeadlineOverrunCoordinator` trong `AgriDrone.Database/Surveys/`:
+- [x] **Step 2**: Implement `ManagerFlightDeadlineOverrunCoordinator` trong `AgriDrone.Database/Surveys/`:
   - **`SubmitOverrunAsync`**:
     - Kiểm tra `reasonCode` thuộc danh mục chuẩn (`WEATHER_ADVERSE`, `CUSTOMER_RESCHEDULE`, `EQUIPMENT_INCIDENT`, `AIRSPACE_RESTRICTION`, `SITE_ACCESS_BLOCKED`, `OTHER_VERIFIED`), `reasonDescription` dài `10..1000` ký tự, `evidenceSummary` dài `5..300` ký tự.
     - **Gọi `IManagerDeadlineEvidenceStorage.ExistsAsync(order.TenantId, order.Id, evidenceReference)` bên ngoài SQL transaction (hoặc trước khi ghi DB)** — nếu không tồn tại/sai prefix/rỗng → trả **`422 MANAGER_DEADLINE_EVIDENCE_INVALID`** (Review Focus #5).
@@ -608,13 +608,13 @@
     - Nếu `approve == true` và `kind == ExtensionRequest` (hoặc có `approvedExtensionDays > 0`): tính `newDeadlineAt` theo `ManagerFlightDeadlineCalculator`, gọi `assignment.ApplyApprovedDeadlineExtension(...)` (giữ nguyên `InitialFlightDeadlineAt`, cập nhật `CurrentFlightDeadlineAt`), ghi `AuditLog`, phát notice + SSE cho `MANAGER` (`MANAGER_DEADLINE_EXTENSION_DECIDED`).
     - Nếu `kind == OverrunExplanation` (hậu kiểm sau Checkout — Cách 1): `approve == true` ghi nhận lý do chính đáng (`Approved`); `approve == false` ghi nhận vi phạm KPI (`Rejected`, bắt buộc `adminNote`), **không** khóa lại trạng thái `Available` của Manager nếu đã checkout.
     - Nếu `approve == false` ở `ExtensionRequest`: lưu `ReviewStatus = Rejected`, bắt buộc `adminNote`, giữ nguyên `CurrentFlightDeadlineAt`, phát notice cho `MANAGER`.
-- [ ] **Step 3**: Gắn **2 chốt chặn cứng vượt deadline (Hard Gates)** (Review Focus #5):
+- [x] **Step 3**: Gắn **2 chốt chặn cứng vượt deadline (Hard Gates)** (Review Focus #5):
   1. **Khi đề xuất / đổi lịch bay / bay lại** (`ProposeSurveyAppointmentCommandHandler`, `SurveyCaptureExecutionCoordinator.CreateQualityReflightAsync`, `ScheduleDiseaseCaptureAsync`, `RescheduleDiseaseCaptureAsync`):
      - Nếu `proposedEndAt > assignment.CurrentFlightDeadlineAt` (hoặc `now > assignment.CurrentFlightDeadlineAt`) → **CHẶN CỨNG** trả `409 MANAGER_FLIGHT_DEADLINE_EXCEEDED` kèm `extensions: { currentFlightDeadlineAt, deadlineLocalDate }` (Manager bắt buộc gửi `ExtensionRequest` kèm lý do + bằng chứng ảnh/PDF MinIO và được **Admin duyệt gia hạn** trước khi đặt lịch vượt hạn!).
   2. **Khi Manager Checkout (`ManagerOrderAssignmentCoordinator.CheckoutOrderAsync`) — Cách 1 (Hậu kiểm)**:
      - Nếu `now > assignment.CurrentFlightDeadlineAt`: kiểm tra đã tồn tại ít nhất 1 `ManagerFlightDeadlineOverrun` thuộc `assignment.Id` có `EvidenceReference` hợp lệ trên MinIO và `ReviewStatus != Rejected` chưa; nếu chưa → **CHẶN CỨNG** trả `409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED` kèm `extensions: { currentFlightDeadlineAt, overdueHours }`.
      - Ngay khi Manager đã nộp `OverrunExplanation` (lý do + bằng chứng MinIO xác thực, `ReviewStatus = PendingAdminReview`) → cho phép bấm **Checkout về `Available` ngay**, đồng thời giữ bản ghi đó trong hàng đợi **Admin hậu kiểm** (`GET /api/v3/system-admin/survey-orders/{orderId}/deadline-overruns`).
-- [ ] **Step 4**: Expose endpoints:
+- [x] **Step 4**: Expose endpoints:
   - Trên `V3SystemManagerSurveyOrdersController` (policy `SystemManager`):
     - `POST /api/v3/system-manager/survey-orders/{orderId:guid}/deadline-overrun-evidence` (`multipart/form-data`)
     - `POST /api/v3/system-manager/survey-orders/{orderId:guid}/deadline-overruns`
@@ -623,8 +623,8 @@
     - `GET /api/v3/system-admin/survey-orders/{orderId:guid}/deadline-overruns`
     - `POST /api/v3/system-admin/survey-orders/{orderId:guid}/deadline-overruns/{overrunId:guid}/decide`
     - `GET /api/v3/system-admin/survey-orders/{orderId:guid}/deadline-overruns/{overrunId:guid}/evidence-url`
-- [ ] **Step 5**: Viết unit tests (`ManagerFlightDeadlineTests.cs`) cho `ManagerFlightDeadlinePolicy`, `ManagerFlightDeadlineCalculator` (biên `23:59:59 GMT+7`), và Review Focus #5.
-- [ ] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
+- [x] **Step 5**: Viết unit tests (`ManagerFlightDeadlineTests.cs`) cho `ManagerFlightDeadlinePolicy`, `ManagerFlightDeadlineCalculator` (biên `23:59:59 GMT+7`), và Review Focus #5.
+- [x] **Step 6**: Chạy `dotnet build backend/AgriDrone.sln --no-restore --nologo` → Xác nhận `0 Warning, 0 Error`.
 
 ---
 
@@ -636,19 +636,19 @@
   - `GetManagerScheduleDetailAsync(Guid managerProfileId, CancellationToken) -> Task<SystemManagerScheduleDetailView?>`
   - `GetMyScheduleAsync(Guid actorUserId, CancellationToken) -> Task<SystemManagerScheduleDetailView?>`
 
-- [ ] **Step 1**: Tạo `ISystemManagerScheduleQueries` (trong `IntegrationContracts/Surveys/`) và implement `SystemManagerScheduleQueries` (trong `AgriDrone.Database/Surveys/`, đăng ký DI):
+- [x] **Step 1**: Tạo `ISystemManagerScheduleQueries` (trong `IntegrationContracts/Surveys/`) và implement `SystemManagerScheduleQueries` (trong `AgriDrone.Database/Surveys/`, đăng ký DI):
   - **`GetManagerAvailabilityBoardAsync`**:
     - Hỗ trợ lọc theo `Availability` (`AVAILABLE`/`BUSY`/`UNAVAILABLE`), `OnlyAssignable` (`bool?`), `HasOverdueDeadline` (`bool?`), `Search` (tên/email/SĐT).
     - Trả đầy đủ: `ProfileId`, `UserId`, `FullName`, `Email`, `Phone`, `ProfileStatus`, `Availability`, `CanBeAssignedNewOrder` (`bool`), `AssignmentBlockReason` (`null` | `PROFILE_SUSPENDED` | `PROFILE_UNAVAILABLE` | `BUSY_WITH_ACTIVE_ORDER_WITHIN_DEADLINE` | `BUSY_WITH_OVERDUE_ORDER_PENDING_CHECKOUT`), và `ActiveAssignmentSummary` (`OrderId`, `OrderNumber`, `TenantName`, `FarmName`, `OrderStatus`, `AssignmentStatus`, `AcceptedAt`, `FlightDeadlineDays`, `CurrentFlightDeadlineAt`, `DeadlineLocalDate`, `IsOverdue`, `HasPendingOverrunReview`, `CurrentAppointmentStartAt`, `CurrentAppointmentEndAt`, `CurrentAppointmentStatus`).
   - **`GetManagerScheduleDetailAsync` & `GetMyScheduleAsync`**:
     - Trả thông tin hồ sơ, `Availability`, `CanBeAssignedNewOrder`, `AssignmentBlockReason`, chi tiết đầy đủ đơn đang giữ chưa checkout (gồm lịch bay hiện tại `SurveyAppointment`, `CaptureAttempt`/`DroneMission`/`DroneCode`, toàn bộ mốc deadline `InitialFlightDeadlineAt`/`CurrentFlightDeadlineAt`, `IsOverdue`, cờ `CanCheckout` + `CheckoutBlockReason`, danh sách `DeadlineOverruns`), và tối đa 10 đơn đã checkout gần nhất để Admin theo dõi lịch sử đúng hạn.
-- [ ] **Step 2**: Tạo controller mới `V3SystemAdminManagerSchedulesController.cs` (`[Route("api/v3/system-admin/managers")]`, `[Authorize(Policy = AccessAuthorizationPolicies.SystemAdmin)]`):
+- [x] **Step 2**: Tạo controller mới `V3SystemAdminManagerSchedulesController.cs` (`[Route("api/v3/system-admin/managers")]`, `[Authorize(Policy = AccessAuthorizationPolicies.SystemAdmin)]`):
   - `GET /api/v3/system-admin/managers/availability`
   - `GET /api/v3/system-admin/managers/{profileId:guid}/schedule`
-- [ ] **Step 3**: Thêm `GET /api/v3/system-manager/survey-orders/my-schedule` (hoặc trên `SystemManagerWorkController` tại `GET /api/system-manager/schedule`, policy `SystemManager`) để Manager xem trạng thái `Busy`/`Available`, deadline đơn đang giữ và điều kiện Checkout.
-- [ ] **Step 4**: Bổ sung các trường `AssignmentStatus`, `AcceptedAt`, `CheckedOutAt`, `FlightDeadlineDays`, `CurrentFlightDeadlineAt`, `IsDeadlineOverdue`, `CanCheckout` vào `SystemManagerSurveyOrderQueries.cs` (`GET /api/system-manager/survey-orders`) và `V3SystemAdminSurveyOrderQueries.cs` (`GET /api/v3/system-admin/survey-orders/{orderId}`).
-- [ ] **Step 5**: Cập nhật `docs/contracts/survey-business-v3.md`, `docs/testing/v3-business-acceptance.md` (bổ sung ca nghiệm thu `V3-T61`–`V3-T70` cho 5 nhóm nghiệp vụ này để chạy ở V3-10), và `PROJECT_MEMORY.md`.
-- [ ] **Step 6**: Chạy build tổng cuối cùng:
+- [x] **Step 3**: Thêm `GET /api/v3/system-manager/survey-orders/my-schedule` (hoặc trên `SystemManagerWorkController` tại `GET /api/system-manager/schedule`, policy `SystemManager`) để Manager xem trạng thái `Busy`/`Available`, deadline đơn đang giữ và điều kiện Checkout.
+- [x] **Step 4**: Bổ sung các trường `AssignmentStatus`, `AcceptedAt`, `CheckedOutAt`, `FlightDeadlineDays`, `CurrentFlightDeadlineAt`, `IsDeadlineOverdue`, `CanCheckout` vào `SystemManagerSurveyOrderQueries.cs` (`GET /api/system-manager/survey-orders`) và `V3SystemAdminSurveyOrderQueries.cs` (`GET /api/v3/system-admin/survey-orders/{orderId}`).
+- [x] **Step 5**: Cập nhật `docs/contracts/survey-business-v3.md`, `docs/testing/v3-business-acceptance.md` (bổ sung ca nghiệm thu `V3-T61`–`V3-T70` cho 5 nhóm nghiệp vụ này để chạy ở V3-10), và `PROJECT_MEMORY.md`.
+- [x] **Step 6**: Chạy build tổng cuối cùng:
   ```bash
   dotnet build backend/AgriDrone.sln --no-restore --nologo
   ```

@@ -29,6 +29,12 @@ public interface ISurveyApprovalProvisioningPort
     Task<Result<SurveyApprovalOwnerInvitation>> StageOwnerInvitationAsync(
         StageSurveyApprovalOwnerInvitation request,
         CancellationToken cancellationToken = default);
+
+    Task<Result> MarkManagerBusyAsync(
+        Guid systemManagerProfileId,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Success());
 }
 
 public sealed record StageSurveyApprovalTenant(

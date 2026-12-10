@@ -123,6 +123,15 @@ internal sealed class ProposeSurveyAppointmentCommandHandler(
         }
 
         if (command.Purpose == SurveyAppointmentPurpose.Capture &&
+            state.ActiveAssignmentCurrentFlightDeadlineAt is { } flightDeadlineAt &&
+            (proposedAt > flightDeadlineAt || command.ProposedEndAt > flightDeadlineAt))
+        {
+            return Result.Failure<ProposeSurveyAppointmentResponse>(
+                ManagerFlightDeadlineErrors.DeadlineExceeded(
+                    $"Thời gian hẹn bay khảo sát vượt quá hạn hoàn thành lịch bay của Manager ({flightDeadlineAt:O}). Vui lòng gửi báo cáo xin gia hạn hạn bay với Admin."));
+        }
+
+        if (command.Purpose == SurveyAppointmentPurpose.Capture &&
             state.LatestPreflightPostponedStartAt is { } postponedStartAt &&
             TimeZoneInfo.ConvertTime(command.ProposedStartAt, SurveyAppointmentWindow.OperationsTimeZone).Date <=
                 TimeZoneInfo.ConvertTime(postponedStartAt, SurveyAppointmentWindow.OperationsTimeZone).Date)

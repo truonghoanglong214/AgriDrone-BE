@@ -26,6 +26,7 @@ public static class DependencyInjection
             MinioStorageOptionsValidator>();
 
         services.AddSingleton<AgriDrone.SharedKernel.Application.Abstractions.IRefundEvidenceStorage, RefundEvidenceStorage>();
+        services.AddSingleton<AgriDrone.SharedKernel.Application.Abstractions.IManagerDeadlineEvidenceStorage, ManagerDeadlineEvidenceStorage>();
 
         services.TryAddSingleton<TimeProvider>(
             TimeProvider.System);

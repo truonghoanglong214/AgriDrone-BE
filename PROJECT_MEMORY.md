@@ -2,7 +2,7 @@
 
 **Repository**: `D:\Project\ProjectMonHoc\DoAn\AgriDrone`  
 **Current Active Branch**: `LongTH`  
-**Last Updated**: 2026-12-01
+**Last Updated**: 2026-12-09
 **Tech Stack**: .NET 10, C# 14, Clean Architecture, Entity Framework Core, PostgreSQL 17 + PostGIS 3.5, NetTopologySuite, RabbitMQ 4.2.7, Redis 8.8.1, MinIO.
 
 ---
@@ -185,6 +185,13 @@ Các hạng mục cốt lõi đã hoàn thành trong V3-05A & V3-05B:
      - **Tách phát hành `ClaimPolicy` khỏi kích hoạt**: `PublishClaimPolicyCommandHandler` bỏ `latestPolicy.CloseAt(now)` khi publish bản mới để bundle đang kích hoạt vẫn tham chiếu được policy cũ trong lúc Admin chuẩn bị bundle mới; nối quy trình publish bundle + activation.
      - **Hợp đồng tra hạn & Kiểm thử**: Cập nhật `TenantOwnerSurveyOrdersController` và `docs/operations/quality-refund-api-flow.md` (`canReport`, `deadlineExclusive`, `v3PublicationId`, quy tắc 7 ngày Legacy); bổ sung unit/architecture/integration tests (`AdminPublishCommercialPolicyTests.cs`, `PublicCatalogueV3Tests.cs`, `SurveyApprovalV3Tests.cs`, `VersionedCommercialPolicyTests.cs`, `SurveyV3ApiEndpointTests.cs`, `V3QualityRefundAndSettlementIntegrationTests.cs`) và bàn giao ca `V3-T58`–`V3-T60` trong `docs/testing/v3-business-acceptance.md`.
    - **Kiểm chứng**: Theo ghi nhận kế hoạch, build `dotnet build backend/AgriDrone.sln --no-restore --nologo` trong image `.NET 10` đạt 0 Warning, 0 Error; toàn bộ ca tích hợp/nghiệm thu (`V3-T55`–`V3-T60`) và áp migration chạy tập trung tại **V3-10**.
+14. **Tinh chỉnh 5 nhóm nghiệp vụ V3 cốt lõi (Waves 1–5 — 2026-12-09 — Code Done, Deferred Test to V3-10)**:
+   - **Kế hoạch triển khai**: `docs/superpowers/plans/2026-12-09-business-workflows-refinement-plan.md`.
+   - **Wave 1 (VN Phone & Activation Auto-Fill)**: Chuẩn hóa SĐT Việt Nam (10–11 chữ số, raw `<= 15`, quy đổi `+84`/`84` -> `0`); bổ sung `PresetFullName` & `PresetPhone` trên `TenantInvitation` (Migration `20261209010000`) để khách `NewCustomer` chỉ cần đặt mật khẩu khi kích hoạt.
+   - **Wave 2 (Auto-Gen `TEN-...` & Anti-Duplicate)**: Bỏ bắt buộc nhập `tenantCode` khi submit public survey request; tự sinh mã doanh nghiệp duy nhất khi duyệt đơn; chặn trùng email (`409`) và gắn cảnh báo trùng tên công ty chuẩn hóa cho Admin (Migration `20261209020000`).
+   - **Wave 3 (100% Vietnamese Emails)**: 14/14 email templates xuất tiếng Việt UTF-8 theo múi giờ `Asia/Ho_Chi_Minh` (`GMT+7`); bổ sung 9 templates mới & nối Outbox trên 11 điểm phát sự kiện, có fallback người nhận từ `survey_requests`.
+   - **Wave 4 (Manager Availability & Checkout Flow)**: Mở rộng `SystemManagerAvailabilityStatus.Busy` (`20261209030000`), vá các truy vấn từng lọc cứng `'AVAILABLE'`; tạo bảng `survey_order_manager_assignments` (`20261209040000`) với các thao tác `Accept`, `Decline`, `Checkout` dưới khóa ADR 0020 Rank 1 -> Rank 2; giải phóng về `Available` khi `Checkout`, `Decline`, `Reassign` hoặc hủy đơn.
+   - **Wave 5 (Manager Flight Deadline Policy, Overruns MinIO & Schedule Board)**: Thêm `ManagerFlightDeadlinePolicy` & `ManagerFlightDeadlineOverrun` (Migration `20261209050000`); fail-closed `409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED` khi duyệt/gán đơn nếu chưa cấu hình policy; tích hợp kho minh chứng MinIO `ManagerDeadlineEvidenceStorage` (`<= 5 MB`, PNG/JPEG/PDF), chặn cứng hẹn bay/re-flight/màn bệnh vượt hạn (`409 MANAGER_FLIGHT_DEADLINE_EXCEEDED`), chặn checkout quá hạn chưa có giải trình MinIO (`409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED`) nhưng cho phép checkout hậu kiểm sau khi đã nộp `OverrunExplanation`; bổ sung API Admin Policy, Admin Availability Board (`GET /api/v3/system-admin/managers/availability`, `/{profileId}/schedule`), Manager Schedule (`GET /api/v3/system-manager/survey-orders/my-schedule`), unit tests (`ManagerFlightDeadlineTests.cs`), và ca nghiệm thu `V3-T61`–`V3-T70` chờ chạy tại **V3-10**.
 
 ---
 

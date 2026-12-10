@@ -1319,5 +1319,78 @@ internal static class CrossModuleRelationshipConfiguration
             .IsRequired(false)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_survey_payments_invalidated_by");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(assignment => assignment.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_manager_profile");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<Tenant>()
+            .WithMany()
+            .HasForeignKey(assignment => assignment.TenantId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_tenant");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<Farm>()
+            .WithMany()
+            .HasForeignKey(assignment => new { assignment.FarmId, assignment.TenantId })
+            .HasPrincipalKey(farm => new { farm.Id, farm.TenantId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_farm");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(assignment => assignment.AssignedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_assigned_by");
+
+        modelBuilder.Entity<ManagerFlightDeadlinePolicy>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(policy => policy.CreatedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_policies_created_by");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<Tenant>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.TenantId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_tenant");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<Farm>()
+            .WithMany()
+            .HasForeignKey(overrun => new { overrun.FarmId, overrun.TenantId })
+            .HasPrincipalKey(farm => new { farm.Id, farm.TenantId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_farm");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_manager_profile");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.SubmittedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_submitted_by");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.ReviewedBy)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_reviewed_by");
     }
 }

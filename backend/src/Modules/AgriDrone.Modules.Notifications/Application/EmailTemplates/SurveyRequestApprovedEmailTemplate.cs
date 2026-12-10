@@ -23,6 +23,18 @@ internal sealed class SurveyRequestApprovedEmailTemplate : IEmailTemplate
             EmailTemplateVariables.Optional(variables, EmailTemplateVariableKeys.IsNewCustomer),
             "true",
             StringComparison.OrdinalIgnoreCase);
+        var flightDeadlineRaw = EmailTemplateVariables.Optional(variables, EmailTemplateVariableKeys.FlightDeadlineAt);
+        var flightDeadlineDisplay = flightDeadlineRaw is null
+            ? null
+            : VietnameseEmailFormatting.FormatTimestampOrRaw(flightDeadlineRaw);
+
+        var flightDeadlineHtml = flightDeadlineDisplay is null
+            ? string.Empty
+            : $"<div><strong>Hạn hoàn thành lịch bay dự kiến:</strong> {VietnameseEmailFormatting.EncodeHtml(flightDeadlineDisplay)}</div>";
+
+        var flightDeadlineText = flightDeadlineDisplay is null
+            ? string.Empty
+            : $"{Environment.NewLine}Hạn hoàn thành lịch bay dự kiến: {flightDeadlineDisplay}";
 
         var activationNoteHtml = isNewCustomer
             ? """
@@ -47,6 +59,7 @@ internal sealed class SurveyRequestApprovedEmailTemplate : IEmailTemplate
                 <div><strong>Trang trại:</strong> {VietnameseEmailFormatting.EncodeHtml(farmName)}</div>
                 <div><strong>Dịch vụ:</strong> {VietnameseEmailFormatting.EncodeHtml(serviceName)}</div>
                 <div><strong>Tiền đặt cọc dự kiến:</strong> {VietnameseEmailFormatting.EncodeHtml(depositDisplay)}</div>
+                {flightDeadlineHtml}
             </div>
             {activationNoteHtml}
             <p>Quản lý vận hành sẽ sớm đề xuất lịch bay khảo sát phù hợp để bạn xác nhận trên hệ thống AgriDrone.</p>
@@ -63,7 +76,7 @@ internal sealed class SurveyRequestApprovedEmailTemplate : IEmailTemplate
                 $"Yêu cầu khảo sát {requestNumber} đã được phê duyệt và tạo thành đơn hàng {orderNumber}.{Environment.NewLine}" +
                 $"Trang trại: {farmName}{Environment.NewLine}" +
                 $"Dịch vụ: {serviceName}{Environment.NewLine}" +
-                $"Tiền đặt cọc dự kiến: {depositDisplay}{activationNoteText}{Environment.NewLine}" +
+                $"Tiền đặt cọc dự kiến: {depositDisplay}{flightDeadlineText}{activationNoteText}{Environment.NewLine}" +
                 "Quản lý vận hành sẽ sớm đề xuất lịch bay khảo sát để bạn xác nhận trên hệ thống AgriDrone.",
             MessageId: messageId);
     }

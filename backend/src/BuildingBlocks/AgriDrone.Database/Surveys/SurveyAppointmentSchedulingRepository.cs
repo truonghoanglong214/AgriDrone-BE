@@ -42,6 +42,19 @@ internal sealed class SurveyAppointmentSchedulingRepository(
         var order = await context.SurveyOrders.SingleAsync(
             item => item.Id == surveyOrderId,
             cancellationToken);
+
+        if (purpose == SurveyAppointmentPurpose.Capture &&
+            await HasUnacceptedManagerAssignmentAsync(surveyOrderId, cancellationToken))
+        {
+            return Result.Failure<SurveyAppointmentManagerState>(
+                AppError.Conflict(
+                    "MANAGER_ACCEPTANCE_REQUIRED",
+                    "Manager must accept the assigned order before proposing a flight appointment."));
+        }
+
+        var activeFlightDeadlineAt = purpose == SurveyAppointmentPurpose.Capture
+            ? await GetActiveAssignmentFlightDeadlineAsync(surveyOrderId, cancellationToken)
+            : null;
         var appointments = await context.SurveyAppointments
             .FromSqlInterpolated($$"""
                 SELECT appointment.*, appointment.xmin
@@ -85,7 +98,8 @@ internal sealed class SurveyAppointmentSchedulingRepository(
             appointments.SingleOrDefault(),
             latestAppointments.SingleOrDefault(),
             managerProfileId.Value,
-            latestPreflightPostponedStartAt));
+            latestPreflightPostponedStartAt,
+            activeFlightDeadlineAt));
     }
 
     public async Task<Result<SurveyAppointmentOwnerState>>
@@ -209,13 +223,49 @@ internal sealed class SurveyAppointmentSchedulingRepository(
               AND app_user.id = @actor_id
               AND app_user.status = 'ACTIVE'::system.user_status
               AND profile.status = 'ACTIVE'::system.system_manager_profile_status
-              AND profile.availability = 'AVAILABLE'::system.system_manager_availability_status
             FOR SHARE OF farm, profile, app_user
             """,
             Id("order_id", surveyOrderId),
             Id("actor_id", actorUserId));
         var value = await command.ExecuteScalarAsync(cancellationToken);
         return value is Guid id ? id : null;
+    }
+
+    private Task<bool> HasUnacceptedManagerAssignmentAsync(
+        Guid surveyOrderId,
+        CancellationToken cancellationToken) => ExistsAsync(
+            """
+            SELECT assignment.id
+            FROM survey.survey_order_manager_assignments AS assignment
+            WHERE assignment.survey_order_id = @order_id
+              AND assignment.status = 'ASSIGNED'::system.survey_order_manager_assignment_status
+            FOR SHARE OF assignment
+            """,
+            cancellationToken,
+            Id("order_id", surveyOrderId));
+
+    private async Task<DateTimeOffset?> GetActiveAssignmentFlightDeadlineAsync(
+        Guid surveyOrderId,
+        CancellationToken cancellationToken)
+    {
+        await using var command = CreateCommand(
+            """
+            SELECT assignment.current_flight_deadline_at
+            FROM survey.survey_order_manager_assignments AS assignment
+            WHERE assignment.survey_order_id = @order_id
+              AND assignment.status IN (
+                'ASSIGNED'::system.survey_order_manager_assignment_status,
+                'ACCEPTED'::system.survey_order_manager_assignment_status)
+            FOR SHARE OF assignment
+            """,
+            Id("order_id", surveyOrderId));
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+        return value switch
+        {
+            DateTimeOffset dto => dto,
+            DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)),
+            _ => null
+        };
     }
 
     private Task<bool> HasOwnerAccessAsync(

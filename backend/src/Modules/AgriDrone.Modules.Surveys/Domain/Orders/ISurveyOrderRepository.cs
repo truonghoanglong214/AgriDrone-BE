@@ -18,4 +18,6 @@ public interface ISurveyOrderRepository
     void AddDepositObligation(SurveyDepositObligation obligation);
 
     void AddStateHistory(OrderStateHistory history);
+
+    void AddManagerAssignment(SurveyOrderManagerAssignment assignment) { }
 }

@@ -85,6 +85,14 @@ public interface ISurveyApprovalReferenceQueries
         string applicantEmail,
         DateTimeOffset evaluatedAt,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads and shares-locks the active ManagerFlightDeadlinePolicy (Rank 0).
+    /// Returns null if none is configured so approval fails closed.
+    /// </summary>
+    Task<SurveyApprovalFlightDeadlinePolicyReference?>
+        GetActiveManagerFlightDeadlinePolicyForApprovalAsync(
+            CancellationToken cancellationToken = default);
 }
 
 public sealed record SurveyApprovalServiceReference(
@@ -142,3 +150,12 @@ public sealed record SurveyApprovalPreviousOrderReference(
     Guid? FarmBaseMapVersionId,
     string? LabelDatasetVersion,
     string? AnnotationRuleVersion);
+
+public sealed record SurveyApprovalFlightDeadlinePolicyReference(
+    Guid PolicyId,
+    int VersionNumber,
+    int DefaultDeadlineDays,
+    int MinAllowedDeadlineDays,
+    int MaxAllowedDeadlineDays,
+    bool AllowPerOrderOverride,
+    string TimeZoneId);

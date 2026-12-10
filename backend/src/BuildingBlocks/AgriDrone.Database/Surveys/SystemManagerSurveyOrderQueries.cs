@@ -10,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace AgriDrone.Database.Surveys;
 
 internal sealed class SystemManagerSurveyOrderQueries(
-    AgriDroneSchemaDbContext context) : ISystemManagerSurveyOrderQueries
+    AgriDroneSchemaDbContext context,
+    TimeProvider? timeProvider = null) : ISystemManagerSurveyOrderQueries
 {
     private const int MaximumPageSize = 100;
 
@@ -44,6 +45,7 @@ internal sealed class SystemManagerSurveyOrderQueries(
                 assignment.SystemManagerProfileId == managerProfile.Id &&
                 assignment.EndedAt == null);
 
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var currentAppointments = SelectCurrentAppointments(context.Set<SurveyOrder>().AsNoTracking());
         var orders =
             from order in context.Set<SurveyOrder>().AsNoTracking()
@@ -57,11 +59,22 @@ internal sealed class SystemManagerSurveyOrderQueries(
             join appointment in currentAppointments
                 on order.Id equals appointment.SurveyOrderId into appointments
             from currentAppointment in appointments.DefaultIfEmpty()
+            join managerAssignment in context.Set<SurveyOrderManagerAssignment>().AsNoTracking()
+                on order.CurrentManagerAssignmentId equals managerAssignment.Id into managerAssignments
+            from currentManagerAssignment in managerAssignments.DefaultIfEmpty()
             where farm.DeletedAt == null &&
                 (order.AssignedSystemManagerProfileId == managerProfile.Id ||
                  order.AssignedSystemManagerProfileId == null &&
                  assignments.Any(assignment => assignment.TenantId == order.TenantId && assignment.FarmId == order.FarmId))
-            select new { Order = order, SurveyRequest = surveyRequest, Farm = farm, Service = service, CurrentAppointment = currentAppointment };
+            select new
+            {
+                Order = order,
+                SurveyRequest = surveyRequest,
+                Farm = farm,
+                Service = service,
+                CurrentAppointment = currentAppointment,
+                ManagerAssignment = currentManagerAssignment
+            };
 
         if (filter.Status.HasValue)
         {
@@ -98,7 +111,38 @@ internal sealed class SystemManagerSurveyOrderQueries(
                 row.CurrentAppointment == null ? null : row.CurrentAppointment.ProposedEndAt,
                 row.SurveyRequest.PreferredStartAt,
                 row.SurveyRequest.PreferredEndAt,
-                row.CurrentAppointment == null ? null : row.CurrentAppointment.RescheduleReason))
+                row.CurrentAppointment == null ? null : row.CurrentAppointment.RescheduleReason,
+                row.ManagerAssignment == null ? null : (SurveyOrderManagerAssignmentStatus?)row.ManagerAssignment.Status,
+                row.ManagerAssignment == null ? null : row.ManagerAssignment.AcceptedAt,
+                row.ManagerAssignment == null ? null : row.ManagerAssignment.CheckedOutAt,
+                row.ManagerAssignment == null ? null : row.ManagerAssignment.FlightDeadlineDays,
+                row.ManagerAssignment == null ? null : row.ManagerAssignment.CurrentFlightDeadlineAt,
+                row.ManagerAssignment != null &&
+                row.ManagerAssignment.CurrentFlightDeadlineAt.HasValue &&
+                now > row.ManagerAssignment.CurrentFlightDeadlineAt.Value,
+                row.ManagerAssignment != null &&
+                row.ManagerAssignment.Status == SurveyOrderManagerAssignmentStatus.Accepted &&
+                (row.Order.Status == SurveyOrderStatus.AwaitingInputReview ||
+                 row.Order.Status == SurveyOrderStatus.AwaitingProcessing ||
+                 row.Order.Status == SurveyOrderStatus.Processing ||
+                 row.Order.Status == SurveyOrderStatus.AwaitingSettlement ||
+                 row.Order.Status == SurveyOrderStatus.Completed ||
+                 row.Order.Status == SurveyOrderStatus.Cancelled) &&
+                (!row.ManagerAssignment.CurrentFlightDeadlineAt.HasValue ||
+                 now <= row.ManagerAssignment.CurrentFlightDeadlineAt.Value ||
+                 context.Set<ManagerFlightDeadlineOverrun>().Any(ov =>
+                     ov.AssignmentId == row.ManagerAssignment.Id &&
+                     ov.Kind == ManagerDeadlineOverrunKind.OverrunExplanation &&
+                     ov.DeadlineAtSubmissionUtc == row.ManagerAssignment.CurrentFlightDeadlineAt.Value &&
+                     ov.ReviewStatus != ManagerDeadlineOverrunReviewStatus.Rejected)) &&
+                !context.Set<CaptureAttempt>().Any(ca =>
+                    ca.OrderId == row.Order.Id &&
+                    (ca.Status == CaptureAttemptStatus.Planned ||
+                     ca.Status == CaptureAttemptStatus.PreflightReady ||
+                     ca.Status == CaptureAttemptStatus.InFlight ||
+                     ca.Status == CaptureAttemptStatus.AwaitingUpload ||
+                     ca.Status == CaptureAttemptStatus.ReflightRequired ||
+                     ca.Status == CaptureAttemptStatus.FlightFailed))))
             .ToPagedResultAsync(page, cancellationToken);
     }
 

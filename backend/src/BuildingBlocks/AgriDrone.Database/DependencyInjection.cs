@@ -63,10 +63,14 @@ public static class DependencyInjection
             SurveyOrderCaptureContextV5Query>();
         services.AddScoped<IActiveCaptureAssignmentGuard,
             ActiveCaptureAssignmentGuard>();
+        services.AddScoped<IActiveManagerAssignmentGuard,
+            ActiveCaptureAssignmentGuard>();
         services.TryAddSingleton<ISurveyCaptureExecutionProbe,
             NoopSurveyCaptureExecutionProbe>();
         services.AddScoped<ISurveyCaptureExecutionCoordinator,
             SurveyCaptureExecutionCoordinator>();
+        services.AddScoped<IManagerOrderAssignmentCoordinator,
+            ManagerOrderAssignmentCoordinator>();
         services.AddScoped<SurveyResultReviewTransaction>();
         services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Results.ISurveyResultReviewTransaction>(
             provider => provider.GetRequiredService<SurveyResultReviewTransaction>());
@@ -77,6 +81,8 @@ public static class DependencyInjection
         services.AddScoped<ISystemManagerOrderAssignmentQuery, SystemManagerOrderAssignmentQuery>();
         services.AddScoped<ISystemManagerSurveyOrderQueries,
             SystemManagerSurveyOrderQueries>();
+        services.AddScoped<ISystemManagerScheduleQueries,
+            SystemManagerScheduleQueries>();
         services.AddScoped<IV3TenantOwnerSurveyOrderQueries, V3TenantOwnerSurveyOrderQueries>();
         services.AddScoped<IV3SystemAdminSurveyOrderQueries, V3SystemAdminSurveyOrderQueries>();
         services.AddScoped<ISurveyCaptureAttemptQueries,
@@ -95,6 +101,7 @@ public static class DependencyInjection
         services.AddScoped<WebNotificationStore>();
         services.AddScoped<IWebNotificationStore>(provider => provider.GetRequiredService<WebNotificationStore>());
         services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();
+        services.AddScoped<IManagerFlightDeadlineOverrunCoordinator, ManagerFlightDeadlineOverrunCoordinator>();
         services.TryAddScoped<IV3ResultReleaseProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3FinancialLedgerFactsReader,
