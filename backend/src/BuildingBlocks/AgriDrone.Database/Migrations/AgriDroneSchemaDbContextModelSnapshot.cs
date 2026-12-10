@@ -71,6 +71,8 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_member_role", new[] { "MANAGER", "WORKER" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "finding_source", new[] { "AI", "MANUAL" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "general_status", new[] { "ACTIVE", "INACTIVE" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "manager_deadline_overrun_kind", new[] { "EXTENSION_REQUEST", "OVERRUN_EXPLANATION" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "manager_deadline_overrun_review_status", new[] { "PENDING_ADMIN_REVIEW", "APPROVED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "map_version_status", new[] { "DRAFT", "CONFIRMED", "SUPERSEDED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "match_strategy", new[] { "GPS_ONLY", "GRID_ASSISTED", "MANUAL" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "media_storage_status", new[] { "ACTIVE", "ARCHIVED", "DELETE_PENDING", "DELETED", "DELETE_FAILED" });
@@ -95,6 +97,7 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_appointment_purpose", new[] { "BASELINE_MAPPING", "PAID_SERVICE", "CAPTURE", "DISEASE_CAPTURE" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_appointment_status", new[] { "PROPOSED", "CONFIRMED", "RESCHEDULE_REQUESTED", "CANCELLED", "SUPERSEDED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_deposit_obligation_status", new[] { "PENDING", "SATISFIED", "CANCELLED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_order_manager_assignment_status", new[] { "ASSIGNED", "ACCEPTED", "REJECTED", "CHECKED_OUT", "REASSIGNED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_order_status", new[] { "PENDING_BOUNDARY_VERIFICATION", "AWAITING_BASELINE_APPOINTMENT", "AWAITING_BASELINE_DEPOSIT", "AWAITING_BOUNDARY_CAPTURE", "BASELINE_READY", "BASELINE_IN_PROGRESS", "AWAITING_BASELINE_REVIEW", "AWAITING_PRICING", "AWAITING_PAID_APPOINTMENT", "AWAITING_PAYMENT", "READY_FOR_PAID_SERVICE", "IN_PROGRESS", "PENDING_REVIEW", "COMPLETED", "CANCELLED", "AWAITING_APPOINTMENT", "AWAITING_DEPOSIT", "READY_FOR_CAPTURE", "CAPTURING", "AWAITING_CAPTURE_UPLOAD", "AWAITING_INPUT_REVIEW", "AWAITING_PROCESSING", "PROCESSING", "AWAITING_REFLIGHT_DECISION", "AWAITING_SETTLEMENT" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_payment_status", new[] { "PENDING", "PROCESSING", "PAID", "FAILED", "REFUNDED", "ADJUSTMENT_REQUIRED", "INVALIDATED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_pole_count_source", new[] { "BASELINE_PUBLICATION", "CURRENT_PUBLISHED_INVENTORY" });
@@ -107,7 +110,7 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_scope_type", new[] { "FARM_WIDE", "ZONES" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_service_status", new[] { "EXPERIMENTAL", "ACTIVE", "RETIRED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_service_type", new[] { "PLANT_HEALTH", "HARVEST_READINESS" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "system_manager_availability_status", new[] { "AVAILABLE", "UNAVAILABLE" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "system_manager_availability_status", new[] { "AVAILABLE", "BUSY", "UNAVAILABLE" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "system_manager_profile_status", new[] { "ACTIVE", "SUSPENDED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "tenant_invitation_purpose", new[] { "MEMBERSHIP", "OWNER_PROVISIONING" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "tenant_invitation_status", new[] { "PENDING", "ACCEPTED", "REVOKED", "EXPIRED" });
@@ -8087,6 +8090,242 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlineOverrun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("ApprovedExtensionDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_extension_days");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignment_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("DeadlineAtSubmissionUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline_at_submission_utc");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<string>("EvidenceSummary")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("evidence_summary");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<ManagerDeadlineOverrunKind>("Kind")
+                        .HasColumnType("system.manager_deadline_overrun_kind")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("NewFlightDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("new_flight_deadline_at");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<int>("OverdueDurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("overdue_duration_minutes");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<string>("ReasonDescription")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason_description");
+
+                    b.Property<int?>("RequestedExtensionDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_extension_days");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_note");
+
+                    b.Property<ManagerDeadlineOverrunReviewStatus>("ReviewStatus")
+                        .HasColumnType("system.manager_deadline_overrun_review_status")
+                        .HasColumnName("review_status");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_manager_flight_deadline_overruns");
+
+                    b.HasIndex("ReviewedBy");
+
+                    b.HasIndex("SubmittedBy");
+
+                    b.HasIndex("SystemManagerProfileId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("AssignmentId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_mgr_deadline_overruns_operation");
+
+                    b.HasIndex("AssignmentId", "ReviewStatus")
+                        .HasDatabaseName("ix_mgr_deadline_overruns_assignment_status");
+
+                    b.HasIndex("FarmId", "TenantId");
+
+                    b.HasIndex("SurveyOrderId", "ReviewStatus")
+                        .HasDatabaseName("ix_mgr_deadline_overruns_order_status");
+
+                    b.ToTable("manager_flight_deadline_overruns", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_mgr_deadline_overruns_extension_days", "(requested_extension_days IS NULL OR requested_extension_days BETWEEN 1 AND 90) AND (approved_extension_days IS NULL OR approved_extension_days BETWEEN 1 AND 180)");
+
+                            t.HasCheckConstraint("ck_mgr_deadline_overruns_overdue_nonnegative", "overdue_duration_minutes >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllowPerOrderOverride")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_per_order_override");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("DefaultDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_deadline_days");
+
+                    b.Property<DateTimeOffset>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_to");
+
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<int>("MaxAllowedDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_allowed_deadline_days");
+
+                    b.Property<int>("MinAllowedDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_allowed_deadline_days");
+
+                    b.Property<Guid?>("PredecessorVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("predecessor_version_id");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("time_zone_id");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_manager_flight_deadline_policies");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("EffectiveFrom")
+                        .IsDescending()
+                        .HasDatabaseName("ix_mgr_deadline_policies_effective");
+
+                    b.HasIndex("EffectiveTo")
+                        .IsUnique()
+                        .HasDatabaseName("uq_mgr_deadline_policies_one_active")
+                        .HasFilter("effective_to IS NULL")
+                        .HasAnnotation("Npgsql:NullsDistinct", false);
+
+                    b.HasIndex("PredecessorVersionId");
+
+                    b.HasIndex("VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_mgr_deadline_policies_version");
+
+                    b.ToTable("manager_flight_deadline_policies", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_mgr_deadline_policies_days_range", "min_allowed_deadline_days BETWEEN 1 AND 90 AND max_allowed_deadline_days BETWEEN min_allowed_deadline_days AND 180 AND default_deadline_days BETWEEN min_allowed_deadline_days AND max_allowed_deadline_days AND default_deadline_days <= 90");
+
+                            t.HasCheckConstraint("ck_mgr_deadline_policies_version", "version_number >= 1");
+
+                            t.HasCheckConstraint("ck_mgr_deadline_policies_window", "effective_to IS NULL OR effective_to > effective_from");
+                        });
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.OrderStateHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -10510,6 +10749,10 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("assigned_system_manager_profile_id");
 
+                    b.Property<Guid?>("CurrentManagerAssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_manager_assignment_id");
+
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
@@ -10827,6 +11070,9 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("AssignedSystemManagerProfileId")
                         .HasDatabaseName("ix_survey_orders_assigned_manager");
 
+                    b.HasIndex("CurrentManagerAssignmentId")
+                        .HasDatabaseName("ix_survey_orders_current_manager_assignment");
+
                     b.HasIndex("BusinessPolicyVersionId");
 
                     b.HasIndex("DepositObligationId")
@@ -10916,6 +11162,165 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_survey_orders_v3_deposit", "scope = 'LEGACY' OR (deposit_amount > 0 AND deposit_amount = FLOOR(deposit_amount))");
 
                             t.HasCheckConstraint("ck_survey_orders_verified_billable_pole_count", "verified_billable_pole_count IS NULL OR verified_billable_pole_count >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrderManagerAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AcceptOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("accept_operation_id");
+
+                    b.Property<string>("AcceptNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("accept_note");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("accepted_at");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<string>("AssignmentReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("assignment_reason");
+
+                    b.Property<DateTimeOffset?>("CheckedOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_out_at");
+
+                    b.Property<string>("CheckoutNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("checkout_note");
+
+                    b.Property<Guid?>("CheckoutOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checkout_operation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("CurrentFlightDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("current_flight_deadline_at");
+
+                    b.Property<DateOnly?>("DeadlineLocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("deadline_local_date");
+
+                    b.Property<string>("DeadlineTimeZoneId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deadline_time_zone_id");
+
+                    b.Property<int?>("FlightDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("flight_deadline_days");
+
+                    b.Property<Guid?>("FlightDeadlinePolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flight_deadline_policy_version_id");
+
+                    b.Property<DateTimeOffset?>("InitialFlightDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("initial_flight_deadline_at");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("RejectOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reject_operation_id");
+
+                    b.Property<DateTimeOffset?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rejected_at");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("release_reason");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<SurveyOrderManagerAssignmentStatus>("Status")
+                        .HasColumnType("system.survey_order_manager_assignment_status")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_survey_order_manager_assignments");
+
+                    b.HasIndex("AssignedBy");
+
+                    b.HasIndex("FarmId", "TenantId");
+
+                    b.HasIndex("FlightDeadlinePolicyVersionId");
+
+                    b.HasIndex("SurveyOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_order_mgr_assignments_one_active_per_order")
+                        .HasFilter("status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)");
+
+                    b.HasIndex("SystemManagerProfileId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_order_mgr_assignments_one_active_per_manager")
+                        .HasFilter("status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)");
+
+                    b.HasIndex("SystemManagerProfileId", "Status")
+                        .HasDatabaseName("ix_order_mgr_assignments_profile_status");
+
+                    b.HasIndex("SurveyOrderId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_order_mgr_assignments_operation");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("survey_order_manager_assignments", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_mgr_assignments_deadline_all_or_none", "(flight_deadline_policy_version_id IS NULL AND flight_deadline_days IS NULL AND initial_flight_deadline_at IS NULL AND current_flight_deadline_at IS NULL AND deadline_local_date IS NULL AND deadline_time_zone_id IS NULL) OR (flight_deadline_policy_version_id IS NOT NULL AND flight_deadline_days BETWEEN 1 AND 180 AND initial_flight_deadline_at IS NOT NULL AND current_flight_deadline_at IS NOT NULL AND deadline_local_date IS NOT NULL AND deadline_time_zone_id IS NOT NULL)");
                         });
                 });
 
@@ -15620,6 +16025,119 @@ namespace AgriDrone.Database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_survey_combo_review_revisions_batch");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrderManagerAssignment", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_assigned_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_survey_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_manager_profile");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_tenant");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Farms.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_farm");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", null)
+                        .WithMany()
+                        .HasForeignKey("FlightDeadlinePolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_order_mgr_assignments_deadline_policy");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlineOverrun", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderManagerAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_assignment");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_mgr_deadline_overruns_reviewed_by");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_submitted_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_manager_profile");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_tenant");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Farms.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_farm");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_policies_created_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_mgr_deadline_policies_predecessor");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyResultReviewOperation", b =>

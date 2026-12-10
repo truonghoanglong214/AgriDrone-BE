@@ -128,7 +128,9 @@ internal static class SurveyRequestResponseMapper
             response.PreviousCompatibleOrderId,
             response.PreviousOrderCompatibilityPolicyVersion,
             response.PreviousOrderCompatibilityReason,
-            response.ApprovedAt);
+            response.ApprovedAt,
+            response.FlightDeadlineAt,
+            response.FlightDeadlineDays);
 
     private static SurveyRequestInboxItemApiResponse ToResponse(
         SurveyRequestInboxItemResponse response) =>

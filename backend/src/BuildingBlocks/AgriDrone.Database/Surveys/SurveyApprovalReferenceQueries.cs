@@ -171,7 +171,7 @@ internal sealed class SurveyApprovalReferenceQueries(
             FROM identity.system_manager_profiles AS profile
             JOIN identity.users AS app_user ON app_user.id = profile.user_id
             WHERE profile.id = @profile_id
-            FOR SHARE OF profile, app_user
+            FOR UPDATE OF profile
             """,
             cancellationToken,
             SurveyApprovalRowLock.Id("profile_id", systemManagerProfileId));
@@ -189,13 +189,20 @@ internal sealed class SurveyApprovalReferenceQueries(
         var user = await context.Users
             .AsNoTracking()
             .SingleAsync(item => item.Id == profile.UserId, cancellationToken);
+        var hasActiveOrderAssignment = await context.SurveyOrderManagerAssignments
+            .AsNoTracking()
+            .AnyAsync(
+                item => item.SystemManagerProfileId == systemManagerProfileId &&
+                        (item.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                         item.Status == SurveyOrderManagerAssignmentStatus.Accepted),
+                cancellationToken);
 
         return new SurveyApprovalManagerReference(
             profile.Id,
             profile.UserId,
             user.Status == UserStatus.Active,
             profile.Status == SystemManagerProfileStatus.Active,
-            profile.Availability == SystemManagerAvailabilityStatus.Available,
+            profile.Availability == SystemManagerAvailabilityStatus.Available && !hasActiveOrderAssignment,
             profile.Version);
     }
 
@@ -464,6 +471,27 @@ internal sealed class SurveyApprovalReferenceQueries(
             .AnyAsync(cancellationToken);
 
         return new NewCustomerEmailCheckResult(hasActiveOwner, hasPendingInvitation);
+    }
+
+    public async Task<SurveyApprovalFlightDeadlinePolicyReference?>
+        GetActiveManagerFlightDeadlinePolicyForApprovalAsync(
+            CancellationToken cancellationToken = default)
+    {
+        return await context.Database.SqlQuery<SurveyApprovalFlightDeadlinePolicyReference>($"""
+            SELECT id AS "PolicyId",
+                   version_number AS "VersionNumber",
+                   default_deadline_days AS "DefaultDeadlineDays",
+                   min_allowed_deadline_days AS "MinAllowedDeadlineDays",
+                   max_allowed_deadline_days AS "MaxAllowedDeadlineDays",
+                   allow_per_order_override AS "AllowPerOrderOverride",
+                   time_zone_id AS "TimeZoneId"
+            FROM survey.manager_flight_deadline_policies
+            WHERE effective_to IS NULL
+            ORDER BY version_number DESC
+            LIMIT 1
+            FOR SHARE
+            """)
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     private static string? ReadProvenanceValue(

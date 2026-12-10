@@ -16,6 +16,7 @@ using AgriDrone.Modules.Missions.Domain.Missions;
 using AgriDrone.Modules.Missions.Domain.Media;
 using AgriDrone.Modules.Missions.Domain.Processing;
 using AgriDrone.Modules.Missions.Domain.Telemetry;
+using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Messaging.Outbox;
@@ -526,6 +527,13 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!SurveyAppointmentWindow.TryResolveForDate(
                     request.ScheduledDate, now, out var startAt, out var endAt, out var dateError))
                 return PrepareFailure("APPOINTMENT_WINDOW_INVALID", dateError ?? "A valid scheduled date is required.");
+            if (await LockActiveAssignmentDeadlineAsync(order.Id, token) is { } diseaseDeadline &&
+                (now > diseaseDeadline || endAt > diseaseDeadline))
+            {
+                return PrepareFailure(
+                    ManagerFlightDeadlineErrors.DeadlineExceededCode,
+                    $"Lịch bay màn bệnh vượt quá hạn hoàn thành lịch bay của Manager ({diseaseDeadline:O}). Vui lòng xin gia hạn trước khi lên lịch.");
+            }
             if (order.Scope != ContractScope.V3 || order.Version != request.ExpectedOrderVersion ||
                 order.Status != SurveyOrderStatus.Processing ||
                 order.VerifiedPoleCountSnapshotId is not Guid snapshotId ||
@@ -687,6 +695,13 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             if (!SurveyAppointmentWindow.TryResolveForDate(
                     request.ScheduledDate, now, out var startAt, out var endAt, out var dateError))
                 return PrepareFailure("APPOINTMENT_WINDOW_INVALID", dateError ?? "A valid scheduled date is required.");
+            if (await LockActiveAssignmentDeadlineAsync(order.Id, token) is { } rescheduleDeadline &&
+                (now > rescheduleDeadline || endAt > rescheduleDeadline))
+            {
+                return PrepareFailure(
+                    ManagerFlightDeadlineErrors.DeadlineExceededCode,
+                    $"Lịch bay dời ngày vượt quá hạn hoàn thành lịch bay của Manager ({rescheduleDeadline:O}). Vui lòng xin gia hạn trước khi dời lịch.");
+            }
             if (!await IsDiseaseDroneAvailableAsync(request.DroneId, startAt, endAt, mission.Id, token))
                 return PrepareFailure("DRONE_NOT_READY", "The selected drone is not available for the disease capture window.");
 
@@ -1932,6 +1947,13 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             {
                 return ReflightFailure("APPOINTMENT_WINDOW_INVALID", "A future Capture appointment window is required.");
             }
+            if (await LockActiveAssignmentDeadlineAsync(order.Id, token) is { } reflightDeadline &&
+                (now > reflightDeadline || request.ProposedEndAt > reflightDeadline))
+            {
+                return ReflightFailure(
+                    ManagerFlightDeadlineErrors.DeadlineExceededCode,
+                    $"Lịch bay lại (re-flight) vượt quá hạn hoàn thành lịch bay của Manager ({reflightDeadline:O}). Vui lòng xin gia hạn trước khi tạo re-flight.");
+            }
 
             var obligation = order.DepositObligationId.HasValue
                 ? await db.Set<SurveyDepositObligation>().SingleOrDefaultAsync(value =>
@@ -2137,6 +2159,14 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 return CancelFailure(request.OrderId, "ORDER_NOT_FOUND", "Survey Order was not found.");
             }
 
+            var discoveredManagerProfileId = await db.Set<SurveyOrderManagerAssignment>()
+                .AsNoTracking()
+                .Where(value => value.SurveyOrderId == request.OrderId &&
+                                (value.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                                 value.Status == SurveyOrderManagerAssignmentStatus.Accepted))
+                .Select(value => (Guid?)value.SystemManagerProfileId)
+                .SingleOrDefaultAsync(token);
+
             var decisionKind = request.DecisionKind switch
             {
                 CaptureCancellationDecisionKind.CustomerBeforeCapture => CancellationDecisionKind.CustomerBeforeCapture,
@@ -2160,6 +2190,22 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             else if (!await IsSystemAdminAsync(request.ActorId, token))
             {
                 return CancelFailure(scope.Id, "ADMIN_DECISION_REQUIRED", "This cancellation decision requires a System Admin.");
+            }
+
+            // ADR 0020 Rank 1 (cont): Lock active Manager Profile FOR UPDATE BEFORE locking Order Rank 2
+            SystemManagerProfile? lockedManagerProfile = null;
+            if (discoveredManagerProfileId is Guid mgrProfileId)
+            {
+                lockedManagerProfile = db.Database.IsRelational()
+                    ? await db.Set<SystemManagerProfile>()
+                        .FromSqlInterpolated($"""
+                            SELECT p.* FROM identity.system_manager_profiles p
+                            WHERE p.id = {mgrProfileId}
+                            FOR UPDATE OF p
+                            """)
+                        .SingleOrDefaultAsync(token)
+                    : await db.Set<SystemManagerProfile>()
+                        .SingleOrDefaultAsync(p => p.Id == mgrProfileId, token);
             }
 
             // ADR 0020 Rank 2: Lock Order FOR UPDATE and reverify scope
@@ -2209,6 +2255,26 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 order.Status is SurveyOrderStatus.Cancelled or SurveyOrderStatus.Completed)
             {
                 return CancelFailure(order.Id, "CANCELLATION_VERSION_CONFLICT", "The V3 Order is already terminal or its expected version is stale.");
+            }
+
+            var activeManagerAssignment = db.Database.IsRelational()
+                ? await db.Set<SurveyOrderManagerAssignment>()
+                    .FromSqlInterpolated($"""
+                        SELECT a.* FROM survey.survey_order_manager_assignments a
+                        WHERE a.survey_order_id = {order.Id}
+                          AND a.status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)
+                        FOR UPDATE OF a
+                        """)
+                    .SingleOrDefaultAsync(token)
+                : await db.Set<SurveyOrderManagerAssignment>()
+                    .SingleOrDefaultAsync(
+                        a => a.SurveyOrderId == order.Id &&
+                             (a.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                              a.Status == SurveyOrderManagerAssignmentStatus.Accepted),
+                        token);
+            if (activeManagerAssignment?.SystemManagerProfileId != discoveredManagerProfileId)
+            {
+                return CancelFailure(order.Id, "CANCELLATION_VERSION_CONFLICT", "Manager assignment changed concurrently; reload and retry.");
             }
             if (order.Status == SurveyOrderStatus.Capturing)
             {
@@ -2472,6 +2538,11 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             }
 
             order.TransitionToCancelledV3(now);
+            if (activeManagerAssignment is not null)
+            {
+                activeManagerAssignment.MarkCancelled(request.ReasonDescription, now);
+                lockedManagerProfile?.ReleaseBusyToAvailable(now);
+            }
             db.Set<SurveyCancellationDecision>().Add(decision);
             AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
                 "ORDER_CANCELLED", now, activeAttempt?.Id, null,
@@ -3112,4 +3183,25 @@ internal sealed class SurveyCaptureExecutionCoordinator(
             IntegrationEventTypes.EmailNotificationRequestedV1,
             order.Id.ToString("D")));
     }
+
+    private Task<DateTimeOffset?> LockActiveAssignmentDeadlineAsync(
+        Guid orderId,
+        CancellationToken cancellationToken) =>
+        db.Database.IsRelational()
+            ? db.Set<SurveyOrderManagerAssignment>()
+                .FromSqlInterpolated($"""
+                    SELECT a.* FROM survey.survey_order_manager_assignments a
+                    WHERE a.survey_order_id = {orderId}
+                      AND a.status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)
+                    FOR SHARE OF a
+                    """)
+                .Select(a => a.CurrentFlightDeadlineAt)
+                .SingleOrDefaultAsync(cancellationToken)
+            : db.Set<SurveyOrderManagerAssignment>()
+                .AsNoTracking()
+                .Where(a => a.SurveyOrderId == orderId &&
+                            (a.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                             a.Status == SurveyOrderManagerAssignmentStatus.Accepted))
+                .Select(a => a.CurrentFlightDeadlineAt)
+                .SingleOrDefaultAsync(cancellationToken);
 }

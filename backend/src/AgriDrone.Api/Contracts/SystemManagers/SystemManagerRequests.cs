@@ -50,6 +50,9 @@ public enum SystemManagerAvailabilityValue
     [JsonStringEnumMemberName("AVAILABLE")]
     AVAILABLE,
 
+    [JsonStringEnumMemberName("BUSY")]
+    BUSY,
+
     [JsonStringEnumMemberName("UNAVAILABLE")]
     UNAVAILABLE
 }

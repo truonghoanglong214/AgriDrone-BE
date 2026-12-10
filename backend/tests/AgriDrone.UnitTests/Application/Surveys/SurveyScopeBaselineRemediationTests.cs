@@ -768,6 +768,12 @@ public sealed class SurveyScopeBaselineRemediationTests
             DateTimeOffset evaluatedAt,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new AgriDrone.Modules.Surveys.Application.Abstractions.Requests.NewCustomerEmailCheckResult(false, false));
+
+        public Task<SurveyApprovalFlightDeadlinePolicyReference?> GetActiveManagerFlightDeadlinePolicyForApprovalAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyApprovalFlightDeadlinePolicyReference?>(
+                new SurveyApprovalFlightDeadlinePolicyReference(
+                    Guid.NewGuid(), 1, 7, 1, 30, true, "Asia/Ho_Chi_Minh"));
     }
 
     private sealed class FakeV3FollowUpBaselineQuery(V3FollowUpBaselineEligibilityResult result) : IV3FollowUpBaselineQuery

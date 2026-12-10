@@ -3,7 +3,9 @@ using System.Text.Json;
 using AgriDrone.Database.Notifications;
 using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.IntegrationContracts.Notifications;
+using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
+using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Messaging.Outbox;
@@ -95,9 +97,14 @@ internal sealed class V3OrderLifecycleActions(
             : Result.Failure<V3CancellationRequestView>(NotFound());
     }
 
+    public Task<Result<V3OrderManagerChangeView>> AssignManagerAsync(
+        Guid orderId, uint expectedVersion, Guid operationId, Guid managerProfileId, string reason,
+        CancellationToken cancellationToken) =>
+        AssignManagerAsync(orderId, expectedVersion, operationId, managerProfileId, reason, null, cancellationToken);
+
     public async Task<Result<V3OrderManagerChangeView>> AssignManagerAsync(
         Guid orderId, uint expectedVersion, Guid operationId, Guid managerProfileId, string reason,
-        CancellationToken cancellationToken)
+        int? flightDeadlineDays, CancellationToken cancellationToken)
     {
         if (executionContext.ActorId is not Guid actorId)
             return Result.Failure<V3OrderManagerChangeView>(Forbidden());
@@ -111,6 +118,55 @@ internal sealed class V3OrderLifecycleActions(
             if (!await IsActiveAdminAsync(actorId, token))
                 return Result.Failure<V3OrderManagerChangeView>(Forbidden());
 
+            // ADR 0020 Rank 0: Lock active ManagerFlightDeadlinePolicy before Rank 1/2 locks
+            var deadlinePolicy = await db.Set<ManagerFlightDeadlinePolicy>()
+                .FromSqlInterpolated($"""
+                    SELECT p.* FROM survey.manager_flight_deadline_policies p
+                    WHERE p.effective_to IS NULL
+                    ORDER BY p.version_number DESC
+                    LIMIT 1
+                    FOR SHARE OF p
+                    """)
+                .SingleOrDefaultAsync(token);
+            if (deadlinePolicy is null)
+            {
+                return Result.Failure<V3OrderManagerChangeView>(
+                    ManagerFlightDeadlineErrors.PolicyNotConfigured());
+            }
+
+            int resolvedDeadlineDays;
+            try
+            {
+                resolvedDeadlineDays = deadlinePolicy.ResolveDays(flightDeadlineDays);
+            }
+            catch (SurveyDomainException ex)
+            {
+                return Result.Failure<V3OrderManagerChangeView>(
+                    AppError.Validation(ex.Code, ex.Message));
+            }
+
+            var discoveredOldProfileId = await db.Set<SurveyOrderManagerAssignment>()
+                .AsNoTracking()
+                .Where(a => a.SurveyOrderId == orderId &&
+                            (a.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                             a.Status == SurveyOrderManagerAssignmentStatus.Accepted))
+                .Select(a => (Guid?)a.SystemManagerProfileId)
+                .SingleOrDefaultAsync(token);
+
+            var lockProfileIds = discoveredOldProfileId is Guid oldId && oldId != managerProfileId
+                ? new[] { oldId, managerProfileId }.OrderBy(id => id).ToArray()
+                : [managerProfileId];
+
+            // ADR 0020 Rank 1: Lock involved SystemManagerProfiles in deterministic ID order BEFORE Order Rank 2
+            var lockedProfiles = await db.Set<SystemManagerProfile>()
+                .FromSqlInterpolated($"""
+                    SELECT p.* FROM identity.system_manager_profiles p
+                    WHERE p.id = ANY({lockProfileIds})
+                    ORDER BY p.id
+                    FOR UPDATE OF p
+                    """)
+                .ToListAsync(token);
+
             var manager = await db.Database.SqlQuery<Guid>($"""
                 SELECT u.id AS "Value"
                 FROM identity.system_manager_profiles p
@@ -119,7 +175,7 @@ internal sealed class V3OrderLifecycleActions(
                 JOIN identity.roles r ON r.id = ur.role_id
                 WHERE p.id = {managerProfileId} AND p.status = 'ACTIVE'
                   AND u.status = 'ACTIVE' AND u.deleted_at IS NULL AND r.code = 'SYSTEM_MANAGER'
-                FOR SHARE OF p, u, ur
+                FOR SHARE OF u, ur
                 """).ToListAsync(token);
 
             var order = await LockOrderAsync(orderId, null, token);
@@ -146,16 +202,101 @@ internal sealed class V3OrderLifecycleActions(
                 return Result.Failure<V3OrderManagerChangeView>(Conflict("The order has changed or cannot be reassigned in its current state."));
             }
 
-            var now = timeProvider.GetUtcNow();
-            var changed = order.AssignedSystemManagerProfileId != managerProfileId;
-            Guid? previousRecipient = null;
-            if (changed)
+            var activeAssignment = await db.Set<SurveyOrderManagerAssignment>()
+                .FromSqlInterpolated($"""
+                    SELECT a.* FROM survey.survey_order_manager_assignments a
+                    WHERE a.survey_order_id = {orderId}
+                      AND a.status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)
+                    FOR UPDATE OF a
+                    """)
+                .SingleOrDefaultAsync(token);
+
+            if (activeAssignment?.SystemManagerProfileId != discoveredOldProfileId)
             {
-                previousRecipient = await db.Database.SqlQuery<Guid?>($"""
-                    SELECT notification.survey_order_manager_id({order.AssignedSystemManagerProfileId}::uuid,
-                        {order.TenantId}, {order.FarmId}) AS "Value"
-                    """).SingleAsync(token);
-                order.AssignManager(managerProfileId);
+                return Result.Failure<V3OrderManagerChangeView>(Conflict("Concurrent manager assignment change detected. Reload and retry."));
+            }
+
+            var now = timeProvider.GetUtcNow();
+            var calculatedDeadline = ManagerFlightDeadlineCalculator.Calculate(
+                now,
+                resolvedDeadlineDays,
+                deadlinePolicy.TimeZoneId);
+            var changed = order.AssignedSystemManagerProfileId != managerProfileId;
+            var needsOrderAssignment = activeAssignment is null || activeAssignment.SystemManagerProfileId != managerProfileId;
+            if (!changed && !needsOrderAssignment &&
+                flightDeadlineDays.HasValue &&
+                activeAssignment?.FlightDeadlineDays != resolvedDeadlineDays)
+            {
+                return Result.Failure<V3OrderManagerChangeView>(
+                    AppError.Conflict(
+                        "MANAGER_FLIGHT_DEADLINE_CHANGE_REQUIRES_EXTENSION",
+                        "Manager hiện đang giữ đơn này; không thể thay đổi hạn bay trực tiếp qua API gán Manager. Vui lòng sử dụng luồng duyệt gia hạn (ExtensionRequest)."));
+            }
+
+            Guid? previousRecipient = null;
+            DateTimeOffset? resultDeadlineAt = activeAssignment?.CurrentFlightDeadlineAt;
+            int? resultDeadlineDays = activeAssignment?.FlightDeadlineDays;
+            if (changed || needsOrderAssignment)
+            {
+                var newProfile = lockedProfiles.SingleOrDefault(p => p.Id == managerProfileId);
+                var hasOtherActiveOrder = await db.Set<SurveyOrderManagerAssignment>()
+                    .AsNoTracking()
+                    .AnyAsync(a => a.SystemManagerProfileId == managerProfileId &&
+                                   a.SurveyOrderId != orderId &&
+                                   (a.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                                    a.Status == SurveyOrderManagerAssignmentStatus.Accepted),
+                        token);
+
+                var keepingSameManager = activeAssignment?.SystemManagerProfileId == managerProfileId;
+                if (newProfile is null ||
+                    newProfile.Status != SystemManagerProfileStatus.Active ||
+                    (!keepingSameManager && !newProfile.CanBeAssigned(now)) ||
+                    hasOtherActiveOrder)
+                {
+                    return Result.Failure<V3OrderManagerChangeView>(
+                        AppError.Conflict("MANAGER_NOT_AVAILABLE_FOR_ASSIGNMENT", "Manager được chọn đang bận hoặc không sẵn sàng nhận đơn."));
+                }
+
+                if (changed)
+                {
+                    previousRecipient = await db.Database.SqlQuery<Guid?>($"""
+                        SELECT notification.survey_order_manager_id({order.AssignedSystemManagerProfileId}::uuid,
+                            {order.TenantId}, {order.FarmId}) AS "Value"
+                        """).SingleAsync(token);
+                }
+
+                if (activeAssignment is not null)
+                {
+                    activeAssignment.MarkReassigned(reason, now);
+                    var oldProfile = lockedProfiles.SingleOrDefault(p => p.Id == activeAssignment.SystemManagerProfileId);
+                    oldProfile?.ReleaseBusyToAvailable(now);
+                    await db.SaveChangesAsync(token);
+                }
+
+                var newAssignment = SurveyOrderManagerAssignment.CreateAssigned(
+                    Guid.CreateVersion7(),
+                    order.Id,
+                    order.TenantId,
+                    order.FarmId,
+                    managerProfileId,
+                    actorId,
+                    operationId,
+                    reason,
+                    now,
+                    deadlinePolicy.Id,
+                    resolvedDeadlineDays,
+                    calculatedDeadline.DeadlineAtUtc,
+                    calculatedDeadline.DeadlineLocalDate,
+                    calculatedDeadline.TimeZoneId);
+                db.Set<SurveyOrderManagerAssignment>().Add(newAssignment);
+                if (newProfile.Availability == SystemManagerAvailabilityStatus.Available)
+                {
+                    newProfile.MarkBusy(now);
+                }
+
+                order.AssignManager(managerProfileId, newAssignment.Id);
+                resultDeadlineAt = newAssignment.CurrentFlightDeadlineAt;
+                resultDeadlineDays = newAssignment.FlightDeadlineDays;
                 await db.SaveChangesAsync(token);
             }
 
@@ -174,7 +315,13 @@ internal sealed class V3OrderLifecycleActions(
                     """, token);
             }
 
-            return Result.Success(new V3OrderManagerChangeView(orderId, operationId, managerProfileId, order.Version));
+            return Result.Success(new V3OrderManagerChangeView(
+                orderId,
+                operationId,
+                managerProfileId,
+                order.Version,
+                resultDeadlineAt,
+                resultDeadlineDays));
         }, cancellationToken);
     }
 

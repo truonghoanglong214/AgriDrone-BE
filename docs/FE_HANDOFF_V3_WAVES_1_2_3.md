@@ -1,32 +1,34 @@
-# AgriDrone V3 — Tài Liệu Bàn Giao Backend cho Frontend (Waves 1, 2 & 3)
+# AgriDrone V3 — Tài Liệu Bàn Giao Backend cho Frontend (Đầy Đủ 5 Waves)
 
-> **Ngày cập nhật:** 2026-12-09  
-> **Phạm vi bàn giao:** Hoàn tất **Wave 1, Wave 2 và Wave 3** trong kế hoạch chuẩn hóa nghiệp vụ V3 (nhánh `LongTH`).  
-> **Trạng thái Backend:** Biên dịch sạch `.NET 10` (`0 Warning, 0 Error`), sẵn sàng để FE tích hợp và kiểm thử UI/API.  
-> **Phạm vi chưa bàn giao ở tài liệu này:** **Wave 4** (Manager nhận/từ chối đơn, trạng thái `Busy`/`Available`, Checkout) và **Wave 5** (Cấu hình Deadline & bằng chứng vượt hạn) sẽ có tài liệu bàn giao riêng sau khi triển khai xong.
+> **Ngày cập nhật:** 2026-12-10  
+> **Phạm vi bàn giao:** Hoàn tất **đầy đủ cả 5 Waves (Wave 1 → Wave 5)** trong kế hoạch chuẩn hóa 5 nhóm nghiệp vụ cốt lõi V3 (nhánh `LongTH`).  
+> **Trạng thái Backend:** Biên dịch sạch `.NET 10` (`0 Warning, 0 Error` trên toàn bộ 18 project), sẵn sàng để FE tích hợp và kiểm thử toàn bộ luồng.
 
 ---
 
 ## 1. Tóm Tắt Nhanh & Checklist Việc Frontend Cần Làm
 
-### 1.1. Ba nhóm thay đổi chính ở Backend
+### 1.1. Tổng quan 5 nhóm thay đổi ở Backend
 
 | Wave | Nội dung Backend đã hoàn thành | Tác động chính tới Frontend |
 |---|---|---|
 | **Wave 1** | Chuẩn hóa SĐT Việt Nam (`10–11` số, tự đổi `+84`/`84` → `0`, raw tối đa `15` ký tự); chuyển tiếp `applicantName` & `applicantPhone` từ đơn khách mới vào `TenantInvitation`; bắt buộc SĐT khi kích hoạt tài khoản chưa có SĐT; sửa validation `PUT /current/profile`; bổ sung `phone` vào hồ sơ System Manager. | Cập nhật màn **Kích hoạt lời mời Owner**, **Kích hoạt lời mời System Manager**, **Cập nhật hồ sơ**, **Danh sách/Chi tiết Manager** và rule validate input SĐT. |
-| **Wave 2** | **Xóa `tenantCode`** khỏi form Public Intake V3; cho phép bỏ trống `tenantCode` khi Admin tạo Tenant; Backend tự sinh mã `TEN-...`; chặn trùng email đã là Owner / đang có lời mời / đang có đơn mở (`409`); trả cảnh báo trùng tên công ty cho màn duyệt của System Admin. | **Breaking Change** ở form gửi đơn công khai (`POST /api/v3/public/survey-requests`), xử lý mã lỗi `409` mới, hiển thị badge/panel cảnh báo trùng công ty trên màn Admin, và đổi ô `tenantCode` thành tùy chọn ở màn Admin tạo doanh nghiệp. |
-| **Wave 3** | Việt hóa 100% toàn bộ hệ thống email (8 email cũ + 9 email trạng thái mới = **17 loại email tiếng Việt**, múi giờ `GMT+7`, định dạng `VNĐ`); tự động fallback gửi email cho khách `NewCustomer` ngay cả khi chưa kích hoạt tài khoản; bổ sung **2 web notification mới** (`SURVEY_APPOINTMENT_POSTPONED_PREFLIGHT`, `SURVEY_APPOINTMENT_NO_SHOW`). | **Không cần gọi API gửi email** (BE tự động chạy qua Outbox/RabbitMQ/SMTP). FE chỉ cần kiểm tra render chuông thông báo với 2 loại notice mới và xử lý an toàn khi `target === null`. |
+| **Wave 2** | **Xóa `tenantCode`** khỏi Public Intake V3; cho phép bỏ trống `tenantCode` khi Admin tạo Tenant; Backend tự sinh mã `TEN-...`; chặn trùng email đã là Owner / đang có lời mời / đang có đơn mở (`409`); trả cảnh báo trùng tên công ty cho màn duyệt của System Admin. | **Breaking Change** ở form gửi đơn công khai (`POST /api/v3/public/survey-requests`), xử lý mã lỗi `409` mới, hiển thị badge/panel cảnh báo trùng công ty trên màn Admin, và đổi `tenantCode` thành tùy chọn khi Admin tạo doanh nghiệp. |
+| **Wave 3** | Việt hóa 100% toàn bộ hệ thống email (8 email cũ + 9 email trạng thái mới = **17 loại email tiếng Việt**, múi giờ `GMT+7`, tiền `VNĐ`, kèm `flightDeadlineAt`); tự động fallback gửi email cho `NewCustomer` chưa kích hoạt tài khoản; bổ sung web notification cho hoãn bay & vắng mặt. | **Không cần gọi API gửi email** (BE tự động chạy qua Outbox/RabbitMQ/SMTP). FE cập nhật render chuông thông báo cho các notice mới và xử lý an toàn khi `target === null`. |
+| **Wave 4** | Thêm trạng thái **`BUSY`** cho System Manager (`Available` ↔ `Busy` quản lý tự động, khóa cứng **1 Manager tối đa 1 đơn bận chưa checkout**); Manager bắt buộc bấm **Nhận đơn (`accept`)** trước khi đề xuất lịch bay (hoặc **Từ chối `decline`** có lý do); bấm **Checkout (`checkout`)** sau khi hoàn tất bay & chốt dữ liệu đầu vào để giải phóng về `Available` nhận đơn mới mà vẫn giữ quyền review/chốt hóa đơn cho đơn cũ. | **Breaking Workflow** ở luồng Manager & Admin: thêm nút **Nhận đơn / Từ chối / Checkout**, xử lý `409 MANAGER_ACCEPTANCE_REQUIRED` khi chưa nhận đơn, hiển thị badge `BUSY`, chặn đặt `BUSY` thủ công ở màn Admin. |
+| **Wave 5** | Chính sách **Deadline hoàn thành lịch bay** theo phiên bản do System Admin tự cấu hình (**fail-closed** nếu chưa cấu hình); tùy chọn `flightDeadlineDays` khi duyệt/gán đơn; kho bằng chứng **MinIO** (PNG/JPEG/PDF ≤ 5 MB, kiểm tra magic bytes thật); **2 chốt chặn cứng** khi đặt lịch vượt hạn (phải xin `EXTENSION_REQUEST` & Admin duyệt) và khi Checkout quá hạn (phải nộp `OVERRUN_EXPLANATION` kèm bằng chứng MinIO → Checkout ngay, đẩy Admin hậu kiểm); màn hình **Admin xem lịch Manager** & **Manager tự xem lịch**. | Thêm màn hình **Cấu hình chính sách hạn bay (Admin)**, **Bảng điều phối lịch Manager (Admin)**, **Lịch của tôi (Manager)**, form **Upload minh chứng & Xin gia hạn / Giải trình quá hạn**, và hàng đợi **Admin duyệt/hậu kiểm quá hạn**. |
 
 ### 1.2. Checklist hành động cho Frontend (theo mức độ ưu tiên)
 
-- [ ] **[P0 — Breaking Change]** Xóa field `tenantCode` khỏi payload & UI form gửi yêu cầu khảo sát công khai (`POST /api/v3/public/survey-requests`) và giới hạn input `applicantPhone` từ `10` đến `15` ký tự.
-- [ ] **[P0 — Breaking Change]** Cập nhật màn **Accept Tenant Invitation** (`/accept-invitation`) đọc 4 field mới từ `POST /api/auth/invitations/preview`: `presetFullName`, `presetPhone`, `requiresFullName`, `requiresPhone`. Nếu khách đi từ đơn `NewCustomer`, chỉ cần nhập **Mật khẩu** (có thể prefill sẵn Họ tên & SĐT cho khách xem/chỉnh nếu muốn).
-- [ ] **[P0]** Cập nhật màn **Accept System Manager Invitation** (`/accept-system-manager-invitation`) đọc thêm `requiresPhone` từ `POST /api/auth/system-manager-invitations/preview` và bắt nhập SĐT chuẩn Việt Nam khi `requiresPhone === true`.
-- [ ] **[P1]** Bổ sung xử lý 2 mã lỗi `409` mới trên form Public Intake (`SurveyRequest.EmailAlreadyBelongsToActiveTenantOwner` → gợi ý đăng nhập; `SurveyRequest.OpenNewCustomerRequestAlreadyExists` → gợi ý tra cứu tiến độ bằng mã `trk_...`) và 1 mã lỗi `409` lúc Admin duyệt (`SurveyApproval.ApplicantEmailAlreadyOwnsTenant`).
-- [ ] **[P1]** Cập nhật màn hình Inbox & Chi tiết duyệt đơn của System Admin hiển thị cảnh báo trùng công ty từ `hasPotentialDuplicateCompany` và `duplicateCompanyWarning`.
-- [ ] **[P1]** Cập nhật màn Admin tạo Tenant (`POST /api/system/tenants`): bỏ bắt buộc nhập `tenantCode` (gợi ý *"Để trống để hệ thống tự sinh mã TEN-..."*).
-- [ ] **[P2]** Cập nhật màn Danh sách/Chi tiết System Manager hiển thị thêm trường `phone`; chuẩn hóa thông báo lỗi SĐT ở màn `PUT /current/profile`.
-- [ ] **[P2]** Kiểm tra chuông thông báo (`GET /api/notifications`) xử lý an toàn trường hợp `target: null` (với thông báo `SURVEY_APPOINTMENT_NO_SHOW` gửi cho System Admin).
+- [ ] **[P0 — Breaking Change | Wave 2]** Xóa field `tenantCode` khỏi payload & UI form `POST /api/v3/public/survey-requests` và giới hạn input `applicantPhone` từ `10` đến `15` ký tự.
+- [ ] **[P0 — Breaking Change | Wave 1]** Cập nhật màn **Accept Tenant Invitation** (`/accept-invitation`) đọc 4 field mới từ `POST /api/auth/invitations/preview`: `presetFullName`, `presetPhone`, `requiresFullName`, `requiresPhone` (khách từ đơn `NewCustomer` chỉ cần đặt Mật khẩu).
+- [ ] **[P0 — Breaking Workflow | Wave 4]** Trên màn chi tiết đơn của **System Manager**, thêm bước bấm **Nhận đơn** (`POST .../accept`) hoặc **Từ chối** (`POST .../decline`) trước khi cho phép đề xuất lịch bay; thêm nút **Checkout giải phóng lịch** (`POST .../checkout`) theo cờ `canCheckout`.
+- [ ] **[P0 — Fail-closed Prerequisite | Wave 5]** Thêm màn **Cấu hình Chính sách Hạn bay Manager** (`/api/v3/system-admin/manager-flight-deadline-policies`) cho System Admin — **bắt buộc ban hành ít nhất 1 phiên bản** trước khi duyệt hoặc gán đơn V3 (nếu chưa cấu hình, API duyệt/gán đơn trả `409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED`).
+- [ ] **[P1 | Wave 1]** Cập nhật màn **Accept System Manager Invitation** đọc `requiresPhone` từ preview và bắt nhập SĐT VN; hiển thị `phone` trên danh sách/chi tiết Manager; cập nhật validation SĐT ở `PUT /current/profile`.
+- [ ] **[P1 | Wave 2]** Xử lý 3 mã lỗi `409` trùng email (Public Intake & Approval); hiển thị `hasPotentialDuplicateCompany` + `duplicateCompanyWarning` trên màn duyệt Admin; cho phép bỏ trống `tenantCode` ở `POST /api/system/tenants`.
+- [ ] **[P1 | Wave 5]** Bổ sung ô tùy chọn `flightDeadlineDays` trên form **Duyệt đơn** (`POST .../approve`) và **Đổi Manager** (`PUT .../manager`); tích hợp bảng chọn Manager từ `GET /api/v3/system-admin/managers/availability`.
+- [ ] **[P1 | Wave 5]** Làm luồng **Upload minh chứng MinIO + Gửi `EXTENSION_REQUEST` / `OVERRUN_EXPLANATION`** cho Manager, và màn **Duyệt gia hạn / Hậu kiểm quá hạn + Xem tệp minh chứng** cho Admin.
+- [ ] **[P2 | Wave 3–5]** Cập nhật màn **Lịch của tôi** (`GET /api/v3/system-manager/survey-orders/my-schedule`), **Chi tiết lịch Manager** (`GET /api/v3/system-admin/managers/{profileId}/schedule`), và kiểm tra chuông thông báo xử lý an toàn khi `target === null`.
 
 ---
 
@@ -58,14 +60,9 @@ Backend dùng chung `PhoneNumberNormalizer` cho mọi luồng nhập SĐT (`Subm
 
 #### Bước 1 — Preview lời mời: `POST /api/auth/invitations/preview` (`AllowAnonymous`)
 
-**Request:**
-```json
-{
-  "token": "raw-invitation-token-from-email-query"
-}
-```
+**Request:** `{ "token": "raw-invitation-token-from-email-query" }`
 
-**Response `200 OK` (đã thêm 4 field mới ở cuối):**
+**Response `200 OK` (thêm 4 field mới ở cuối):**
 ```json
 {
   "maskedEmail": "ng***@example.com",
@@ -84,83 +81,33 @@ Backend dùng chung `PhoneNumberNormalizer` cho mọi luồng nhập SĐT (`Subm
 
 | Tình huống | `requiresAccountCreation` | `requiresFullName` | `requiresPhone` | Hành vi UI đề xuất |
 |---|---|---|---|---|
-| **Khách mới từ đơn khảo sát (`NewCustomer`)** | `true` | `false` | `false` | Hiện sẵn `presetFullName` & `presetPhone` (read-only hoặc cho phép chỉnh sửa nếu muốn); **chỉ bắt buộc nhập Mật khẩu (≥ 8 ký tự)**. |
-| **Lời mời Owner thủ công từ Admin (`ProvisionTenantOwner`)** (user chưa có tài khoản) | `true` | `true` | `true` | Bắt buộc nhập đủ **Họ tên**, **SĐT (chuẩn VN)** và **Mật khẩu (≥ 8 ký tự)**. |
-| **User đã có tài khoản và đã có SĐT** | `false` | `false` | `false` | Không cần nhập mật khẩu/họ tên/SĐT — chỉ hiện nút **"Xác nhận tham gia doanh nghiệp"**. |
-| **User đã có tài khoản nhưng bị thiếu SĐT** | `false` | `false` | `true` (hoặc `false` nếu có `presetPhone`) | Nếu `requiresPhone === true`: bắt buộc nhập thêm ô **SĐT** rồi bấm xác nhận. Nếu `requiresPhone === false`: BE tự điền `presetPhone` vào hồ sơ. |
-
-*(Lưu ý edge case dữ liệu cũ: nếu một đơn `NewCustomer` cũ trong DB có SĐT quốc tế không thuộc chuẩn VN, lúc Admin duyệt BE sẽ bỏ qua `presetPhone` thành `null` để không crash duyệt đơn; khi đó preview trả `requiresPhone: true` để khách tự nhập lại SĐT VN hợp lệ lúc kích hoạt.)*
+| **Khách mới từ đơn khảo sát (`NEW_CUSTOMER`)** | `true` | `false` | `false` | Hiện sẵn `presetFullName` & `presetPhone` (xem trước hoặc cho sửa nếu muốn); **chỉ bắt buộc nhập Mật khẩu (≥ 8 ký tự)**. |
+| **Lời mời Owner thủ công (`ProvisionTenantOwner`)** (user mới) | `true` | `true` | `true` | Bắt buộc nhập đủ **Họ tên**, **SĐT (chuẩn VN)** và **Mật khẩu (≥ 8 ký tự)**. |
+| **User đã có tài khoản và đã có SĐT** | `false` | `false` | `false` | Chỉ hiện nút **"Xác nhận tham gia doanh nghiệp"**. |
+| **User đã có tài khoản nhưng thiếu SĐT** | `false` | `false` | `true` (hoặc `false` nếu có `presetPhone`) | Nếu `requiresPhone === true`: bắt nhập ô **SĐT** rồi xác nhận; nếu `false`: BE tự điền từ `presetPhone`. |
 
 #### Bước 2 — Chấp nhận lời mời: `POST /invitations/accept` (`AllowAnonymous`)
 
-> **Lưu ý route:** Controller đặt `[HttpPost("/invitations/accept")]` (không có prefix `/api/auth`), giữ nguyên như trước.
+> **Lưu ý route:** `[HttpPost("/invitations/accept")]` (không có prefix `/api/auth`).
 
-**Request:**
-```json
-{
-  "token": "raw-invitation-token",
-  "password": "StrongPassword@123",
-  "fullName": null,
-  "phone": null
-}
-```
-- Khi khách đi từ đơn `NewCustomer`, gửi `{ "token": "...", "password": "..." }` (để `fullName` & `phone` là `null` hoặc omit) sẽ tự động lấy `presetFullName` và `presetPhone` đã lưu trong lời mời.
-- Nếu khách có nhập `fullName` hoặc `phone` mới trong form, BE sẽ ưu tiên giá trị mới (sau khi kiểm tra hợp lệ & chuẩn hóa SĐT VN).
+**Request:** `{ "token": "...", "password": "StrongPassword@123", "fullName": null, "phone": null }`
+- Khách đi từ đơn `NEW_CUSTOMER` chỉ cần gửi `{ token, password }` — BE tự lấy `presetFullName` & `presetPhone` (nếu FE gửi giá trị mới thì ưu tiên giá trị mới hợp lệ).
 
 **Mã lỗi liên quan (Wave 1):**
-
-| HTTP | `errorCode` | Nguyên nhân |
-|---|---|---|
-| `400` | `validation_error` | `phone` (nếu có truyền) vượt 15 ký tự hoặc không đúng định dạng SĐT VN; `password` < 8 ký tự; `fullName` > 150 ký tự. |
-| `422` | `TenantInvitation.RegistrationDetailsRequired` | Tài khoản mới nhưng thiếu `password` (≥ 8 ký tự) hoặc thiếu cả `fullName` lẫn `presetFullName`. |
-| `422` | `TenantInvitation.PhoneNumberRequired` | Thiếu cả `phone` lẫn `presetPhone` (hoặc user cũ chưa có SĐT). |
-| `422` | `TenantInvitation.InvalidPhoneNumber` | SĐT không hợp lệ theo chuẩn VN 10–11 chữ số. |
-| `422` | `TenantInvitation.InvalidOrExpired` | Token không hợp lệ, hết hạn hoặc đã dùng. |
-| `409` | `TenantInvitation.UserInactive` | Tài khoản tương ứng đang bị khóa/vô hiệu hóa. |
+- `400 validation_error`: `phone` (nếu có truyền) > 15 ký tự hoặc sai chuẩn VN; `password` < 8 ký tự.
+- `422 TenantInvitation.RegistrationDetailsRequired`: Tài khoản mới thiếu mật khẩu (≥ 8 ký tự) hoặc thiếu cả `fullName` lẫn `presetFullName`.
+- `422 TenantInvitation.PhoneNumberRequired`: Thiếu cả `phone` lẫn `presetPhone`.
+- `422 TenantInvitation.InvalidPhoneNumber`: SĐT không hợp lệ chuẩn VN 10–11 chữ số.
+- `422 TenantInvitation.InvalidOrExpired` / `409 TenantInvitation.UserInactive`.
 
 ### 2.3. Kích hoạt lời mời System Manager & Hồ sơ Manager
 
 > **Deep-link mặc định trong email:** `{Identity:SystemManagerInvitations:AcceptUrl}?token={rawToken}` (mặc định `https://agridrone.vn/accept-system-manager-invitation?token=...`).
 
-#### Bước 1 — Preview: `POST /api/auth/system-manager-invitations/preview` (`AllowAnonymous`)
+- **Preview:** `POST /api/auth/system-manager-invitations/preview` → trả thêm `requiresPhone: boolean` (`true` nếu user mới hoặc user cũ chưa có SĐT).
+- **Accept:** `POST /api/auth/system-manager-invitations/accept` → bắt buộc `phone` chuẩn VN khi `requiresPhone === true`. Mã lỗi mới: `422 SystemManagerInvitation.PhoneNumberRequired`, `422 SystemManagerInvitation.InvalidPhoneNumber`.
+- **Hồ sơ Manager (`GET /api/system/managers`, `GET /api/system/managers/{profileId}`):** thêm trường `phone: string | null`, và trường `availability` nay có thêm giá trị `"BUSY"` (bên cạnh `"AVAILABLE"`, `"UNAVAILABLE"`).
 
-**Response `200 OK` (đã thêm `requiresPhone`):**
-```json
-{
-  "maskedEmail": "mg***@agridrone.vn",
-  "role": "SYSTEM_MANAGER",
-  "expiresAt": "2026-12-10T10:00:00Z",
-  "requiresAccountCreation": true,
-  "requiresPhone": true
-}
-```
-- `requiresPhone` là `true` khi `user == null` hoặc user đã tồn tại nhưng `user.Phone` đang trống.
-
-#### Bước 2 — Chấp nhận: `POST /api/auth/system-manager-invitations/accept` (`AllowAnonymous`)
-
-**Request:**
-```json
-{
-  "token": "raw-manager-invitation-token",
-  "password": "ManagerPassword@123",
-  "fullName": "Trần Minh Quản Lý",
-  "phone": "0912345678"
-}
-```
-- Bắt buộc `phone` chuẩn VN khi `requiresPhone === true`.
-
-**Mã lỗi mới:**
-- `400 validation_error`: `phone` vượt 15 ký tự hoặc sai chuẩn VN.
-- `422 SystemManagerInvitation.PhoneNumberRequired`: Thiếu SĐT khi kích hoạt.
-- `422 SystemManagerInvitation.InvalidPhoneNumber`: SĐT không hợp lệ chuẩn VN 10–11 chữ số.
-
-#### Hiển thị thêm `phone` trên danh sách & chi tiết System Manager
-
-Các endpoint của System Admin:
-- `GET /api/system/managers`
-- `GET /api/system/managers/{profileId}`
-
-**Item `SystemManagerProfileApiResponse` (đã thêm `phone`):**
 ```json
 {
   "id": "019...",
@@ -168,25 +115,18 @@ Các endpoint của System Admin:
   "email": "manager@agridrone.vn",
   "fullName": "Trần Minh Quản Lý",
   "status": "ACTIVE",
-  "availability": "AVAILABLE",
-  "version": 1,
+  "availability": "BUSY",
+  "version": 3,
   "phone": "0912345678"
 }
 ```
-*(Ghi chú: `phone` là `string | null` để tương thích với các tài khoản cũ trước khi nâng cấp.)*
 
 ### 2.4. Cập nhật hồ sơ người dùng (`PUT /current/profile`)
 
 > **Route:** `PUT /current/profile` (`Authorize` — không có prefix `/api/users`).
 
-**Request:**
-```json
-{
-  "name": "Nguyễn Văn An",
-  "phone": "+84 901 234 567"
-}
-```
-- Đã sửa bug validator cũ (message báo lỗi nhầm và không kiểm tra định dạng SĐT): nay bắt buộc `phone` không rỗng, tối đa 15 ký tự raw, hợp lệ theo chuẩn VN (`400 validation_error`), và tự động chuẩn hóa về dạng `0xxxxxxxxx` / `0xxxxxxxxxx` trước khi lưu DB.
+**Request:** `{ "name": "Nguyễn Văn An", "phone": "+84 901 234 567" }`
+- Bắt buộc `phone` không rỗng, tối đa 15 ký tự raw, hợp lệ chuẩn VN (`400 validation_error`), tự chuẩn hóa về `0xxxxxxxxx`/`0xxxxxxxxxx`.
 
 ---
 
@@ -194,8 +134,7 @@ Các endpoint của System Admin:
 
 ### 3.1. Form gửi yêu cầu khảo sát công khai (`POST /api/v3/public/survey-requests`) — BREAKING CHANGE
 
-**Headers bắt buộc:**
-- `Idempotency-Key`: chuỗi không rỗng, tối đa 100 ký tự (FE nên sinh UUID v4 theo phiên submit; nếu mạng lỗi/timeout và user bấm thử lại cho cùng form thì **gửi lại đúng `Idempotency-Key` cũ**).
+**Headers bắt buộc:** `Idempotency-Key` (1–100 ký tự; retry khi mạng lỗi phải gửi lại đúng key cũ).
 
 **Request Body mới (ĐÃ XÓA `tenantCode`):**
 ```json
@@ -216,264 +155,398 @@ Các endpoint của System Admin:
   "notes": "Vườn có điện 3 pha gần cổng chính"
 }
 ```
+- **`applicantPhone`:** `StringLength(15, MinimumLength = 10)` + chuẩn SĐT Việt Nam.
+- **Response `201 Created`:** `tenantCode` là `null` lúc mới tạo (chỉ sinh mã `TEN-...` sau khi Admin duyệt), `kind: "NEW_CUSTOMER"`, `status: "SUBMITTED"`, kèm `trackingToken: "trk_..."`.
 
-**Thay đổi validation & response:**
-- **Bỏ hoàn toàn `tenantCode`** khỏi request body (nếu FE cũ còn gửi thừa, trường đó bị bỏ qua và không còn nằm trong fingerprint idempotency).
-- **`applicantPhone`:** `StringLength(15, MinimumLength = 10)` và bắt buộc đúng chuẩn SĐT Việt Nam (`PhoneNumberNormalizer`).
-- **Response `201 Created`:** trường `tenantCode` nay là `string | null` và luôn trả **`null`** ở bước mới tiếp nhận (chỉ được gán mã `TEN-...` sau khi System Admin duyệt yêu cầu):
+**Mã lỗi chống trùng & idempotency:**
 
-```json
-{
-  "id": "019...",
-  "requestNumber": "SRQ-20261209-...",
-  "tenantCode": null,
-  "tenantName": "HTX Thanh Long Hàm Thuận Nam",
-  "kind": "NEW_CUSTOMER",
-  "status": "SUBMITTED",
-  "trackingToken": "trk_...",
-  "indicativeQuote": {
-    "...": "..."
-  },
-  "createdAt": "2026-12-09T10:30:00Z"
-}
-```
-
-**Hành vi Idempotency & Mã lỗi chống trùng mới:**
-
-| HTTP | `errorCode` | Khi nào xảy ra | Gợi ý xử lý trên FE |
+| HTTP | `errorCode` | Khi nào xảy ra | Gợi ý UI |
 |---|---|---|---|
-| `201` (replay) | — | Retry với **cùng `Idempotency-Key`** và **cùng dữ liệu** | Trả về đúng kết quả lần đầu (kèm `trackingToken`), không báo lỗi trùng email. |
-| `409` | `SurveyRequest.IdempotencyPayloadMismatch` | Dùng lại `Idempotency-Key` cũ nhưng đã sửa nội dung form | Sinh `Idempotency-Key` mới mỗi khi user sửa lại form sau khi đã gửi thành công, hoặc thông báo tải lại trang. |
-| `409` | `SurveyRequest.EmailAlreadyBelongsToActiveTenantOwner` | Email đã là **Chủ doanh nghiệp đang hoạt động** hoặc **đang có lời mời Owner chờ kích hoạt** | Hiển thị thông báo: *"Email này đã thuộc một doanh nghiệp trên hệ thống hoặc đang chờ kích hoạt tài khoản. Vui lòng kiểm tra email kích hoạt hoặc đăng nhập để gửi yêu cầu cho vườn mới."* kèm nút **Đăng nhập**. |
-| `409` | `SurveyRequest.OpenNewCustomerRequestAlreadyExists` | Email đang có một đơn `NEW_CUSTOMER` khác đang mở (`SUBMITTED` hoặc `UNDER_REVIEW`) | Hiển thị thông báo: *"Email này hiện đang có một yêu cầu khảo sát chờ xét duyệt."* kèm nút dẫn sang màn **Tra cứu tiến độ (`POST /api/v3/public/survey-requests/track`)**. |
-| `409` | `SurveyRequest.PublicIntakeDisabled` | Cờ `PublicIntakeEnabled` đang tắt trên cấu hình server | Thông báo cổng tiếp nhận công khai đang tạm đóng. |
+| `201` (replay) | — | Retry với **cùng `Idempotency-Key`** và **cùng dữ liệu** | Trả lại kết quả lần đầu (không báo lỗi trùng). |
+| `409` | `SurveyRequest.IdempotencyPayloadMismatch` | Dùng lại `Idempotency-Key` nhưng đổi nội dung form | Sinh key mới nếu user sửa form. |
+| `409` | `SurveyRequest.EmailAlreadyBelongsToActiveTenantOwner` | Email đã là active Owner hoặc đang có lời mời Owner chờ kích hoạt | Gợi ý kiểm tra Gmail kích hoạt hoặc nút **Đăng nhập**. |
+| `409` | `SurveyRequest.OpenNewCustomerRequestAlreadyExists` | Email đang có đơn `NEW_CUSTOMER` mở (`SUBMITTED`/`UNDER_REVIEW`) | Gợi ý sang màn **Tra cứu tiến độ** (`POST /api/v3/public/survey-requests/track`). |
+| `409` | `SurveyRequest.PublicIntakeDisabled` | Cờ `PublicIntakeEnabled` đang tắt | Thông báo cổng tiếp nhận đang tạm đóng. |
 
-*(Lưu ý: nếu đơn cũ của email đó đã bị **Từ chối (`REJECTED`)**, khách hàng được phép nộp lại đơn mới bằng email đó bình thường.)*
+*(Đơn cũ đã `REJECTED` vẫn cho phép nộp lại đơn mới bằng email đó.)*
 
-### 3.2. Cảnh báo trùng tên công ty & Tự sinh `TEN-...` trên màn duyệt của System Admin
+### 3.2. Cảnh báo trùng tên công ty trên màn duyệt của System Admin
 
-Để hỗ trợ System Admin phát hiện trường hợp một doanh nghiệp nộp nhiều đơn với các email khác nhau (cùng tên công ty, bỏ qua sự khác biệt hoa/thường, khoảng trắng thừa, chuẩn Unicode NFC), Backend bổ sung thông tin cảnh báo ở 2 API đọc của Admin:
-
-#### 1) Danh sách yêu cầu khảo sát: `GET /api/system-admin/survey-requests`
-
-Mỗi item (`SurveyRequestInboxItemApiResponse`) có thêm 1 cờ mới:
+- **Inbox (`GET /api/system-admin/survey-requests`):** mỗi item có thêm `hasPotentialDuplicateCompany: boolean` (hiện badge cảnh báo vàng cho đơn `NEW_CUSTOMER` đang `SUBMITTED`/`UNDER_REVIEW`). `tenantCode` là `null` trước khi duyệt.
+- **Chi tiết (`GET /api/system-admin/survey-requests/{requestId}`):** thêm object `duplicateCompanyWarning`:
 ```json
 {
-  "id": "019...",
-  "requestNumber": "SRQ-20261209-...",
-  "kind": "NEW_CUSTOMER",
-  "status": "SUBMITTED",
-  "tenantId": null,
-  "tenantCode": null,
-  "tenantName": "HTX Thanh Long Hàm Thuận Nam",
-  "farmName": "Vườn Thanh Long Khu A",
-  "hasPotentialDuplicateCompany": true
-}
-```
-- FE hiển thị badge cảnh báo màu vàng (vd: *"Có thể trùng công ty"*) khi `hasPotentialDuplicateCompany === true` (chỉ bật đối với các đơn `NEW_CUSTOMER` đang ở trạng thái `SUBMITTED` hoặc `UNDER_REVIEW`).
-- Với các đơn `NEW_CUSTOMER` chưa duyệt, `tenantCode` là `null` → FE hiển thị `"-"` hoặc *"Tự sinh khi duyệt"* thay vì chuỗi rỗng.
-
-#### 2) Chi tiết yêu cầu khảo sát: `GET /api/system-admin/survey-requests/{requestId}`
-
-Response (`SurveyRequestDetailApiResponse`) có thêm trường `duplicateCompanyWarning` (có giá trị cho `NEW_CUSTOMER` đang `SUBMITTED`/`UNDER_REVIEW`; là `null` hoặc `hasPotentialDuplicate: false` ở các trường hợp khác):
-```json
-{
-  "id": "019...",
-  "requestNumber": "SRQ-20261209-...",
-  "kind": "NEW_CUSTOMER",
-  "status": "UNDER_REVIEW",
-  "tenantCode": null,
-  "tenantName": "HTX Thanh Long Hàm Thuận Nam",
-  "applicantName": "Nguyễn Văn An",
-  "applicantEmail": "an.nguyen@example.com",
-  "applicantPhone": "0901234567",
   "duplicateCompanyWarning": {
     "hasPotentialDuplicate": true,
     "matchingTenants": [
-      {
-        "tenantId": "019...",
-        "code": "TEN-019B0F3A12C44E8890AB",
-        "name": "HTX Thanh Long Hàm Thuận Nam",
-        "status": "ACTIVE"
-      }
+      { "tenantId": "019...", "code": "TEN-019B0F3A12C44E8890AB", "name": "HTX Thanh Long Hàm Thuận Nam", "status": "ACTIVE" }
     ],
     "matchingRequests": [
-      {
-        "requestId": "019...",
-        "requestNumber": "SRQ-20261208-0002",
-        "tenantName": "  HTX  Thanh Long  Hàm Thuận Nam ",
-        "applicantEmail": "other@example.com",
-        "status": "APPROVED",
-        "createdAt": "2026-12-08T08:15:00Z"
-      }
+      { "requestId": "019...", "requestNumber": "SRQ-20261208-0002", "tenantName": "HTX Thanh Long Hàm Thuận Nam", "applicantEmail": "other@example.com", "status": "APPROVED", "createdAt": "2026-12-08T08:15:00Z" }
     ]
   }
 }
 ```
-- **Lưu ý UX:** `duplicateCompanyWarning` là **cảnh báo tham khảo (soft warning)** — không khóa cứng nút Duyệt vì có thể có 2 hộ/HTX trùng tên ở hai nơi khác nhau. FE nên hiển thị một banner cảnh báo rõ ràng liệt kê `matchingTenants` và `matchingRequests` để Admin gọi xác minh trước khi bấm Duyệt hoặc Từ chối.
-
-#### 3) Duyệt yêu cầu khảo sát V3: `POST /api/v3/system-admin/survey-requests/{requestId}/approve`
-
-- Khi Admin duyệt đơn `NewCustomer`:
-  1. BE kiểm tra lại lần cuối email người nộp đơn (chống race condition nếu email vừa trở thành Owner trong lúc chờ duyệt). Nếu trùng → trả **`409 SurveyApproval.ApplicantEmailAlreadyOwnsTenant`**.
-  2. BE tự sinh mã doanh nghiệp dạng `TEN-<20 ký tự hex viết hoa>` (tổng 24 ký tự), tạo Tenant mới và ghi ngược `tenantCode` vào `survey_requests`.
-  3. BE tự tạo lời mời Owner mang sẵn `presetFullName = applicantName` & `presetPhone = applicantPhone` (nếu hợp lệ chuẩn VN).
-  4. BE đồng thời phát **2 email tiếng Việt**: email **Chấp nhận yêu cầu khảo sát** (`survey-request-approved`) và email **Mời kích hoạt tài khoản Chủ doanh nghiệp** (`tenant-invitation`).
+- **Soft warning:** Không khóa nút Duyệt — dùng để Admin đối chiếu gọi xác minh trước khi duyệt.
+- **Duyệt đơn (`POST /api/v3/system-admin/survey-requests/{requestId}/approve`):** kiểm tra lại email lần cuối (nếu race trả `409 SurveyApproval.ApplicantEmailAlreadyOwnsTenant`), tự sinh mã `TEN-...`, chuyển tiếp `presetFullName`/`presetPhone` vào lời mời Owner, đồng thời áp dụng khóa `BUSY` (Wave 4) & chốt `flightDeadlineAt` (Wave 5).
 
 ### 3.3. Admin tạo doanh nghiệp thủ công (`POST /api/system/tenants`)
 
-**Request (`CreateTenantRequest`):**
-```json
-{
-  "tenantCode": null,
-  "tenantName": "Công ty TNHH Nông Nghiệp Xanh"
-}
-```
-- `tenantCode` nay là **không bắt buộc (`string | null`)**.
-  - Nếu bỏ trống hoặc `null`: BE tự sinh mã `TEN-...` (tự retry tối đa 3 lần nếu va chạm).
-  - Nếu có truyền: tối đa 50 ký tự, BE giữ mã Admin nhập.
-- **Response `201 Created` (`CreateTenantResponse`):** luôn trả mã thực tế trong trường `code`:
-```json
-{
-  "tenantId": "019...",
-  "code": "TEN-019B0F3A12C44E8890AB",
-  "name": "Công ty TNHH Nông Nghiệp Xanh",
-  "status": "ACTIVE",
-  "createdAt": "2026-12-09T11:00:00Z"
-}
-```
+- `tenantCode` đổi sang **tùy chọn (`string | null`)**: bỏ trống/null → BE tự sinh `TEN-...` và trả về trong field `code` của `CreateTenantResponse` (`status: "ACTIVE"`).
 
 ---
 
 ## 4. Chi Tiết Wave 3 — Email Tiếng Việt 100% & Thông Báo Web (Chuông / SSE)
 
-### 4.1. Nguyên tắc hoạt động của hệ thống Email (FE không cần gọi API riêng)
+### 4.1. Hệ thống Email Tiếng Việt (BE gửi tự động — FE không cần gọi API riêng)
 
-- Toàn bộ email đều được Backend đẩy vào **Outbox** trong cùng transaction nghiệp vụ → RabbitMQ worker xử lý → gửi qua SMTP (MailKit).
-- **100% nội dung là tiếng Việt có dấu chuẩn**, dùng layout HTML thống nhất (kèm bản Plain Text), định dạng:
-  - Thời gian: **`HH:mm ngày dd/MM/yyyy (GMT+7)`** (múi giờ `Asia/Ho_Chi_Minh`).
-  - Tiền tệ: **`#,##0 VNĐ`** (dấu `.` phân tách hàng nghìn, ví dụ `500.000 VNĐ`).
-- **Đảm bảo không rớt email cho khách hàng mới chưa kích hoạt tài khoản:** Với mọi email phát sinh theo đơn hàng (`SurveyOrder`), nếu Tenant chưa có Owner active (khách `NewCustomer` chưa bấm link kích hoạt), Backend tự động fallback gửi về `survey_requests.applicant_email` (và nếu vẫn trống thì fallback sang `tenant_invitations` đang `PENDING`).
+- Toàn bộ **17 loại email** (8 email cũ Việt hóa + 9 template trạng thái mới) xuất tiếng Việt có dấu UTF-8, múi giờ **`HH:mm ngày dd/MM/yyyy (GMT+7)`**, tiền **`#,##0 VNĐ`**.
+- **Fallback không rớt email cho `NewCustomer` chưa kích hoạt tài khoản:** mọi email gắn đơn hàng tự fallback về `survey_requests.applicant_email` (và tiếp tới `tenant_invitations` `PENDING`) nếu Tenant chưa có Owner active.
 
-### 4.2. Danh sách đầy đủ 17 loại Email tiếng Việt đang hoạt động
+**8 email hiện có đã Việt hóa:** `tenant-invitation`, `tenant-welcome` (vai trò *"Chủ doanh nghiệp"*), System Manager Invitation, Password Reset (`POST /api/auth/forgot-password`), `survey-request-acknowledgement`, `survey-request-rejected`, `v3-survey-result-released` (hỗ trợ cả biến cũ & mới).
 
-#### A. 8 email hiện có đã được Việt hóa 100%
+**9 template email trạng thái mới:**
 
-| # | Template / Loại | Thời điểm kích hoạt (Backend) | Người nhận |
+| # | `templateKey` | Sự kiện kích hoạt | Nội dung chính |
 |---|---|---|---|
-| 1 | `tenant-invitation` | Admin duyệt đơn `NewCustomer` hoặc Admin gọi `POST /api/system/tenants/{tenantId}/owner-provisionings` | Email được mời làm **Chủ doanh nghiệp** (kèm link `/accept-invitation?token=...`) |
-| 2 | `tenant-welcome` | Khách hoàn tất `POST /invitations/accept` | Chủ doanh nghiệp vừa kích hoạt tài khoản (hiển thị vai trò *"Chủ doanh nghiệp"*) |
-| 3 | System Manager Invitation | Admin gọi `POST /api/system/managers/invitations` | Email được mời làm **Quản lý hệ thống** (kèm link `/accept-system-manager-invitation?token=...`) |
-| 4 | Password Reset | Người dùng gọi quên mật khẩu (`POST /api/auth/forgot-password`) | Người dùng yêu cầu đặt lại mật khẩu (kèm link `/reset-password?token=...`) |
-| 5 | `survey-request-acknowledgement` | Khách gửi đơn khảo sát thành công (`NewCustomer`, `ExistingTenantNewFarm`, `ExistingFarmSurvey`) | Người nộp đơn (kèm mã đơn, loại dịch vụ, tên vườn) |
-| 6 | `survey-request-rejected` | Admin gọi `POST /api/system-admin/survey-requests/{requestId}/reject` | Người nộp đơn (kèm lý do từ chối) |
-| 7 | `v3-survey-result-released` | Hệ thống mở khóa / phát hành kết quả khảo sát V3 sau khi thanh toán quyết toán đủ | Chủ doanh nghiệp (kèm thông tin phạm vi kết quả, thời hạn khiếu nại) |
-| 8 | *(Tương thích mở rộng)* | `v3-survey-result-released` hỗ trợ cả bản ghi cũ lẫn biến mới (tên vườn, dịch vụ, số đơn) | Chủ doanh nghiệp |
+| 1 | `survey-request-approved` | Admin duyệt đơn | Mã đơn `ORD-...`, dịch vụ, vườn, tiền cọc, **hạn hoàn thành lịch bay dự kiến (`flightDeadlineAt`, GMT+7)**; nhắc kiểm tra email kích hoạt nếu là `NEW_CUSTOMER`. |
+| 2 | `survey-appointment-proposed` | Manager đề xuất lịch bay hoặc tạo bay lại miễn phí | Khung giờ dự kiến (GMT+7), đánh dấu bay lại miễn phí (nếu có). |
+| 3 | `survey-appointment-updated` | Xác nhận lịch (`CONFIRMED_AWAITING_DEPOSIT`/`CONFIRMED_READY`), Hoãn preflight (`POSTPONED_PREFLIGHT`), Vắng mặt (`NO_SHOW_*`), Lịch bay bệnh / đổi lịch / bay lại bệnh (`DISEASE_CAPTURE_*`) | Trạng thái đơn tiếng Việt, khung giờ, lý do và bước tiếp theo. |
+| 4 | `survey-deposit-paid` | Callback thanh toán hoàn tất nghĩa vụ đặt cọc (`DEPOSIT_OBLIGATION_SATISFIED` — **không gửi trùng** khi chuyển thừa) | Tổng tiền cọc đã ghi nhận (`VNĐ`), mã giao dịch, đơn chuyển sang *"Sẵn sàng bay khảo sát"*. |
+| 5 | `survey-invoice-payment-due` | Phát hành hóa đơn quyết toán V3 còn số tiền cần trả | Số hóa đơn, số trụ, đơn giá, tổng tiền, tiền cọc đã trừ, số tiền còn lại. |
+| 6 | `survey-order-cancelled` | Đơn khảo sát V3 bị hủy | Mã đơn, lý do hủy, thông tin hoàn cọc/giữ cọc. |
+| 7 | `survey-cancellation-refunded` | Admin ghi nhận chuyển khoản hoàn tiền hủy đơn | Số tiền hoàn, mã tham chiếu chuyển khoản, thời điểm (GMT+7). |
+| 8 | `quality-refund-decided` | Admin duyệt / từ chối khiếu nại hoàn tiền chất lượng | Mã hồ sơ, kết quả duyệt/từ chối, số tiền duyệt hoàn, lý do. |
+| 9 | `quality-refund-transferred` | Admin ghi nhận chuyển khoản hoàn tiền khiếu nại | Mã hồ sơ, số tiền chuyển, mã giao dịch ngân hàng, thời điểm (GMT+7). |
 
-#### B. 9 template email trạng thái mới (Wave 3)
+### 4.2. Tổng hợp các Web Notification mới (Wave 3, Wave 4 & Wave 5)
 
-| # | `templateKey` | Sự kiện kích hoạt | Nội dung chính khách nhận được |
-|---|---|---|---|
-| 1 | `survey-request-approved` | Admin duyệt đơn (`POST /api/v3/system-admin/survey-requests/{requestId}/approve`) | Xác nhận yêu cầu đã được duyệt, mã đơn hàng `ORD-...`, dịch vụ, tên vườn, mức tiền đặt cọc; nếu là `NewCustomer` có nhắc kiểm tra thêm email kích hoạt tài khoản. |
-| 2 | `survey-appointment-proposed` | Manager đề xuất lịch bay (`POST .../capture-appointments`) hoặc tạo lịch **bay lại miễn phí** do lỗi chất lượng | Khung giờ dự kiến (GMT+7), đánh dấu rõ nếu là bay lại miễn phí, hướng dẫn khách vào hệ thống xác nhận lịch. |
-| 3 | `survey-appointment-updated` | 5 mốc cập nhật lịch bay:<br>• Khách xác nhận lịch (`CONFIRMED_AWAITING_DEPOSIT` / `CONFIRMED_READY`)<br>• Hoãn bay do preflight (`POSTPONED_PREFLIGHT`)<br>• Ghi nhận vắng mặt (`NO_SHOW_RESCHEDULE` / `NO_SHOW_ADMIN_REVIEW`)<br>• Lên lịch / đổi lịch / bay lại khảo sát bệnh (`DISEASE_CAPTURE_SCHEDULED`, `DISEASE_CAPTURE_RESCHEDULED`) | Trạng thái đơn hiện tại (tiếng Việt), khung giờ lịch bay (GMT+7), lý do (nếu có) và bước tiếp theo (đặt cọc / chờ lên lịch mới / chuẩn bị đón đội bay). |
-| 4 | `survey-deposit-paid` | Callback thanh toán hoàn tất nghĩa vụ đặt cọc (`DEPOSIT_OBLIGATION_SATISFIED` — không gửi trùng nếu có chuyển thừa) | Xác nhận đã ghi nhận đủ tổng tiền đặt cọc (`VNĐ`), mã tham chiếu giao dịch, trạng thái đơn chuyển sang *"Sẵn sàng bay khảo sát"*. |
-| 5 | `survey-invoice-payment-due` | Phát hành hóa đơn quyết toán V3 còn số tiền cần thanh toán (`remainingAmount > 0`) | Số hóa đơn, số trụ đã xác minh, đơn giá, tổng tiền, số tiền đã đặt cọc, **số tiền còn lại cần thanh toán** để mở khóa kết quả. |
-| 6 | `survey-order-cancelled` | Đơn khảo sát V3 bị hủy (do Chủ doanh nghiệp hủy hoặc System Admin hủy/quyết định hủy) | Mã đơn, lý do hủy, số tiền hoàn lại (nếu được hoàn) hoặc thông báo giữ cọc theo chính sách. |
-| 7 | `survey-cancellation-refunded` | System Admin ghi nhận đã chuyển khoản hoàn tiền hủy đơn | Số tiền đã hoàn (`VNĐ`), mã tham chiếu chuyển khoản ngân hàng, thời điểm ghi nhận (GMT+7). |
-| 8 | `quality-refund-decided` | System Admin duyệt (`APPROVED`) hoặc từ chối (`REJECTED`) hồ sơ khiếu nại hoàn tiền chất lượng | Mã hồ sơ khiếu nại, kết quả quyết định, số tiền duyệt hoàn (nếu duyệt) và lý do quyết định. |
-| 9 | `quality-refund-transferred` | System Admin ghi nhận đã chuyển khoản hoàn tiền khiếu nại chất lượng | Mã hồ sơ khiếu nại, số tiền đã chuyển (`VNĐ`), mã giao dịch ngân hàng, thời điểm chuyển (GMT+7). |
+API chuông & SSE giữ nguyên (`/api/notifications`, `/api/notifications/unread-count`, `/api/notifications/stream`, `PATCH /{id}/read`, `POST /read-all`).
 
-### 4.3. Cập nhật Thông báo Web (Chuông & SSE)
-
-Các API thông báo giữ nguyên đường dẫn và cấu trúc:
-- `GET /api/notifications?pageSize=20&unreadOnly=false&cursor=...`
-- `GET /api/notifications/unread-count`
-- `GET /api/notifications/stream` (SSE báo tín hiệu làm mới inbox)
-- `PATCH /api/notifications/{notificationId}/read`
-- `POST /api/notifications/read-all`
-
-**Cấu trúc item `WebNotificationItem`:**
-```json
-{
-  "id": "019...",
-  "title": "Lịch bay tạm hoãn trước khi bay",
-  "message": "Lịch bay được hoãn do điều kiện trước khi bay chưa đảm bảo. Lý do: Gió giật cấp 6.",
-  "farmName": "Vườn Thanh Long Khu A",
-  "createdAt": "2026-12-09T10:15:00Z",
-  "isRead": false,
-  "target": {
-    "type": "SURVEY_ORDER",
-    "orderId": "019..."
-  }
-}
-```
-
-**2 loại thông báo web mới được bổ sung ở Wave 3:**
-
-| Sự kiện | Đối tượng nhận | Tiêu đề (Tiếng Việt) | `target` trả về cho FE |
-|---|---|---|---|
-| **Manager hoãn bay do kiểm tra preflight không đạt** (`SURVEY_APPOINTMENT_POSTPONED_PREFLIGHT`) | `OWNER` (Chủ doanh nghiệp) | `"Lịch bay tạm hoãn trước khi bay"` | `{ "type": "SURVEY_ORDER", "orderId": "<uuid>" }` → Điều hướng sang trang chi tiết đơn khảo sát của Owner. |
-| **Ghi nhận khách vắng mặt — được dời lịch** (`SURVEY_APPOINTMENT_NO_SHOW`, `FreeReschedule`) | `OWNER` | `"Ghi nhận vắng mặt tại lịch bay"` | `{ "type": "SURVEY_ORDER", "orderId": "<uuid>" }` |
-| **Ghi nhận khách vắng mặt — cần Admin xem xét** (`SURVEY_APPOINTMENT_NO_SHOW`, `AdminReviewRequired`) | `OWNER` **và** `ADMIN` | `"Ghi nhận vắng mặt tại lịch bay"` | • Với `OWNER`: `{ "type": "SURVEY_ORDER", "orderId": "<uuid>" }`<br>• Với `ADMIN`: **`null`** *(FE lưu ý kiểm tra `item.target != null` trước khi gắn sự kiện click điều hướng, đồng nhất với thông báo `SURVEY_CANCELLATION_DECISION_REQUIRED` hiện có)*. |
+| Wave | `notificationType` | Đối tượng nhận | Tiêu đề | `target` trả về cho FE |
+|---|---|---|---|---|
+| **Wave 3** | `SURVEY_APPOINTMENT_POSTPONED_PREFLIGHT` | `OWNER` | `"Lịch bay tạm hoãn trước khi bay"` | `{ "type": "SURVEY_ORDER", "orderId": "..." }` |
+| **Wave 3** | `SURVEY_APPOINTMENT_NO_SHOW` | `OWNER` (+ `ADMIN` nếu `AdminReviewRequired`) | `"Ghi nhận vắng mặt tại lịch bay"` | `OWNER`: `{ "type": "SURVEY_ORDER", "orderId": "..." }`<br>`ADMIN`: **`null`** *(kiểm tra `target != null` trước khi navigate)* |
+| **Wave 4** | `SURVEY_ORDER_MANAGER_ACCEPTED` | `ADMIN` | `"Manager đã nhận đơn khảo sát"` | `null` *(Admin xem trên màn quản lý đơn)* |
+| **Wave 4** | `SURVEY_ORDER_MANAGER_DECLINED` | `ADMIN` | `"Manager từ chối nhận đơn khảo sát"` | `null` *(kèm lý do từ chối trong `message`)* |
+| **Wave 4** | `MANAGER_CHECKED_OUT_AVAILABLE` | `ADMIN` | `"Manager đã checkout và sẵn sàng nhận đơn mới"` | `null` |
+| **Wave 5** | `SURVEY_DEADLINE_OVERRUN_SUBMITTED` | `ADMIN` | `"Manager xin gia hạn hạn bay"` hoặc `"Manager gửi giải trình quá hạn bay"` | `null` |
+| **Wave 5** | `SURVEY_DEADLINE_OVERRUN_DECIDED` | `MANAGER` | `"Yêu cầu gia hạn hạn bay đã được chấp thuận / đã bị từ chối"` hoặc `"Giải trình quá hạn bay ..."` | `{ "type": "SURVEY_ORDER", "orderId": "..." }` |
 
 ---
 
-## 5. Sơ Đồ Luồng Chạy Tổng Thể (End-to-End Flows)
+## 5. Chi Tiết Wave 4 — Manager Nhận/Từ Chối Đơn, Trạng Thái `BUSY`/`AVAILABLE` & Checkout
 
-### 5.1. Luồng Khách Hàng Mới Gửi Đơn → Admin Duyệt → Kích Hoạt Tài Khoản (Wave 1 + Wave 2 + Wave 3)
+### 5.1. Quy tắc nghiệp vụ cốt lõi
+
+1. **Khóa cứng 1 Manager = tối đa 1 đơn bận chưa checkout:**
+   - Khi System Admin **duyệt đơn V3** hoặc **gán/đổi Manager** (`PUT /api/v3/system-admin/survey-orders/{orderId}/manager`), Backend tạo `SurveyOrderManagerAssignment` ở trạng thái `ASSIGNED` và tự động chuyển Manager từ `AVAILABLE` → **`BUSY`**.
+   - Manager đang `BUSY` **không thể được gán thêm đơn mới** (`409 MANAGER_NOT_AVAILABLE_FOR_ASSIGNMENT` ở đổi Manager, `422 SurveyApproval.ManagerNotAssignable` ở duyệt đơn), nhưng **vẫn thao tác bình thường toàn bộ nghiệp vụ trên đơn đang giữ** (đề xuất lịch bay, đo ranh giới, bay, upload, review bệnh, chốt hóa đơn).
+2. **Bắt buộc Nhận đơn (`accept`) trước khi đề xuất lịch bay:**
+   - Khi mới được gán (`assignmentStatus == "ASSIGNED"`), Manager **chưa được phép** gọi `POST /api/v3/system-manager/survey-orders/{orderId}/capture-appointments` — BE trả **`409 MANAGER_ACCEPTANCE_REQUIRED`**.
+   - Manager có 2 lựa chọn:
+     - **Nhận đơn (`accept`)** → chuyển `ASSIGNED` → `ACCEPTED` (trạng thái profile vẫn `BUSY`).
+     - **Từ chối nhận đơn (`decline`)** (chỉ được làm khi đang `ASSIGNED` và chưa có lịch bay/capture attempt) → chuyển `ASSIGNED` → `REJECTED`, xóa Manager khỏi đơn và tự giải phóng Manager về `AVAILABLE`, đồng thời báo chuông cho Admin gán người khác.
+3. **Checkout giải phóng lịch (`checkout`) sau khi hoàn tất bay & chốt dữ liệu đầu vào:**
+   - Điều kiện đủ để bấm **Checkout**:
+     1. `assignmentStatus == "ACCEPTED"`.
+     2. Không có `CaptureAttempt` hay `DroneMission` đang `IN_FLIGHT` (`order.status != CAPTURING`).
+     3. Đơn đã sang giai đoạn hậu bay trở đi (`AWAITING_INPUT_REVIEW`, `AWAITING_PROCESSING`, `PROCESSING`, `AWAITING_SETTLEMENT`, `COMPLETED`, hoặc `CANCELLED`) và không còn `CaptureAttempt` chưa đóng (`PLANNED`, `PREFLIGHT_READY`, `IN_FLIGHT`, `AWAITING_UPLOAD`, `REFLIGHT_REQUIRED`, `FLIGHT_FAILED`).
+     4. **(Wave 5 Gate)** Nếu đã quá `currentFlightDeadlineAt`, bắt buộc đã nộp `OVERRUN_EXPLANATION` kèm bằng chứng MinIO hợp lệ cho đúng mốc hạn hiện tại.
+   - Sau khi Checkout thành công: `assignmentStatus` → `CHECKED_OUT`, Manager trở lại **`AVAILABLE`** để nhận lịch bay đơn mới, **NHƯNG vẫn giữ nguyên `assignedSystemManagerProfileId` trên đơn cũ** để tiếp tục review dữ liệu/chốt hóa đơn.
+4. **Tự động giải phóng `BUSY`:** khi đơn bị hủy hoặc Admin đổi sang Manager khác, assignment cũ tự đóng (`CANCELLED`/`REASSIGNED`) và chỉ chuyển `BUSY` → `AVAILABLE` nếu profile đang `ACTIVE` (tuyệt đối không bật `AVAILABLE` nếu profile đang `UNAVAILABLE` hoặc `SUSPENDED`).
+5. **Chặn đặt tay `BUSY` / ép `AVAILABLE` ở Admin (`PUT /api/system/managers/{profileId}/availability`):**
+   - Gửi `availability: "BUSY"` → **`422 SystemManager.ManualBusyNotAllowed`**.
+   - Gửi `availability: "AVAILABLE"` khi Manager còn đơn chưa checkout → **`409 MANAGER_HAS_ACTIVE_UNCHECKED_OUT_ORDER`**.
+
+### 5.2. 3 API mới cho System Manager (Nhận đơn, Từ chối, Checkout)
+
+Base route: `/api/v3/system-manager/survey-orders` (`Authorize(Policy = SystemManager)`).
+
+| Endpoint | Request Body | Mô tả |
+|---|---|---|
+| `POST /{orderId}/accept` | `{ "expectedOrderVersion": 1, "operationId": "<uuid>", "note": "Tùy chọn <= 500 ký tự" }` | Xác nhận nhận đơn (`ASSIGNED` → `ACCEPTED`). Idempotent theo `operationId`. |
+| `POST /{orderId}/decline` | `{ "expectedOrderVersion": 1, "operationId": "<uuid>", "reason": "Bắt buộc 1..500 ký tự" }` | Từ chối nhận đơn trước khi bắt đầu (`ASSIGNED` → `REJECTED`), giải phóng về `Available`. |
+| `POST /{orderId}/checkout` | `{ "expectedOrderVersion": 5, "operationId": "<uuid>", "note": "Tùy chọn <= 500 ký tự" }` | Checkout sau khi hoàn tất bay & chốt manifest (`ACCEPTED` → `CHECKED_OUT`), giải phóng về `Available`. |
+
+**Response `200 OK` (`ManagerOrderAssignmentActionView`):**
+```json
+{
+  "assignmentId": "019...",
+  "surveyOrderId": "019...",
+  "orderVersion": 5,
+  "orderStatus": "AwaitingInputReview",
+  "systemManagerProfileId": "019...",
+  "assignmentStatus": "CheckedOut",
+  "managerAvailability": "Available",
+  "acceptedAt": "2026-12-09T03:10:00Z",
+  "rejectedAt": null,
+  "checkedOutAt": "2026-12-10T08:00:00Z",
+  "updatedAt": "2026-12-10T08:00:00Z",
+  "isReplay": false
+}
+```
+> **Lưu ý quan trọng về casing cho FE:** Trong `ManagerOrderAssignmentActionView` (và `profileStatus`/`availability` ở Board/Schedule), 3 trường `orderStatus`, `assignmentStatus`, `managerAvailability` là `string` nên trả về **PascalCase** (`"Accepted"`, `"Rejected"`, `"CheckedOut"`, `"Busy"`, `"Available"`). Ngược lại các trường kiểu Enum ở danh sách đơn, Overrun và `activeAssignment` trả về **`SNAKE_CASE_UPPER`** (`"ASSIGNED"`, `"ACCEPTED"`, `"CHECKED_OUT"`). Xem bảng tổng hợp ở mục 8.2.
+
+### 5.3. Các trường mới trên API danh sách / chi tiết đơn hiện có
+
+- **`GET /api/system-manager/survey-orders`** (`SystemManagerSurveyOrderItem` — thêm 7 trường ở cuối):
+  - `assignmentStatus`: `"ASSIGNED" | "ACCEPTED" | "REJECTED" | "CHECKED_OUT" | "REASSIGNED" | "CANCELLED" | null`
+  - `acceptedAt`: `string | null`
+  - `checkedOutAt`: `string | null`
+  - `flightDeadlineDays`: `number | null`
+  - `currentFlightDeadlineAt`: `string | null`
+  - `isDeadlineOverdue`: `boolean`
+  - `canCheckout`: `boolean` *(khớp 1-1 với điều kiện server ở `POST .../checkout`, gồm cả kiểm tra `OVERRUN_EXPLANATION` khi quá hạn)*
+- **`GET /api/v3/system-admin/survey-orders`** (`V3SystemAdminSurveyOrderItem` — thêm 5 trường): `currentManagerAssignmentId`, `assignmentStatus`, `flightDeadlineDays`, `currentFlightDeadlineAt`, `isDeadlineOverdue`.
+- **`GET /api/v3/system-admin/survey-orders/{orderId}`** (`V3SystemAdminSurveyOrderDetail` — thêm 10 trường): `currentManagerAssignmentId`, `assignmentStatus`, `assignedAt`, `acceptedAt`, `checkedOutAt`, `flightDeadlineDays`, `initialFlightDeadlineAt`, `currentFlightDeadlineAt`, `deadlineLocalDate`, `deadlineTimeZoneId`, `isDeadlineOverdue`.
+
+### 5.4. Bảng mã lỗi Wave 4
+
+| HTTP | `errorCode` | Nguyên nhân |
+|---|---|---|
+| `409` | `MANAGER_ACCEPTANCE_REQUIRED` | Manager chưa bấm Nhận đơn (`accept`) mà đã gọi đề xuất lịch bay hoặc checkout. |
+| `409` | `MANAGER_NOT_AVAILABLE_FOR_ASSIGNMENT` | Manager đang `BUSY`/`UNAVAILABLE`/`SUSPENDED` hoặc đang giữ đơn chưa checkout. |
+| `409` | `MANAGER_ASSIGNMENT_ALREADY_ACCEPTED` | Đơn đã được accept trước đó. |
+| `409` | `MANAGER_CANNOT_DECLINE_AFTER_ACCEPT` | Không thể từ chối đơn sau khi đã bấm nhận đơn. |
+| `409` | `MANAGER_DECLINE_BLOCKED_BY_FLIGHT_WORKFLOW` | Đơn đã phát sinh lịch bay hoặc capture attempt nên không thể decline. |
+| `409` | `MANAGER_CHECKOUT_NOT_ELIGIBLE` | Chưa xong bay / đang `IN_FLIGHT` / chưa chốt dữ liệu đầu vào. |
+| `409` | `MANAGER_HAS_ACTIVE_UNCHECKED_OUT_ORDER` | Admin cố đổi Manager sang `AVAILABLE` thủ công khi Manager vẫn giữ đơn chưa checkout. |
+| `422` | `SystemManager.ManualBusyNotAllowed` | Admin cố đặt thủ công trạng thái `BUSY`. |
+| `409` | `ORDER_VERSION_CONFLICT` / `OPERATION_CONFLICT` | Sai `expectedOrderVersion` hoặc dùng lại `operationId` với payload khác. |
+
+---
+
+## 6. Chi Tiết Wave 5 — Cấu Hình Deadline Hoàn Thành Lịch Bay, Bằng Chứng MinIO & Xem Lịch Manager
+
+### 6.1. Cấu hình Chính sách Hạn bay Manager (System Admin — BẮT BUỘC cấu hình trước)
+
+> **Fail-closed:** Hệ thống **không hard-code số ngày mặc định**. Nếu chưa có bản `ManagerFlightDeadlinePolicy` nào đang hiệu lực (`effectiveTo == null`), mọi yêu cầu **duyệt đơn V3** và **gán Manager** đều trả **`409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED`**.
+
+Base route: `/api/v3/system-admin/manager-flight-deadline-policies` (`Authorize(Policy = SystemAdmin)`).
+
+| Endpoint | Mô tả |
+|---|---|
+| `GET /?offset=0&limit=50` | Danh sách lịch sử các phiên bản chính sách (`ManagerFlightDeadlinePolicyItem[]`). |
+| `GET /active` | Lấy phiên bản chính sách đang hiệu lực (`200 OK` hoặc `404` nếu chưa cấu hình). |
+| `POST /` | Ban hành phiên bản chính sách mới (`201 Created`, tự đóng `effectiveTo = now` của phiên bản cũ trong transaction; đổi policy **không làm trôi deadline các đơn đã giao trước đó**). |
+
+**Request `POST /api/v3/system-admin/manager-flight-deadline-policies`:**
+```json
+{
+  "defaultDeadlineDays": 7,
+  "minAllowedDeadlineDays": 2,
+  "maxAllowedDeadlineDays": 30,
+  "allowPerOrderOverride": true,
+  "timeZoneId": "Asia/Ho_Chi_Minh",
+  "expectedLatestVersion": 0,
+  "reasonCode": "INITIAL_DEADLINE_POLICY",
+  "evidenceReference": null
+}
+```
+- **Ràng buộc:** `minAllowedDeadlineDays` ∈ `[1, 90]`, `maxAllowedDeadlineDays` ∈ `[min, 180]`, `defaultDeadlineDays` ∈ `[min, min(max, 90)]`, `expectedLatestVersion` dùng chống ghi đè đồng thời (`0` cho phiên bản đầu tiên hoặc `null`).
+- **Quy tắc tính mốc deadline:** Lấy ngày giao theo `timeZoneId` (`Asia/Ho_Chi_Minh`) + `deadlineDays` ngày lịch, chốt mốc cuối ngày **`23:59:59.999999` giờ VN** (quy đổi UTC lưu DB).
+
+### 6.2. Ghi đè `flightDeadlineDays` theo từng đơn khi Duyệt hoặc Gán Manager
+
+- **`POST /api/v3/system-admin/survey-requests/{requestId}/approve`:**
+  - Request thêm field tùy chọn: `"flightDeadlineDays": 10` (`1..180` hoặc `null` để lấy `defaultDeadlineDays`).
+  - Response thêm 2 trường: `flightDeadlineAt` (`DateTimeOffset?`) và `flightDeadlineDays` (`int?`).
+- **`PUT /api/v3/system-admin/survey-orders/{orderId}/manager`:**
+  - Request thêm field tùy chọn: `"flightDeadlineDays": 10`.
+  - Response `V3OrderManagerChangeView` thêm: `flightDeadlineAt`, `flightDeadlineDays`.
+  - **Lưu ý:** Nếu gọi lại với **cùng Manager đang giữ đơn** nhưng truyền `flightDeadlineDays` khác → BE trả **`409 MANAGER_FLIGHT_DEADLINE_CHANGE_REQUIRES_EXTENSION`** (không đổi âm thầm — phải dùng luồng duyệt gia hạn).
+- **Mã lỗi validate override:**
+  - `422 MANAGER_FLIGHT_DEADLINE_OVERRIDE_NOT_ALLOWED`: Policy đang tắt `allowPerOrderOverride` nhưng truyền ngày khác mặc định.
+  - `422 MANAGER_FLIGHT_DEADLINE_DAYS_OUT_OF_RANGE`: `flightDeadlineDays` nằm ngoài `[minAllowedDeadlineDays, maxAllowedDeadlineDays]`.
+
+### 6.3. Hai chốt chặn cứng vượt Deadline & Luồng Bằng chứng MinIO
+
+#### Hard Gate 1 — Đặt lịch bay / Đổi lịch / Bay lại vượt `currentFlightDeadlineAt`
+- Áp dụng trên: đề xuất lịch bay (`ProposeSurveyAppointment`), lên lịch khảo sát bệnh (`ScheduleDiseaseCapture`), đổi lịch bệnh (`RescheduleDiseaseCapture`), và tạo bay lại (`CreateQualityReflight`).
+- Nếu `now > currentFlightDeadlineAt` hoặc `proposedEndAt > currentFlightDeadlineAt` → **CHẶN CỨNG `409 MANAGER_FLIGHT_DEADLINE_EXCEEDED`**.
+- **Cách xử lý:** Manager phải upload ảnh/PDF minh chứng lên MinIO → gửi **`EXTENSION_REQUEST`** → **chờ System Admin bấm Duyệt (`approved: true`)** để tịnh tiến `currentFlightDeadlineAt` (giữ nguyên bất biến `initialFlightDeadlineAt`), sau đó mới đặt được lịch bay.
+
+#### Hard Gate 2 — Checkout khi đã quá `currentFlightDeadlineAt` (Cách 1: Hậu kiểm không kẹt lịch)
+- Khi `now > currentFlightDeadlineAt`, nếu Manager chưa có bản ghi **`OVERRUN_EXPLANATION`** (kèm bằng chứng MinIO hợp lệ, `reviewStatus != REJECTED`, và **`deadlineAtSubmissionUtc == currentFlightDeadlineAt`**):
+  - `POST .../checkout` trả **`409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED`**.
+  - *(Chú ý: Một `EXTENSION_REQUEST` cũ trước đó — kể cả đã được Admin duyệt — **không** thay thế được `OVERRUN_EXPLANATION` nếu Manager tiếp tục trễ hạn mới. Đồng thời không thể nộp trước `OVERRUN_EXPLANATION` khi chưa quá hạn → trả `409 MANAGER_ORDER_NOT_OVERDUE`.)*
+- Ngay khi Manager upload minh chứng MinIO & nộp `OVERRUN_EXPLANATION` (`reviewStatus: "PENDING_ADMIN_REVIEW"`) → Manager **được phép bấm `POST .../checkout` về `Available` ngay lập tức**, và hồ sơ quá hạn nằm trong hàng đợi để **Admin hậu kiểm** (`APPROVED` = lý do chính đáng, `REJECTED` = ghi nhận vi phạm KPI, không khóa lại trạng thái rảnh của Manager).
+
+### 6.4. 6 API Minh chứng & Xử lý Quá hạn / Xin gia hạn
+
+#### A. Phía System Manager (`/api/v3/system-manager/survey-orders`)
+
+1. **Upload tệp minh chứng lên MinIO:** `POST /{orderId}/deadline-overrun-evidence` (`multipart/form-data`, field tên `file`)
+   - Chỉ chấp nhận **PNG, JPEG, PDF** (kiểm tra magic bytes thật, tối đa **5 MB**). Sai định dạng/dung lượng trả `400` hoặc `422 MANAGER_DEADLINE_EVIDENCE_INVALID`.
+   - **Response `200 OK`:**
+     ```json
+     {
+       "evidenceReference": "minio://agridrone/deadline-overrun-evidence/{tenantId}/{orderId}/{uuid}.pdf",
+       "contentType": "application/pdf",
+       "sizeBytes": 245120
+     }
+     ```
+2. **Nộp yêu cầu gia hạn / giải trình quá hạn:** `POST /{orderId}/deadline-overruns` (`201 Created`)
+   ```json
+   {
+     "kind": "EXTENSION_REQUEST",
+     "reasonCode": "WEATHER_ADVERSE",
+     "reasonDescription": "Mưa lớn kéo dài 3 ngày liên tiếp tại khu vực vườn, gió vượt ngưỡng bay an toàn.",
+     "evidenceReference": "minio://agridrone/deadline-overrun-evidence/{tenantId}/{orderId}/{uuid}.pdf",
+     "evidenceSummary": "Bản tin cảnh báo thời tiết & ảnh chụp thực địa",
+     "requestedExtensionDays": 3,
+     "operationId": "019..."
+   }
+   ```
+   - **`kind` (bắt buộc):** `"EXTENSION_REQUEST"` (xin gia hạn — bắt buộc `requestedExtensionDays` ∈ `1..90`) hoặc `"OVERRUN_EXPLANATION"` (giải trình sau khi đã quá hạn để mở khóa Checkout).
+   - **`reasonCode` (bắt buộc — 6 mã chuẩn):**
+     `WEATHER_ADVERSE` | `CUSTOMER_RESCHEDULE` | `EQUIPMENT_INCIDENT` | `AIRSPACE_RESTRICTION` | `SITE_ACCESS_BLOCKED` | `OTHER_VERIFIED`.
+   - `reasonDescription`: `10..1000` ký tự; `evidenceSummary`: `5..300` ký tự; `evidenceReference` bắt buộc tồn tại thật trên MinIO và đúng prefix `tenantId/orderId` (giả mạo trả **`422 MANAGER_DEADLINE_EVIDENCE_INVALID`**).
+3. **Xem lịch sử gia hạn/quá hạn của đơn:** `GET /{orderId}/deadline-overruns` → `ManagerDeadlineOverrunView[]`.
+
+#### B. Phía System Admin (`/api/v3/system-admin/survey-orders`)
+
+1. **Xem danh sách hồ sơ gia hạn/quá hạn của đơn:** `GET /{orderId}/deadline-overruns` → `ManagerDeadlineOverrunView[]`.
+2. **Duyệt hoặc từ chối:** `POST /{orderId}/deadline-overruns/{overrunId}/decide` (`200 OK`)
+   ```json
+   {
+     "approved": true,
+     "reviewNote": "Đã xác minh cảnh báo thời tiết hợp lệ, đồng ý gia hạn thêm 3 ngày.",
+     "approvedExtensionDays": 3
+   }
+   ```
+   - `reviewNote`: bắt buộc `1..500` ký tự.
+   - `approvedExtensionDays`: `1..180` (dùng khi `approved == true` trên `EXTENSION_REQUEST`; nếu bỏ trống sẽ lấy `requestedExtensionDays`; không dùng cho `OVERRUN_EXPLANATION`).
+   - Nếu hồ sơ đã xử lý trước đó → trả `409 DEADLINE_OVERRUN_ALREADY_DECIDED`.
+3. **Lấy pre-signed URL tạm thời xem tệp minh chứng (hết hạn 10 phút, `no-store`):** `GET /{orderId}/deadline-overruns/{overrunId}/evidence-url`
+   - **Response `200 OK`:** `{ "url": "https://..." }`
+
+### 6.5. 3 API Xem Lịch Manager (Admin điều phối & Manager tự xem)
+
+#### 1) Bảng điều phối trạng thái & lịch Manager (System Admin)
+`GET /api/v3/system-admin/managers/availability?pageNumber=1&pageSize=20&availability=BUSY&onlyAssignable=false&hasOverdueDeadline=true&search=...`
+
+- **Query filters:** `availability` (`AVAILABLE` | `BUSY` | `UNAVAILABLE`), `onlyAssignable` (`bool`), `hasOverdueDeadline` (`bool`), `search` (tìm theo tên/email/SĐT).
+- **Response `200 OK` (`PagedResult<ManagerAvailabilityBoardItem>`):**
+```json
+{
+  "items": [
+    {
+      "managerProfileId": "019...",
+      "userId": "019...",
+      "fullName": "Trần Minh Quản Lý",
+      "email": "manager@agridrone.vn",
+      "phoneNumber": "0912345678",
+      "profileStatus": "Active",
+      "availability": "Busy",
+      "canBeAssignedNewOrder": false,
+      "assignmentBlockReason": "BUSY_WITH_OVERDUE_ORDER_PENDING_CHECKOUT",
+      "activeAssignment": {
+        "assignmentId": "019...",
+        "orderId": "019...",
+        "orderNumber": "ORD-20261209-001",
+        "tenantName": "HTX Thanh Long Hàm Thuận Nam",
+        "farmName": "Vườn Thanh Long Khu A",
+        "serviceCode": "COMBO",
+        "orderStatus": "AWAITING_INPUT_REVIEW",
+        "assignmentStatus": "ACCEPTED",
+        "assignedAt": "2026-12-09T03:00:00Z",
+        "acceptedAt": "2026-12-09T03:15:00Z",
+        "flightDeadlineDays": 3,
+        "initialFlightDeadlineAt": "2026-12-12T16:59:59.999999Z",
+        "currentFlightDeadlineAt": "2026-12-12T16:59:59.999999Z",
+        "deadlineLocalDate": "2026-12-12",
+        "deadlineTimeZoneId": "Asia/Ho_Chi_Minh",
+        "daysRemaining": -1,
+        "overdueDurationMinutes": 140,
+        "isOverdue": true,
+        "pendingOverrunRequestCount": 0,
+        "approvedOverrunCount": 0,
+        "canCheckout": false,
+        "checkoutBlockReason": "MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED",
+        "nextAppointmentStartAt": null,
+        "nextAppointmentEndAt": null,
+        "nextAppointmentStatus": null
+      },
+      "upcomingAppointments": []
+    }
+  ],
+  "pageNumber": 1,
+  "pageSize": 20,
+  "totalCount": 1
+}
+```
+- **Các giá trị chuẩn của `assignmentBlockReason`:**
+  - `null` (khi `canBeAssignedNewOrder === true`)
+  - `"PROFILE_SUSPENDED"`
+  - `"PROFILE_UNAVAILABLE"`
+  - `"BUSY_WITH_ACTIVE_ORDER_WITHIN_DEADLINE"`
+  - `"BUSY_WITH_OVERDUE_ORDER_PENDING_CHECKOUT"`
+- **Các giá trị chuẩn của `activeAssignment.checkoutBlockReason`:**
+  - `null` (khi `canCheckout === true`)
+  - `"MANAGER_ACCEPTANCE_REQUIRED"`
+  - `"CAPTURE_IN_FLIGHT"`
+  - `"ORDER_NOT_IN_POST_FLIGHT_STAGE"`
+  - `"MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED"`
+
+#### 2) Chi tiết lịch & lịch sử của 1 Manager (System Admin)
+`GET /api/v3/system-admin/managers/{profileId}/schedule`
+- Trả `ManagerScheduleDetail`: `{ summary, activeAssignmentOverruns, recentCompletedAssignments }` (tối đa 10 đơn đã checkout/đóng gần nhất kèm cờ `wasOverdue`).
+
+#### 3) Lịch làm việc của bản thân Manager (System Manager)
+`GET /api/v3/system-manager/survey-orders/my-schedule`
+- Trả `MyManagerScheduleView`: `{ managerProfileId, profileStatus, availability, activeAssignment, upcomingAppointments, activeAssignmentOverruns, recentCompletedAssignments }`.
+
+---
+
+## 7. Sơ Đồ Luồng Chạy Tổng Thể (End-to-End Flows)
+
+### 7.1. Luồng Khách Mới Gửi Đơn → Admin Duyệt → Kích Hoạt Tài Khoản (Waves 1–3)
 
 ```mermaid
 sequenceDiagram
-    actor Guest as Khách hàng mới (Web)
+    actor Guest as Khách hàng mới
     participant FE as Frontend
     participant BE as Backend API
     actor Admin as System Admin
 
-    Guest->>FE: Điền form yêu cầu khảo sát (KHÔNG nhập tenantCode, nhập SĐT VN)
+    Guest->>FE: Điền form yêu cầu khảo sát (KHÔNG nhập tenantCode, SĐT chuẩn VN)
     FE->>BE: POST /api/v3/public/survey-requests (Header: Idempotency-Key)
     alt Email đã là Owner / có lời mời chờ
         BE-->>FE: 409 SurveyRequest.EmailAlreadyBelongsToActiveTenantOwner
-        FE-->>Guest: Gợi ý kiểm tra email kích hoạt hoặc Đăng nhập
     else Email đang có đơn mở
         BE-->>FE: 409 SurveyRequest.OpenNewCustomerRequestAlreadyExists
-        FE-->>Guest: Gợi ý tra cứu tiến độ bằng mã trk_...
     else Hợp lệ
         BE-->>FE: 201 Created (tenantCode: null, trackingToken: "trk_...")
-        BE--)Guest: Email 1: Xác nhận tiếp nhận yêu cầu (Tiếng Việt)
+        BE--)Guest: Email: Xác nhận tiếp nhận yêu cầu (Tiếng Việt)
     end
 
-    Admin->>FE: Mở danh sách yêu cầu khảo sát
-    FE->>BE: GET /api/system-admin/survey-requests
-    BE-->>FE: Danh sách kèm cờ hasPotentialDuplicateCompany
-    Admin->>FE: Xem chi tiết đơn
-    FE->>BE: GET /api/system-admin/survey-requests/{id}
-    BE-->>FE: Chi tiết kèm duplicateCompanyWarning (matchingTenants & matchingRequests)
-    Admin->>FE: Chuyển UnderReview & bấm Duyệt đơn
-    FE->>BE: POST /api/v3/system-admin/survey-requests/{id}/approve
-    BE->>BE: Check lại email + Tự sinh TEN-... + Lưu presetFullName & presetPhone vào Invitation
-    BE-->>FE: 200 OK (surveyOrderId, orderNumber, tenantId, ownerInvitationId)
-    BE--)Guest: Email 2: Yêu cầu khảo sát đã được chấp nhận (kèm mã đơn & mức cọc)
-    BE--)Guest: Email 3: Mời kích hoạt tài khoản Chủ doanh nghiệp (link /accept-invitation?token=...)
+    Admin->>FE: Kiểm tra policy hạn bay + chọn Manager rảnh từ /managers/availability
+    Admin->>FE: Xem chi tiết đơn (có duplicateCompanyWarning) & bấm Duyệt
+    FE->>BE: POST /api/v3/system-admin/survey-requests/{id}/approve (kèm flightDeadlineDays tùy chọn)
+    BE->>BE: Sinh TEN-... + Lưu presetFullName & presetPhone + Gán Manager sang BUSY + Chốt Deadline
+    BE-->>FE: 200 OK (surveyOrderId, orderNumber, flightDeadlineAt, flightDeadlineDays)
+    BE--)Guest: Email: Yêu cầu được chấp nhận (kèm hạn bay dự kiến)
+    BE--)Guest: Email: Mời kích hoạt tài khoản Chủ doanh nghiệp
 
-    Guest->>FE: Bấm link trong Gmail mở /accept-invitation?token=...
+    Guest->>FE: Bấm link Gmail mở /accept-invitation?token=...
     FE->>BE: POST /api/auth/invitations/preview { token }
     BE-->>FE: presetFullName, presetPhone, requiresFullName=false, requiresPhone=false
-    FE-->>Guest: Hiển thị sẵn Họ tên & SĐT, chỉ yêu cầu đặt Mật khẩu
-    Guest->>FE: Nhập Mật khẩu & bấm Kích hoạt
+    Guest->>FE: Chỉ cần nhập Mật khẩu & bấm Kích hoạt
     FE->>BE: POST /invitations/accept { token, password }
-    BE-->>FE: 200 OK (Tạo User + Membership Owner với SĐT đã chuẩn hóa)
-    BE--)Guest: Email 4: Chào mừng đến với AgriDrone (vai trò Chủ doanh nghiệp)
+    BE-->>FE: 200 OK (Tạo tài khoản Owner với SĐT đã chuẩn hóa)
+    BE--)Guest: Email: Chào mừng đến với AgriDrone
 ```
 
-### 5.2. Bản Đồ Email & Thông Báo Web Xuyên Suốt Vòng Đời Đơn V3 (Wave 3)
+### 7.2. Bản Đồ Email & Thông Báo Web Xuyên Suốt Vòng Đời Đơn V3 (Wave 3)
 
 ```mermaid
 flowchart TD
     A["1. Nộp yêu cầu khảo sát"] -->|"Email: survey-request-acknowledgement"| B{"2. Admin xét duyệt"}
     B -->|"Từ chối"| C["Email: survey-request-rejected"]
     B -->|"Chấp nhận"| D["Email: survey-request-approved (+ tenant-invitation nếu NewCustomer)"]
-    D --> E["3. Manager đề xuất lịch bay"]
+    D --> E["3. Manager Accept & đề xuất lịch bay"]
     E -->|"Email: survey-appointment-proposed (fallback applicant_email nếu chưa kích hoạt)"| F["4. Owner xác nhận lịch bay"]
     F -->|"Email: survey-appointment-updated (CONFIRMED_*)"| G["5. Thanh toán đặt cọc (SePay)"]
     G -->|"Đủ nghĩa vụ cọc (chỉ gửi 1 lần) - Email: survey-deposit-paid"| H["6. Thực hiện bay khảo sát"]
@@ -488,34 +561,55 @@ flowchart TD
     X -.->|"Admin ghi nhận chuyển khoản hoàn cọc"| X1["Email: survey-cancellation-refunded"]
 ```
 
+### 7.3. Vòng Đời Manager `BUSY`/`AVAILABLE`, Hard Gates Deadline & Checkout Hậu Kiểm (Waves 4–5)
+
+```mermaid
+flowchart TD
+    S0["Admin cấu hình Policy hạn bay (POST /manager-flight-deadline-policies)"] --> S1["Admin duyệt đơn hoặc gán Manager AVAILABLE"]
+    S1 -->|"Manager -> BUSY, Assignment -> ASSIGNED, chốt CurrentFlightDeadlineAt"| S2{"Manager phản hồi đơn"}
+    S2 -->|"POST .../decline (có lý do)"| S3["Assignment -> REJECTED, Manager -> AVAILABLE, Web Notice ADMIN"]
+    S2 -->|"POST .../accept"| S4["Assignment -> ACCEPTED (Manager giữ BUSY)"]
+    S4 --> S5{"Đặt / đổi lịch bay / bay lại"}
+    S5 -->|"Trong hạn (<= CurrentFlightDeadlineAt)"| S6["Cho phép đặt lịch & thực hiện bay"]
+    S5 -->|"Vượt hạn -> 409 MANAGER_FLIGHT_DEADLINE_EXCEEDED"| S5A["Upload ảnh/PDF MinIO -> Gửi EXTENSION_REQUEST"]
+    S5A -->|"Admin duyệt (POST .../decide)"| S5B["Tịnh tiến CurrentFlightDeadlineAt (giữ nguyên InitialFlightDeadlineAt)"]
+    S5B --> S5
+    S6 --> S7["Hoàn tất bay & chốt dữ liệu đầu vào (AWAITING_INPUT_REVIEW trở đi)"]
+    S7 --> S8{"Manager bấm POST .../checkout"}
+    S8 -->|"Chưa quá hạn"| S10["Assignment -> CHECKED_OUT, Manager -> AVAILABLE (giữ quyền review/hóa đơn đơn cũ)"]
+    S8 -->|"Đã quá hạn & chưa có OVERRUN_EXPLANATION cho hạn hiện tại -> 409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED"| S9["Upload minh chứng MinIO -> Gửi OVERRUN_EXPLANATION (PENDING_ADMIN_REVIEW)"]
+    S9 --> S10
+    S10 -.->|"Hồ sơ OVERRUN_EXPLANATION vào hàng đợi hậu kiểm"| S11["Admin hậu kiểm (APPROVED lý do chính đáng / REJECTED ghi nhận KPI - không khóa lại AVAILABLE)"]
+```
+
 ---
 
-## 6. Định Dạng Lỗi Chuẩn & Ghi Chú Triển Khai
+## 8. Định Dạng Lỗi Chuẩn, Quy Ước JSON & Ghi Chú Triển Khai
 
-### 6.1. Quy ước mã HTTP lỗi từ Backend
+### 8.1. Quy ước HTTP ProblemDetails
 
-Mọi API đều trả `application/problem+json` theo chuẩn ProblemDetails:
+- **`400 Bad Request` (`errorCode: "validation_error"`)**: Lỗi validate dữ liệu đầu vào (DataAnnotation / FluentValidation), kèm dictionary `errors`.
+- **`422 Unprocessable Entity`**: Lỗi quy tắc nghiệp vụ (`AppError.Validation`), đọc `errorCode` và `detail`.
+- **`409 Conflict`**: Lỗi xung đột trạng thái, trùng dữ liệu, chưa cấu hình policy, vượt deadline hoặc stale `expectedOrderVersion` (`AppError.Conflict`), đọc `errorCode` và `detail`.
 
-- **`400 Bad Request` (`errorCode: "validation_error"`)**: Lỗi validate dữ liệu đầu vào (DataAnnotation / FluentValidation), có kèm object `errors` theo từng field:
-  ```json
-  {
-    "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
-    "title": "Validation error",
-    "status": 400,
-    "detail": "One or more validation errors occurred.",
-    "errorCode": "validation_error",
-    "errors": {
-      "phone": ["Phone number must be a valid Vietnamese number (10 to 11 digits)."]
-    },
-    "traceId": "..."
-  }
-  ```
-- **`422 Unprocessable Entity`**: Lỗi quy tắc nghiệp vụ (`AppError.Validation`), đọc `errorCode` và `detail` (ví dụ `TenantInvitation.PhoneNumberRequired`, `SystemManagerInvitation.InvalidPhoneNumber`).
-- **`409 Conflict`**: Lỗi xung đột trạng thái / trùng dữ liệu / version cũ (`AppError.Conflict`), đọc `errorCode` và `detail` (ví dụ `SurveyRequest.EmailAlreadyBelongsToActiveTenantOwner`, `SurveyRequest.OpenNewCustomerRequestAlreadyExists`, `SurveyApproval.ApplicantEmailAlreadyOwnsTenant`).
+### 8.2. Lưu ý quy ước Serialization Enum vs String
 
-### 6.2. Ghi chú hạ tầng / cấu hình môi trường
+- Mặc định toàn hệ thống dùng `JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseUpper, allowIntegerValues: false)` → mọi field kiểu Enum serialize/deserialize ở dạng **`SNAKE_CASE_UPPER`** (`"NEW_CUSTOMER"`, `"SUBMITTED"`, `"ASSIGNED"`, `"ACCEPTED"`, `"CHECKED_OUT"`, `"EXTENSION_REQUEST"`, `"OVERRUN_EXPLANATION"`, `"PENDING_ADMIN_REVIEW"`, `"APPROVED"`, `"REJECTED"`, `"AVAILABLE"`, `"BUSY"`, `"UNAVAILABLE"`).
+- Ngoại lệ các DTO trả trường kiểu `string` từ `.ToString()`:
+  - `ManagerOrderAssignmentActionView` (`/accept`, `/decline`, `/checkout`): `orderStatus`, `assignmentStatus`, `managerAvailability` trả **PascalCase** (`"Accepted"`, `"CheckedOut"`, `"Available"`, `"Busy"`).
+  - `ManagerAvailabilityBoardItem` & `MyManagerScheduleView`: `profileStatus` (`"Active"`, `"Suspended"`) và `availability` (`"Available"`, `"Busy"`, `"Unavailable"`) trả **PascalCase**; còn các trường enum bên trong `activeAssignment`, `upcomingAppointments`, `activeAssignmentOverruns`, `recentCompletedAssignments` trả **`SNAKE_CASE_UPPER`**.
+  - `SystemManagerProfileApiResponse` (`/api/system/managers*`): `status` và `availability` trả **`SNAKE_CASE_UPPER`** (`"ACTIVE"`, `"BUSY"`, `"AVAILABLE"`).
 
-- **Migrations mới cần áp dụng trên DB trước khi FE test:**
-  1. `20261209010000_IdentityTenantInvitationPresetContact` (thêm `preset_full_name`, `preset_phone` trên `identity.tenant_invitations`).
-  2. `20261209020000_AutoGeneratedTenantCodeAndDuplicateGuards` (thêm `normalized_name`, `normalized_tenant_name`, backfill dữ liệu cũ, thêm unique index `ux_survey_requests_open_new_customer_email`).
-- **Cờ an toàn mặc định (`appsettings.json`):** Trong cấu hình gốc của repo, các cờ `PublicIntakeEnabled`, `SurveyPayments:Enabled`, `Email:Smtp:Enabled`, `RabbitMq:Enabled` vẫn giữ mặc định `false` (fail-closed) và chỉ được bật qua biến môi trường trên server staging/demo (`docker-compose` / `.env` server) cùng URL redirect `Identity:TenantInvitations:AcceptUrl`, `Identity:SystemManagerInvitations:AcceptUrl`, `Identity:PasswordReset:ResetUrl` trỏ đúng domain Frontend.
+### 8.3. Chuỗi 5 Migration DB cần chạy trước khi FE kiểm thử
+
+| Thứ tự | Tên Migration | Phạm vi |
+|---|---|---|
+| M1 | `20261209010000_IdentityTenantInvitationPresetContact` | Thêm `preset_full_name`, `preset_phone` trên `identity.tenant_invitations`. |
+| M2 | `20261209020000_AutoGeneratedTenantCodeAndDuplicateGuards` | Thêm `normalized_name`, `normalized_tenant_name`, backfill tên chuẩn hóa, thêm unique index `ux_survey_requests_open_new_customer_email`. |
+| M3 | `20261209030000_AddBusySystemManagerAvailabilityStatus` | Thêm giá trị `'BUSY'` vào PG enum `system.system_manager_availability_status` (chạy ngoài transaction). |
+| M4 | `20261209040000_ManagerOrderAssignmentsAndCheckout` | Tạo bảng `survey.survey_order_manager_assignments` + 2 partial unique indexes khóa cứng 1 Manager = 1 đơn bận, thêm `current_manager_assignment_id`, backfill an toàn dữ liệu cũ. |
+| M5 | `20261209050000_ManagerFlightDeadlinePolicyAndOverruns` | Tạo bảng `survey.manager_flight_deadline_policies` (unique `NULLS NOT DISTINCT` cho 1 bản active), `survey.manager_flight_deadline_overruns` và 6 cột deadline trên `survey_order_manager_assignments`. |
+
+### 8.4. Cờ cấu hình môi trường (Fail-closed)
+
+Trong `appsettings.json` gốc của repo, các cờ `PublicIntakeEnabled`, `SurveyPayments:Enabled`, `Email:Smtp:Enabled`, `RabbitMq:Enabled` vẫn giữ mặc định `false` và chỉ được bật qua biến môi trường trên server staging/demo cùng URL redirect `Identity:TenantInvitations:AcceptUrl`, `Identity:SystemManagerInvitations:AcceptUrl`, `Identity:PasswordReset:ResetUrl` trỏ đúng domain Frontend.

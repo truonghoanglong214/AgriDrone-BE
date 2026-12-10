@@ -51,7 +51,12 @@ public sealed record V3SystemAdminSurveyOrderItem(
     decimal PaidAmount,
     decimal? DueAmount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? CurrentManagerAssignmentId = null,
+    SurveyOrderManagerAssignmentStatus? AssignmentStatus = null,
+    int? FlightDeadlineDays = null,
+    DateTimeOffset? CurrentFlightDeadlineAt = null,
+    bool IsDeadlineOverdue = false);
 
 public sealed record V3SystemAdminSurveyOrderDetail(
     Guid SurveyOrderId,
@@ -85,7 +90,18 @@ public sealed record V3SystemAdminSurveyOrderDetail(
     TenantOwnerCurrentAppointmentItem? CurrentAppointment,
     IReadOnlyList<V3OrderFlightItem> Flights,
     Guid? AssignedManagerProfileId,
-    string? AssignedManagerName);
+    string? AssignedManagerName,
+    Guid? CurrentManagerAssignmentId = null,
+    SurveyOrderManagerAssignmentStatus? AssignmentStatus = null,
+    DateTimeOffset? AssignedAt = null,
+    DateTimeOffset? AcceptedAt = null,
+    DateTimeOffset? CheckedOutAt = null,
+    int? FlightDeadlineDays = null,
+    DateTimeOffset? InitialFlightDeadlineAt = null,
+    DateTimeOffset? CurrentFlightDeadlineAt = null,
+    DateOnly? DeadlineLocalDate = null,
+    string? DeadlineTimeZoneId = null,
+    bool IsDeadlineOverdue = false);
 
 public sealed record CaptureAttemptFlightProjection(
     Guid CaptureAttemptId,

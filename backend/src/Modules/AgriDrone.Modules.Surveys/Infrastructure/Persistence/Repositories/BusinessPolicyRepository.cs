@@ -232,4 +232,37 @@ internal sealed class BusinessPolicyRepository(SurveysDbContext context)
         ArgumentNullException.ThrowIfNull(price);
         context.SurveyServicePrices.Add(price);
     }
+
+    public Task<ManagerFlightDeadlinePolicy?> GetLatestManagerFlightDeadlinePolicyAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return context.ManagerFlightDeadlinePolicies
+            .OrderByDescending(p => p.VersionNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<ManagerFlightDeadlinePolicy?> GetEffectiveManagerFlightDeadlinePolicyAsync(
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken = default)
+    {
+        return context.ManagerFlightDeadlinePolicies
+            .Where(p => p.EffectiveFrom <= evaluatedAt &&
+                        (!p.EffectiveTo.HasValue || evaluatedAt < p.EffectiveTo.Value))
+            .OrderByDescending(p => p.EffectiveFrom)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<ManagerFlightDeadlinePolicy?> GetManagerFlightDeadlinePolicyByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        return context.ManagerFlightDeadlinePolicies
+            .SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
+    }
+
+    public void AddManagerFlightDeadlinePolicy(ManagerFlightDeadlinePolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        context.ManagerFlightDeadlinePolicies.Add(policy);
+    }
 }

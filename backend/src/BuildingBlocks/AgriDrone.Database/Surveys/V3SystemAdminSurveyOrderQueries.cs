@@ -10,7 +10,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Database.Surveys;
 
-internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext context)
+internal sealed class V3SystemAdminSurveyOrderQueries(
+    AgriDroneSchemaDbContext context,
+    TimeProvider? timeProvider = null)
     : IV3SystemAdminSurveyOrderQueries
 {
     public async Task<PagedResult<V3SystemAdminSurveyOrderItem>> GetPageAsync(
@@ -18,12 +20,13 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
         PagedRequest page,
         CancellationToken cancellationToken)
     {
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var orders = await SelectOrders(filter).ToPagedResultAsync(page, cancellationToken);
         var orderScopes = orders.Items.Select(o => (o.SurveyOrderId, o.CurrentInvoiceRevisionId)).ToArray();
         var enrichment = await V3OrderSummaryEnrichment.LoadAsync(context, orderScopes, cancellationToken);
 
         return new PagedResult<V3SystemAdminSurveyOrderItem>(
-            orders.Items.Select(order => order.ToItem(enrichment)).ToArray(),
+            orders.Items.Select(order => order.ToItem(now, enrichment)).ToArray(),
             orders.PageNumber,
             orders.PageSize,
             orders.TotalCount);
@@ -95,7 +98,8 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
             }
         }
 
-        var item = row.ToItem(enrichment);
+        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var item = row.ToItem(now, enrichment);
         return new V3SystemAdminSurveyOrderDetail(
             SurveyOrderId: item.SurveyOrderId,
             OrderNumber: item.OrderNumber,
@@ -128,7 +132,18 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
             CurrentAppointment: currentAppointment,
             Flights: V3OrderFlightRules.MapFlights(orderAttempts),
             AssignedManagerProfileId: assignedManagerProfileId,
-            AssignedManagerName: assignedManagerName);
+            AssignedManagerName: assignedManagerName,
+            CurrentManagerAssignmentId: row.CurrentManagerAssignmentId,
+            AssignmentStatus: row.AssignmentStatus,
+            AssignedAt: row.AssignedAt,
+            AcceptedAt: row.AcceptedAt,
+            CheckedOutAt: row.CheckedOutAt,
+            FlightDeadlineDays: row.FlightDeadlineDays,
+            InitialFlightDeadlineAt: row.InitialFlightDeadlineAt,
+            CurrentFlightDeadlineAt: row.CurrentFlightDeadlineAt,
+            DeadlineLocalDate: row.DeadlineLocalDate,
+            DeadlineTimeZoneId: row.DeadlineTimeZoneId,
+            IsDeadlineOverdue: item.IsDeadlineOverdue);
     }
 
     private IQueryable<AdminOrderProjection> SelectOrders(V3SystemAdminSurveyOrderFilter filter)
@@ -161,6 +176,7 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
         var requests = context.Set<SurveyRequest>().AsNoTracking();
         var deposits = context.Set<SurveyDepositObligation>().AsNoTracking();
         var invoices = context.Set<SurveyInvoiceRevision>().AsNoTracking();
+        var managerAssignments = context.Set<SurveyOrderManagerAssignment>().AsNoTracking();
 
         return from order in scopedOrders
                join tenant in tenants on order.TenantId equals tenant.Id
@@ -174,6 +190,8 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
                from depositObligation in depositJoin.DefaultIfEmpty()
                join invoice in invoices on order.CurrentInvoiceRevisionId equals invoice.Id into invoiceJoin
                from currentInvoice in invoiceJoin.DefaultIfEmpty()
+               join assignment in managerAssignments on order.CurrentManagerAssignmentId equals assignment.Id into assignmentJoin
+               from currentAssignment in assignmentJoin.DefaultIfEmpty()
                where service.Scope == ContractScope.V3
                      && (serviceCodeUpper == null || service.Code == serviceCodeUpper)
                orderby order.UpdatedAt descending, order.CreatedAt descending, order.Id descending
@@ -205,7 +223,17 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
                    currentInvoice == null ? null : (decimal?)currentInvoice.TotalAmount,
                    order.CreatedAt,
                    order.UpdatedAt,
-                   order.AssignedSystemManagerProfileId);
+                   order.AssignedSystemManagerProfileId,
+                   order.CurrentManagerAssignmentId,
+                   currentAssignment == null ? null : (SurveyOrderManagerAssignmentStatus?)currentAssignment.Status,
+                   currentAssignment == null ? null : currentAssignment.AssignedAt,
+                   currentAssignment == null ? null : currentAssignment.AcceptedAt,
+                   currentAssignment == null ? null : currentAssignment.CheckedOutAt,
+                   currentAssignment == null ? null : currentAssignment.FlightDeadlineDays,
+                   currentAssignment == null ? null : currentAssignment.InitialFlightDeadlineAt,
+                   currentAssignment == null ? null : currentAssignment.CurrentFlightDeadlineAt,
+                   currentAssignment == null ? null : currentAssignment.DeadlineLocalDate,
+                   currentAssignment == null ? null : currentAssignment.DeadlineTimeZoneId);
     }
 
     private static string EscapeLikePattern(string value) =>
@@ -238,9 +266,19 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
         decimal? InvoiceTotalAmount,
         DateTimeOffset CreatedAt,
         DateTimeOffset UpdatedAt,
-        Guid? AssignedManagerProfileId)
+        Guid? AssignedManagerProfileId,
+        Guid? CurrentManagerAssignmentId,
+        SurveyOrderManagerAssignmentStatus? AssignmentStatus,
+        DateTimeOffset? AssignedAt,
+        DateTimeOffset? AcceptedAt,
+        DateTimeOffset? CheckedOutAt,
+        int? FlightDeadlineDays,
+        DateTimeOffset? InitialFlightDeadlineAt,
+        DateTimeOffset? CurrentFlightDeadlineAt,
+        DateOnly? DeadlineLocalDate,
+        string? DeadlineTimeZoneId)
     {
-        public V3SystemAdminSurveyOrderItem ToItem(V3OrderSummaryEnrichment enrichment)
+        public V3SystemAdminSurveyOrderItem ToItem(DateTimeOffset now, V3OrderSummaryEnrichment enrichment)
         {
             var orderAttempts = enrichment.GetAttempts(SurveyOrderId);
             var (flightCount, completedFlightCount) = V3OrderFlightRules.CountFlights(orderAttempts);
@@ -290,7 +328,12 @@ internal sealed class V3SystemAdminSurveyOrderQueries(AgriDroneSchemaDbContext c
                 PaidAmount: paidAmount,
                 DueAmount: dueAmount,
                 CreatedAt: CreatedAt,
-                UpdatedAt: UpdatedAt);
+                UpdatedAt: UpdatedAt,
+                CurrentManagerAssignmentId: CurrentManagerAssignmentId,
+                AssignmentStatus: AssignmentStatus,
+                FlightDeadlineDays: FlightDeadlineDays,
+                CurrentFlightDeadlineAt: CurrentFlightDeadlineAt,
+                IsDeadlineOverdue: CurrentFlightDeadlineAt.HasValue && now > CurrentFlightDeadlineAt.Value);
         }
     }
 }

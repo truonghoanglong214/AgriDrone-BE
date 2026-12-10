@@ -22,7 +22,8 @@ internal static class SurveyApprovalCommandFingerprint
             ChecklistNotes = string.IsNullOrWhiteSpace(command.Checklist.Notes)
                 ? null
                 : command.Checklist.Notes.Trim(),
-            command.ExpectedVersion
+            command.ExpectedVersion,
+            command.FlightDeadlineDays
         });
 
         return Convert.ToHexString(SHA256.HashData(canonicalPayload));

@@ -43,6 +43,7 @@ internal static class SystemManagerProfileResponseMapper
         availability switch
         {
             SystemManagerAvailabilityStatus.Available => "AVAILABLE",
+            SystemManagerAvailabilityStatus.Busy => "BUSY",
             SystemManagerAvailabilityStatus.Unavailable => "UNAVAILABLE",
             _ => throw new ArgumentOutOfRangeException(
                 nameof(availability),

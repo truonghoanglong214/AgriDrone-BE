@@ -889,6 +889,12 @@ public sealed class SurveyApprovalV3Tests
             DateTimeOffset evaluatedAt,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(EmailConflictResult);
+
+        public Task<SurveyApprovalFlightDeadlinePolicyReference?> GetActiveManagerFlightDeadlinePolicyForApprovalAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyApprovalFlightDeadlinePolicyReference?>(
+                new SurveyApprovalFlightDeadlinePolicyReference(
+                    Guid.NewGuid(), 1, 7, 1, 30, true, "Asia/Ho_Chi_Minh"));
     }
 
     private sealed class TestSurveyApprovalRequestRepository : ISurveyApprovalRequestRepository
@@ -910,6 +916,7 @@ public sealed class SurveyApprovalV3Tests
             SurveyRequest request,
             Guid? selectedSystemManagerProfileId,
             DateTimeOffset approvalTime,
+            int? requestedFlightDeadlineDays = null,
             CancellationToken cancellationToken = default)
         {
             if (ResultToReturn is not null)
@@ -975,7 +982,13 @@ public sealed class SurveyApprovalV3Tests
                     PolicyVersion: "v1",
                     Reason: "NO_PREVIOUS_ORDER"),
                 ApplicableDepositAmount: 5_000m,
-                ApplicableComboDiscountPercentage: 20m)));
+                ApplicableComboDiscountPercentage: 20m,
+                FlightDeadlinePlan: new SurveyApprovalFlightDeadlinePlan(
+                    Guid.NewGuid(),
+                    requestedFlightDeadlineDays ?? 7,
+                    ManagerFlightDeadlineCalculator.Calculate(approvalTime, requestedFlightDeadlineDays ?? 7, "Asia/Ho_Chi_Minh").DeadlineAtUtc,
+                    ManagerFlightDeadlineCalculator.Calculate(approvalTime, requestedFlightDeadlineDays ?? 7, "Asia/Ho_Chi_Minh").DeadlineLocalDate,
+                    "Asia/Ho_Chi_Minh"))));
         }
     }
 

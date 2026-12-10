@@ -56,7 +56,8 @@ public sealed class V3SystemAdminSurveyRequestsController(ISender sender) : Cont
                 request.Reason,
                 MapChecklist(checklist),
                 request.ExpectedVersion!.Value,
-                normalizedKey),
+                normalizedKey,
+                request.FlightDeadlineDays),
             cancellationToken);
 
         return result.ToHttpResult(

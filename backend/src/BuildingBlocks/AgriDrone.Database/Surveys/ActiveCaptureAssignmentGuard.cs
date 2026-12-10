@@ -5,7 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AgriDrone.Database.Surveys;
 
-internal sealed class ActiveCaptureAssignmentGuard(AgriDroneSchemaDbContext db) : IActiveCaptureAssignmentGuard
+internal sealed class ActiveCaptureAssignmentGuard(AgriDroneSchemaDbContext db)
+    : IActiveCaptureAssignmentGuard, IActiveManagerAssignmentGuard
 {
     public async Task<bool> HasInFlightCaptureAsync(
         Guid tenantId,
@@ -27,14 +28,39 @@ internal sealed class ActiveCaptureAssignmentGuard(AgriDroneSchemaDbContext db) 
             return true;
         }
 
-        var hasInFlightMission = await db.Set<DroneMission>()
+        return await db.Set<DroneMission>()
             .AsNoTracking()
             .AnyAsync(mission =>
                 mission.FarmId == farmId &&
                 mission.TenantId == tenantId &&
                 mission.Status == MissionStatus.InFlight,
                 cancellationToken);
-
-        return hasInFlightMission;
     }
+
+    public async Task<bool> HasInFlightCaptureForManagerAsync(
+        Guid systemManagerProfileId,
+        CancellationToken cancellationToken = default)
+    {
+        return await (
+            from assignment in db.Set<SurveyOrderManagerAssignment>().AsNoTracking()
+            join attempt in db.Set<CaptureAttempt>().AsNoTracking()
+                on assignment.SurveyOrderId equals attempt.OrderId
+            where assignment.SystemManagerProfileId == systemManagerProfileId &&
+                  (assignment.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                   assignment.Status == SurveyOrderManagerAssignmentStatus.Accepted) &&
+                  attempt.Status == CaptureAttemptStatus.InFlight
+            select attempt.Id)
+            .AnyAsync(cancellationToken);
+    }
+
+    public Task<bool> HasActiveUncheckedOutOrderAsync(
+        Guid systemManagerProfileId,
+        CancellationToken cancellationToken = default) =>
+        db.Set<SurveyOrderManagerAssignment>()
+            .AsNoTracking()
+            .AnyAsync(assignment =>
+                assignment.SystemManagerProfileId == systemManagerProfileId &&
+                (assignment.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                 assignment.Status == SurveyOrderManagerAssignmentStatus.Accepted),
+                cancellationToken);
 }
