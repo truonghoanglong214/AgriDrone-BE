@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AgriDrone.Modules.Identity.Application.Options;
 using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using Microsoft.Extensions.Options;
@@ -25,33 +24,39 @@ internal sealed class SystemManagerInvitationEmailDelivery(
             $"{_options.AcceptUrl}{separator}token=" +
             Uri.EscapeDataString(plainTextToken);
 
-        var encodedEmail = HtmlEncoder.Default.Encode(email);
-        var encodedUrl = HtmlEncoder.Default.Encode(actionUrl);
+        var expiresAtDisplay =
+            VietnameseEmailFormatting.FormatVietnamDateTime(expiresAt);
+        var encodedEmail = VietnameseEmailFormatting.EncodeHtml(email);
+        var encodedUrl = VietnameseEmailFormatting.EncodeHtml(actionUrl);
         var encodedExpiry =
-            HtmlEncoder.Default.Encode(expiresAt.ToString("O"));
+            VietnameseEmailFormatting.EncodeHtml(expiresAtDisplay);
+
+        var innerHtml = $"""
+            <p>Xin chào <strong>{encodedEmail}</strong>,</p>
+            <p>
+                Quản trị viên hệ thống đã mời bạn tham gia <strong>AgriDrone</strong>
+                với vai trò <strong>Quản lý vận hành</strong>.
+            </p>
+            <p style="margin:20px 0;">
+                <a href="{encodedUrl}" style="display:inline-block;background-color:#15803d;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:6px;font-weight:600;">
+                    Chấp nhận lời mời
+                </a>
+            </p>
+            <p>Liên kết lời mời này có hiệu lực đến <strong>{encodedExpiry}</strong>.</p>
+            """;
 
         var message = new EmailMessage(
             To: [new EmailRecipient(email)],
-            Subject: "AgriDrone System Manager invitation",
-            HtmlBody: $"""
-                <h2>AgriDrone System Manager invitation</h2>
-                <p>Hello <strong>{encodedEmail}</strong>,</p>
-                <p>
-                    A System Administrator invited you to join AgriDrone
-                    as a System Manager.
-                </p>
-                <p>
-                    <a href="{encodedUrl}">Accept invitation</a>
-                </p>
-                <p>This invitation expires at {encodedExpiry}.</p>
-                """,
+            Subject: "[AgriDrone] Lời mời tham gia vai trò Quản lý vận hành",
+            HtmlBody: VietnameseEmailFormatting.WrapHtmlLayout(
+                "Lời mời tham gia Quản lý vận hành",
+                innerHtml),
             TextBody:
-                $"Hello {email},{Environment.NewLine}" +
-                "A System Administrator invited you to join AgriDrone " +
-                $"as a System Manager.{Environment.NewLine}" +
-                $"Accept invitation: {actionUrl}{Environment.NewLine}" +
-                $"Expires at: {expiresAt:O}",
-            MessageId: Guid.NewGuid().ToString("D"));
+                $"Xin chào {email},{Environment.NewLine}" +
+                $"Quản trị viên hệ thống đã mời bạn tham gia AgriDrone với vai trò Quản lý vận hành.{Environment.NewLine}" +
+                $"Chấp nhận lời mời tại: {actionUrl}{Environment.NewLine}" +
+                $"Hạn hiệu lực: {expiresAtDisplay}",
+            MessageId: $"system-manager-invitation-{Guid.NewGuid():D}@identity.agridrone");
 
         return emailSender.SendAsync(message, cancellationToken);
     }

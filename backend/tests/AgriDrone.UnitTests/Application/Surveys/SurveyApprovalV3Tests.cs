@@ -1,9 +1,12 @@
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
+using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
 using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurveyRequest;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.Common;
@@ -79,13 +82,62 @@ public sealed class SurveyApprovalV3Tests
 
         // Verify Staging
         Assert.NotNull(harness.ProvisioningPort.StagedTenant);
+        Assert.Equal("TEN-001", harness.ProvisioningPort.StagedTenant!.Code);
+        Assert.Equal("TEN-001", request.TenantCode);
         Assert.NotNull(harness.ProvisioningPort.StagedFarm);
         Assert.NotNull(harness.ProvisioningPort.StagedAssignment);
         Assert.NotNull(harness.ProvisioningPort.StagedInvitation);
+        Assert.Equal("John Doe", harness.ProvisioningPort.StagedInvitation!.PresetFullName);
+        Assert.Equal("0901234567", harness.ProvisioningPort.StagedInvitation.PresetPhone);
 
         // Verify Outbox & Audit
-        Assert.Single(harness.Outbox.Envelopes);
+        Assert.Equal(2, harness.Outbox.Envelopes.Count);
+        Assert.Single(harness.Outbox.Envelopes.OfType<IntegrationEventEnvelope<SurveyRequestApprovedV1>>());
+        var approvedEmail = Assert.Single(
+            harness.Outbox.Envelopes.OfType<IntegrationEventEnvelope<EmailNotificationRequestedV1>>());
+        Assert.Equal(EmailTemplateKeys.SurveyRequestApproved, approvedEmail.Payload.TemplateKey);
+        Assert.Equal("john@example.com", Assert.Single(approvedEmail.Payload.Recipients).Address);
+        Assert.Equal("true", approvedEmail.Payload.Variables[EmailTemplateVariableKeys.IsNewCustomer]);
+        Assert.Equal(order.OrderNumber, approvedEmail.Payload.Variables[EmailTemplateVariableKeys.OrderNumber]);
         Assert.True(harness.UnitOfWork.Flushed);
+    }
+
+    [Fact]
+    public async Task NewCustomerV3ApprovalRejectsApplicantEmailAlreadyOwningTenant()
+    {
+        var harness = new ApprovalTestHarness();
+        harness.ReferenceQueries.EmailConflictResult = new NewCustomerEmailCheckResult(
+            HasActiveTenantOwner: true,
+            HasPendingOwnerInvitation: false);
+        var request = harness.CreateNewCustomerRequest(ContractScope.V3);
+        harness.RequestRepository.Request = request;
+
+        var command = ApprovalTestHarness.CreateValidCommand(request.Id, request.Version);
+        var result = await harness.Handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(SurveyApprovalError.ApplicantEmailAlreadyOwnsTenantCode, result.Error.Code);
+        Assert.Null(harness.ProvisioningPort.StagedTenant);
+        Assert.Null(harness.ProvisioningPort.StagedInvitation);
+    }
+
+    [Fact]
+    public async Task NewCustomerV3ApprovalClearsPresetPhoneWhenLegacyRequestHasNonVietnamesePhone()
+    {
+        var harness = new ApprovalTestHarness();
+        var request = harness.CreateNewCustomerRequest(ContractScope.V3);
+        typeof(SurveyRequest)
+            .GetProperty(nameof(SurveyRequest.ApplicantPhone))!
+            .SetValue(request, "+14155552671");
+        harness.RequestRepository.Request = request;
+
+        var command = ApprovalTestHarness.CreateValidCommand(request.Id, request.Version);
+        var result = await harness.Handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess, result.Error?.Description);
+        Assert.NotNull(harness.ProvisioningPort.StagedInvitation);
+        Assert.Equal("John Doe", harness.ProvisioningPort.StagedInvitation!.PresetFullName);
+        Assert.Null(harness.ProvisioningPort.StagedInvitation.PresetPhone);
     }
 
     [Fact]
@@ -382,6 +434,7 @@ public sealed class SurveyApprovalV3Tests
         public TestSurveyApprovalRequestRepository RequestRepository { get; } = new();
         public TestSurveyApprovalIdempotencyRepository IdempotencyRepository { get; } = new();
         public TestSurveyApprovalPrerequisiteResolver PrerequisiteResolver { get; } = new();
+        public TestSurveyApprovalReferenceQueries ReferenceQueries { get; } = new();
         public TestSurveyCommercialSnapshotResolver SnapshotResolver { get; } = new();
         public TestSurveyOrderRepository OrderRepository { get; } = new();
         public TestSurveyApprovalProvisioningPort ProvisioningPort { get; } = new();
@@ -430,7 +483,7 @@ public sealed class SurveyApprovalV3Tests
 
             var orchestrators = new ISurveyRequestKindApprovalOrchestrator[]
             {
-                new NewCustomerApprovalOrchestrator(ProvisioningPort, NumberGenerator, OrderRepository),
+                new NewCustomerApprovalOrchestrator(ProvisioningPort, NumberGenerator, OrderRepository, ReferenceQueries),
                 new ExistingTenantNewFarmApprovalOrchestrator(ProvisioningPort, NumberGenerator, OrderRepository),
                 new ExistingFarmSurveyApprovalOrchestrator(NumberGenerator, OrderRepository)
             };
@@ -463,7 +516,6 @@ public sealed class SurveyApprovalV3Tests
                 "REQ-2026-0001",
                 service,
                 idempotency,
-                "AGRI",
                 "Agri Tenant",
                 "John Doe",
                 "john@example.com",
@@ -799,8 +851,50 @@ public sealed class SurveyApprovalV3Tests
 
     private sealed class TestNumberGenerator : ISurveyApprovalNumberGenerator
     {
+        public string CreateTenantCode() => "TEN-001";
         public string CreateFarmCode() => "FARM-001";
         public string CreateOrderNumber() => "SO-2026-0001";
+    }
+
+    private sealed class TestSurveyApprovalReferenceQueries : ISurveyApprovalReferenceQueries
+    {
+        public NewCustomerEmailCheckResult EmailConflictResult { get; set; } = new(false, false);
+
+        public Task<SurveyApprovalServiceReference?> GetServiceForApprovalAsync(Guid surveyServiceId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalTenantOwnerReference?> GetTenantOwnerForApprovalAsync(Guid tenantId, Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalFarmReference?> GetFarmForApprovalAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalManagerReference?> GetManagerForApprovalAsync(Guid systemManagerProfileId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalPrimaryAssignmentReference?> GetActivePrimaryAssignmentForApprovalAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalFarmBaselineReference> GetFarmBaselineForApprovalAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalFarmBaselineReference> GetV3FollowUpBaselineForApprovalAsync(Guid tenantId, Guid farmId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SurveyApprovalPreviousOrderReference?> GetPreviousOrderCandidateForApprovalAsync(Guid tenantId, Guid farmId, Guid surveyServiceId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<NewCustomerEmailCheckResult> CheckNewCustomerEmailConflictForApprovalAsync(
+            string applicantEmail,
+            DateTimeOffset evaluatedAt,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(EmailConflictResult);
+
+        public Task<SurveyApprovalFlightDeadlinePolicyReference?> GetActiveManagerFlightDeadlinePolicyForApprovalAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyApprovalFlightDeadlinePolicyReference?>(
+                new SurveyApprovalFlightDeadlinePolicyReference(
+                    Guid.NewGuid(), 1, 7, 1, 30, true, "Asia/Ho_Chi_Minh"));
     }
 
     private sealed class TestSurveyApprovalRequestRepository : ISurveyApprovalRequestRepository
@@ -822,6 +916,7 @@ public sealed class SurveyApprovalV3Tests
             SurveyRequest request,
             Guid? selectedSystemManagerProfileId,
             DateTimeOffset approvalTime,
+            int? requestedFlightDeadlineDays = null,
             CancellationToken cancellationToken = default)
         {
             if (ResultToReturn is not null)
@@ -887,7 +982,13 @@ public sealed class SurveyApprovalV3Tests
                     PolicyVersion: "v1",
                     Reason: "NO_PREVIOUS_ORDER"),
                 ApplicableDepositAmount: 5_000m,
-                ApplicableComboDiscountPercentage: 20m)));
+                ApplicableComboDiscountPercentage: 20m,
+                FlightDeadlinePlan: new SurveyApprovalFlightDeadlinePlan(
+                    Guid.NewGuid(),
+                    requestedFlightDeadlineDays ?? 7,
+                    ManagerFlightDeadlineCalculator.Calculate(approvalTime, requestedFlightDeadlineDays ?? 7, "Asia/Ho_Chi_Minh").DeadlineAtUtc,
+                    ManagerFlightDeadlineCalculator.Calculate(approvalTime, requestedFlightDeadlineDays ?? 7, "Asia/Ho_Chi_Minh").DeadlineLocalDate,
+                    "Asia/Ho_Chi_Minh"))));
         }
     }
 

@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
@@ -273,6 +275,7 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
             surveyRequest,
             command.SelectedSystemManagerProfileId,
             approvedAt,
+            command.FlightDeadlineDays,
             cancellationToken);
         if (prerequisiteResult.IsFailure)
         {
@@ -354,6 +357,57 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
             approvalEvent);
         approvalOutbox.Add(envelope, surveyRequest.Id.ToString("D"));
 
+        if (!string.IsNullOrWhiteSpace(surveyRequest.ApplicantEmail))
+        {
+            var emailId = Guid.CreateVersion7();
+            var depositAmount =
+                commercialSnapshot?.DepositAmount ??
+                prerequisiteResult.Value.ApplicableDepositAmount;
+            var farmName = string.IsNullOrWhiteSpace(surveyRequest.FarmName)
+                ? $"Trang trại ({approval.FarmId:D})"
+                : surveyRequest.FarmName.Trim();
+            var serviceName = string.IsNullOrWhiteSpace(surveyRequest.SurveyService?.Name)
+                ? surveyRequest.SurveyService?.Code ?? "Dịch vụ khảo sát"
+                : surveyRequest.SurveyService.Name.Trim();
+            var displayName = string.IsNullOrWhiteSpace(surveyRequest.ApplicantName)
+                ? surveyRequest.ApplicantEmail.Trim()
+                : surveyRequest.ApplicantName.Trim();
+            var approvedVariables = new Dictionary<string, string>
+            {
+                [EmailTemplateVariableKeys.ApplicantName] = displayName,
+                [EmailTemplateVariableKeys.RequestNumber] = surveyRequest.RequestNumber,
+                [EmailTemplateVariableKeys.OrderNumber] = approval.Order.OrderNumber,
+                [EmailTemplateVariableKeys.SurveyServiceName] = serviceName,
+                [EmailTemplateVariableKeys.FarmName] = farmName,
+                [EmailTemplateVariableKeys.DepositAmount] = depositAmount.ToString(CultureInfo.InvariantCulture),
+                [EmailTemplateVariableKeys.IsNewCustomer] =
+                    surveyRequest.Kind == SurveyRequestKind.NewCustomer ? "true" : "false"
+            };
+            if (prerequisiteResult.Value.FlightDeadlinePlan is { } emailDeadlinePlan)
+            {
+                approvedVariables[EmailTemplateVariableKeys.FlightDeadlineAt] =
+                    emailDeadlinePlan.InitialFlightDeadlineAt.ToString("O", CultureInfo.InvariantCulture);
+            }
+
+            var approvedEmail = new EmailNotificationRequestedV1(
+                NotificationId: emailId,
+                TemplateKey: EmailTemplateKeys.SurveyRequestApproved,
+                Recipients:
+                [
+                    new EmailRecipientV1(surveyRequest.ApplicantEmail.Trim(), displayName)
+                ],
+                Variables: approvedVariables);
+            var emailEnvelope = IntegrationEventEnvelopeFactory.Create(
+                IntegrationEventDescriptors.EmailNotificationRequestedV1,
+                emailId,
+                executionContext.CorrelationId,
+                approval.TenantId,
+                actorId,
+                approvedAt,
+                approvedEmail);
+            approvalOutbox.Add(emailEnvelope, surveyRequest.Id.ToString("D"));
+        }
+
         // Persist the state transition inside the still-open transaction so
         // PostgreSQL can refresh the xmin-backed version before we snapshot
         // the audit payload and the response used for idempotent replay.
@@ -393,7 +447,9 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
             approval.Order.PreviousCompatibleOrderId,
             approval.Order.PreviousOrderCompatibilityPolicyVersion,
             approval.Order.PreviousOrderCompatibilityReason,
-            approvedAt);
+            approvedAt,
+            prerequisiteResult.Value.FlightDeadlinePlan?.InitialFlightDeadlineAt,
+            prerequisiteResult.Value.FlightDeadlinePlan?.FlightDeadlineDays);
         using var resultSnapshot = SurveyApprovalReplaySnapshot.Create(response);
         idempotencyClaim.Complete(resultSnapshot, approvedAt);
 
@@ -535,6 +591,18 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
                 SurveyApprovalPersistenceConstraints.ActiveFarmAssignment))
         {
             return SurveyApprovalError.PrimaryAssignmentConflict();
+        }
+
+        if (exception.IsUniqueConstraintViolation(
+                SurveyApprovalPersistenceConstraints.ActiveOrderManagerAssignmentPerManager))
+        {
+            return SurveyApprovalError.ManagerNotAssignable();
+        }
+
+        if (exception.IsUniqueConstraintViolation(
+                SurveyApprovalPersistenceConstraints.ActiveOrderManagerAssignmentPerOrder))
+        {
+            return SurveyApprovalError.ConcurrentApproval();
         }
 
         return exception.IsUniqueConstraintViolation(

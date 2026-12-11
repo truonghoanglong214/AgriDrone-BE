@@ -24,7 +24,8 @@ public sealed class V3SystemAdminSurveyOrdersController(
     ISender sender,
     ISurveyCaptureExecutionCoordinator captureCoordinator,
     IExecutionContext executionContext,
-    IV3OrderLifecycleActions lifecycleActions) : ControllerBase
+    IV3OrderLifecycleActions lifecycleActions,
+    IManagerFlightDeadlineOverrunCoordinator overrunCoordinator) : ControllerBase
 {
     /// <summary>Lấy danh sách đơn khảo sát V3 toàn hệ thống (hỗ trợ lọc theo orderId, orderNumber, status, tenantId, farmId, serviceCode).</summary>
     [HttpGet]
@@ -118,7 +119,7 @@ public sealed class V3SystemAdminSurveyOrdersController(
         Guid orderId, [FromBody] AssignV3OrderManagerRequest request, CancellationToken cancellationToken)
     {
         var result = await lifecycleActions.AssignManagerAsync(orderId, request.ExpectedOrderVersion!.Value,
-            request.OperationId, request.ManagerProfileId, request.Reason, cancellationToken);
+            request.OperationId, request.ManagerProfileId, request.Reason, request.FlightDeadlineDays, cancellationToken);
         return result.ToHttpResult(HttpContext, response => Results.Ok(response));
     }
 
@@ -207,5 +208,56 @@ public sealed class V3SystemAdminSurveyOrdersController(
         return result.ToHttpResult(
             HttpContext,
             response => Results.Ok(V3SurveyResultAndInvoiceMapper.ToResponse(response)));
+    }
+
+    /// <summary>Admin xem danh sách giải trình quá hạn / xin gia hạn hạn bay của đơn khảo sát V3.</summary>
+    [HttpGet("{orderId:guid}/deadline-overruns")]
+    [ProducesResponseType<IReadOnlyList<ManagerDeadlineOverrunView>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetDeadlineOverruns(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await overrunCoordinator.GetOrderOverrunsAsync(orderId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Admin duyệt hoặc từ chối yêu cầu gia hạn hạn bay / giải trình quá hạn.</summary>
+    [HttpPost("{orderId:guid}/deadline-overruns/{overrunId:guid}/decide")]
+    [ProducesResponseType<ManagerDeadlineOverrunView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> DecideDeadlineOverrun(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid overrunId,
+        [FromBody] DecideManagerDeadlineOverrunRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await overrunCoordinator.DecideOverrunAsync(
+            orderId,
+            overrunId,
+            request.Approved,
+            request.ReviewNote,
+            request.ApprovedExtensionDays,
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Admin lấy pre-signed URL tạm thời xem tệp minh chứng quá hạn từ MinIO.</summary>
+    [HttpGet("{orderId:guid}/deadline-overruns/{overrunId:guid}/evidence-url")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetDeadlineOverrunEvidenceUrl(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid overrunId,
+        CancellationToken cancellationToken)
+    {
+        var result = await overrunCoordinator.GetEvidenceDownloadUriAsync(orderId, overrunId, cancellationToken);
+        return result.ToHttpResult(HttpContext, uri => Results.Ok(new { url = uri.AbsoluteUri }));
     }
 }

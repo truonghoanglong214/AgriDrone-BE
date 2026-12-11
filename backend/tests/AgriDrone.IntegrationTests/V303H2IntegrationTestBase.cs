@@ -387,6 +387,12 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 -- Business Policy Versions
                 INSERT INTO survey.business_policy_versions (id, stream_key, version_number, survey_deposit_policy_id, claim_policy_id, cancellation_policy_id, service_revision_ids, pricing_currency, policy_fingerprint, effective_from, created_by, created_at, reason_code)
                 VALUES ('{{policyVersionId}}', 'DEFAULT', 1, '{{depositPolicyId}}', '{{claimPolicyId}}', '{{cancellationPolicyId}}', ARRAY['{{revisionId}}'::uuid], 'VND', '{{policyFingerprint}}', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
+
+                INSERT INTO survey.manager_flight_deadline_policies
+                  (id, version_number, default_deadline_days, min_allowed_deadline_days, max_allowed_deadline_days, allow_per_order_override, time_zone_id, effective_from, created_by, created_at, reason_code)
+                VALUES
+                  ('{{Guid.NewGuid()}}', 1, 7, 1, 30, TRUE, 'Asia/Ho_Chi_Minh', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT')
+                ON CONFLICT DO NOTHING;
                 """);
         }
 

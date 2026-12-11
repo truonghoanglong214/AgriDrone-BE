@@ -24,7 +24,6 @@ public sealed class V3HttpApiFeatureTestsOnboardingAndExecution(AgriDroneApiWebF
         var payload = new
         {
             surveyServiceId = Guid.NewGuid(),
-            tenantCode = "NEWFARM01",
             tenantName = "New Farm Tenant",
             applicantName = "Test Applicant",
             applicantEmail = "applicant@test.local",

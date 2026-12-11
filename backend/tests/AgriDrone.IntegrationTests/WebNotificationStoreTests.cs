@@ -168,7 +168,7 @@ public sealed class WebNotificationStoreTests() : V303H2IntegrationTestBase("web
                    'public:test', {requestNumber}, applicant_name, applicant_email, applicant_phone,
                    farm_name, farm_address, approximate_area_ha, map_location
             FROM survey.survey_requests WHERE id = {seeded.RequestId}
-            ON CONFLICT (caller_scope, idempotency_key) DO NOTHING;
+            ON CONFLICT DO NOTHING;
 
             INSERT INTO survey.request_quote_snapshots
                 (id, survey_request_id, business_policy_version_id, policy_fingerprint,

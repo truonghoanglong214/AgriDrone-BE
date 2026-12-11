@@ -238,6 +238,10 @@ public sealed class SurveyOrderConfiguration : IEntityTypeConfiguration<SurveyOr
             .HasColumnName("assigned_system_manager_profile_id");
         builder.HasIndex(order => order.AssignedSystemManagerProfileId)
             .HasDatabaseName("ix_survey_orders_assigned_manager");
+        builder.Property(order => order.CurrentManagerAssignmentId)
+            .HasColumnName("current_manager_assignment_id");
+        builder.HasIndex(order => order.CurrentManagerAssignmentId)
+            .HasDatabaseName("ix_survey_orders_current_manager_assignment");
         builder.Property(order => order.Version).IsRowVersion();
         builder.Property(order => order.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").HasDefaultValueSql("NOW()").IsRequired();
         builder.Property(order => order.LastOwnerConfirmedCaptureStartAt)

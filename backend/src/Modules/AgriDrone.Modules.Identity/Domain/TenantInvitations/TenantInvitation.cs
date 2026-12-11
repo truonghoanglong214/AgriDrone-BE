@@ -19,7 +19,9 @@ public sealed class TenantInvitation : Entity
         string tokenHash,
         Guid invitedByUserId,
         DateTimeOffset expiresAt,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? presetFullName,
+        string? presetPhone)
     {
         Id = id;
         TenantId = tenantId;
@@ -31,11 +33,17 @@ public sealed class TenantInvitation : Entity
         InvitedByUserId = invitedByUserId;
         ExpiresAt = expiresAt;
         CreatedAt = createdAt;
+        PresetFullName = presetFullName;
+        PresetPhone = presetPhone;
     }
 
     public Guid TenantId { get; private set; }
 
     public string Email { get; private set; } = null!;
+
+    public string? PresetFullName { get; private set; }
+
+    public string? PresetPhone { get; private set; }
 
     public TenantMemberRole Role { get; private set; }
 
@@ -69,7 +77,9 @@ public sealed class TenantInvitation : Entity
         string tokenHash,
         Guid invitedByUserId,
         DateTimeOffset expiresAt,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? presetFullName = null,
+        string? presetPhone = null)
     {
         DomainGuard.NotEmpty(tenantId);
         DomainGuard.NotEmpty(invitedByUserId);
@@ -83,6 +93,11 @@ public sealed class TenantInvitation : Entity
                 nameof(purpose));
         }
 
+        var normalizedFullName = NormalizeOptionalFullName(presetFullName);
+        var normalizedPhone = string.IsNullOrWhiteSpace(presetPhone)
+            ? null
+            : PhoneNumberNormalizer.NormalizeRequired(presetPhone, nameof(presetPhone));
+
         return new TenantInvitation(
             Guid.NewGuid(),
             tenantId,
@@ -92,7 +107,27 @@ public sealed class TenantInvitation : Entity
             tokenHash,
             invitedByUserId,
             expiresAt,
-            createdAt);
+            createdAt,
+            normalizedFullName,
+            normalizedPhone);
+    }
+
+    private static string? NormalizeOptionalFullName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > 150)
+        {
+            throw new ArgumentException(
+                "Preset full name cannot exceed 150 characters.",
+                nameof(value));
+        }
+
+        return trimmed;
     }
 
     private static bool HasCompatiblePurpose(

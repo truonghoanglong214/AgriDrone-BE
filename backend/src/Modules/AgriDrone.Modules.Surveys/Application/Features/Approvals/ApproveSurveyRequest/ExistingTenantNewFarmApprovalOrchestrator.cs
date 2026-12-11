@@ -76,7 +76,40 @@ internal sealed class ExistingTenantNewFarmApprovalOrchestrator(
                 previousOrderCompatibilityPolicyVersion: prerequisites.OrderCompatibility.PolicyVersion,
                 previousOrderCompatibilityReason: prerequisites.OrderCompatibility.Reason,
                 createdAt: context.ApprovedAt);
+
+            if (prerequisites.FlightDeadlinePlan is not { } deadlinePlan)
+            {
+                return Result.Failure<SurveyApprovalOrchestrationResult>(
+                    ManagerFlightDeadlineErrors.PolicyNotConfigured());
+            }
+
+            var busyResult = await provisioningPort.MarkManagerBusyAsync(
+                prerequisites.Manager.SystemManagerProfileId,
+                context.ApprovedAt,
+                cancellationToken);
+            if (busyResult.IsFailure)
+            {
+                return Result.Failure<SurveyApprovalOrchestrationResult>(busyResult.Error);
+            }
+
+            var orderManagerAssignment = SurveyOrderManagerAssignment.CreateAssigned(
+                Guid.CreateVersion7(),
+                order.Id,
+                order.TenantId,
+                order.FarmId,
+                prerequisites.Manager.SystemManagerProfileId,
+                context.ActorId,
+                Guid.CreateVersion7(),
+                CreateAssignmentReason(request.RequestNumber),
+                context.ApprovedAt,
+                deadlinePlan.PolicyVersionId,
+                deadlinePlan.FlightDeadlineDays,
+                deadlinePlan.InitialFlightDeadlineAt,
+                deadlinePlan.DeadlineLocalDate,
+                deadlinePlan.DeadlineTimeZoneId);
+            order.AssignManager(prerequisites.Manager.SystemManagerProfileId, orderManagerAssignment.Id);
             orderRepository.Add(order);
+            orderRepository.AddManagerAssignment(orderManagerAssignment);
 
             var commercialSnapshot = SurveyOrderCommercialSnapshot.Create(
                 order.Id,

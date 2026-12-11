@@ -30,6 +30,15 @@ public static class DependencyInjection
         services.AddScoped<IEmailTemplate, TenantWelcomeEmailTemplate>();
         services.AddScoped<IEmailTemplate, SurveyRequestAcknowledgementEmailTemplate>();
         services.AddScoped<IEmailTemplate, SurveyRequestRejectedEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyRequestApprovedEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyAppointmentProposedEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyAppointmentUpdatedEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyDepositPaidEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyInvoicePaymentDueEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyOrderCancelledEmailTemplate>();
+        services.AddScoped<IEmailTemplate, SurveyCancellationRefundedEmailTemplate>();
+        services.AddScoped<IEmailTemplate, QualityRefundDecidedEmailTemplate>();
+        services.AddScoped<IEmailTemplate, QualityRefundTransferredEmailTemplate>();
         services.AddScoped<IEmailTemplate, V3SurveyResultReleasedEmailTemplate>();
         services.AddScoped<EmailTemplateRenderer>();
         services.AddScoped<

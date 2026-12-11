@@ -54,6 +54,8 @@ public static class SurveyApprovalError
         "SurveyApproval.PolicyConfigurationChanged";
     public const string CommercialPolicyMismatchCode =
         "SurveyApproval.CommercialPolicyMismatch";
+    public const string ApplicantEmailAlreadyOwnsTenantCode =
+        "SurveyApproval.ApplicantEmailAlreadyOwnsTenant";
 
     public static AppError RequestNotFound(Guid requestId) =>
         AppError.NotFound(
@@ -179,4 +181,9 @@ public static class SurveyApprovalError
         AppError.Validation(
             CommercialPolicyMismatchCode,
             message);
+
+    public static AppError ApplicantEmailAlreadyOwnsTenant() =>
+        AppError.Conflict(
+            ApplicantEmailAlreadyOwnsTenantCode,
+            "The applicant email already belongs to an active Tenant Owner or has a pending Owner provisioning invitation.");
 }

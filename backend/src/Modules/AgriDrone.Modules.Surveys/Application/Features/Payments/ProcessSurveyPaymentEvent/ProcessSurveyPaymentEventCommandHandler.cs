@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.IntegrationContracts.Surveys;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
 using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Payments.Common;
@@ -11,6 +14,7 @@ using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
+using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -21,7 +25,8 @@ internal sealed class ProcessSurveyPaymentEventCommandHandler(
     ISurveyPaymentProcessingUnitOfWork unitOfWork,
     ISurveyPaymentProcessingRepository repository,
     ISurveyPaymentProcessingOutbox outbox,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    ISurveyCustomerEmailRecipientResolver? customerEmailResolver = null)
     : IRequestHandler<ProcessSurveyPaymentEventCommand,
         Result<ProcessSurveyPaymentEventResponse>>
 {
@@ -311,6 +316,57 @@ internal sealed class ProcessSurveyPaymentEventCommandHandler(
                 disposition,
                 command.ReceivedAt));
         outbox.Add(envelope, order.Id.ToString("D"));
+
+        if (order.Scope == ContractScope.V3 &&
+            payment.Purpose == PaymentPurpose.OrderDeposit &&
+            transitionApplied &&
+            disposition == "DEPOSIT_OBLIGATION_SATISFIED" &&
+            customerEmailResolver is not null)
+        {
+            var recipient = await customerEmailResolver.ResolveForOrderAsync(
+                order.Id,
+                unitOfWork.CurrentTransaction,
+                cancellationToken);
+            if (recipient is not null)
+            {
+                var emailId = Guid.CreateVersion7();
+                var recordedDepositAmount = state.DepositObligation?.AllocatedAmount ?? command.Amount;
+                var depositVars = new Dictionary<string, string>
+                {
+                    [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                    [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                    [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                    [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                    [EmailTemplateVariableKeys.PaidAmount] = recordedDepositAmount.ToString(CultureInfo.InvariantCulture),
+                    [EmailTemplateVariableKeys.StatusLabel] =
+                        VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                    [EmailTemplateVariableKeys.OccurredAt] = command.ReceivedAt.ToString("O")
+                };
+                var transferRef = string.IsNullOrWhiteSpace(command.ProviderTransactionId)
+                    ? command.ProviderReference
+                    : command.ProviderTransactionId.Trim();
+                if (!string.IsNullOrWhiteSpace(transferRef))
+                {
+                    depositVars[EmailTemplateVariableKeys.TransferReference] = transferRef;
+                }
+
+                var depositEmail = new EmailNotificationRequestedV1(
+                    NotificationId: emailId,
+                    TemplateKey: EmailTemplateKeys.SurveyDepositPaid,
+                    Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+                    Variables: depositVars);
+                var emailEnvelope = IntegrationEventEnvelopeFactory.Create(
+                    IntegrationEventDescriptors.EmailNotificationRequestedV1,
+                    emailId,
+                    executionContext.CorrelationId,
+                    order.TenantId,
+                    actorId: null,
+                    command.ReceivedAt,
+                    depositEmail);
+                outbox.Add(emailEnvelope, order.Id.ToString("D"));
+            }
+        }
+
         await unitOfWork.FlushAsync(cancellationToken);
 
         return Result.Success(CreateResponse(

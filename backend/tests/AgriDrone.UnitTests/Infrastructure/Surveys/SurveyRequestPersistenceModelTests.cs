@@ -48,7 +48,7 @@ public sealed class SurveyRequestPersistenceModelTests
     }
 
     [Fact]
-    public void ActiveNewCustomerTenantCodeIsUniquelyReserved()
+    public void OpenNewCustomerEmailIsUniquelyReservedAndNormalizedNameIndexed()
     {
         var options = new DbContextOptionsBuilder<SurveysDbContext>()
             .UseNpgsql(
@@ -60,16 +60,26 @@ public sealed class SurveyRequestPersistenceModelTests
         var entityType = context.Model.FindEntityType(typeof(SurveyRequest));
         var tenantCode = entityType?.FindProperty(
             nameof(SurveyRequest.TenantCode));
-        var index = entityType?.GetIndexes().Single(candidate =>
+        var normalizedTenantName = entityType?.FindProperty(
+            nameof(SurveyRequest.NormalizedTenantName));
+        var emailIndex = entityType?.GetIndexes().Single(candidate =>
             candidate.GetDatabaseName() ==
-                "ux_survey_requests_active_tenant_code");
+                "ux_survey_requests_open_new_customer_email");
+        var normalizedNameIndex = entityType?.GetIndexes().Single(candidate =>
+            candidate.GetDatabaseName() ==
+                "ix_survey_requests_normalized_tenant_name");
 
         Assert.NotNull(tenantCode);
         Assert.True(tenantCode.IsNullable);
         Assert.Equal(50, tenantCode.GetMaxLength());
-        Assert.NotNull(index);
-        Assert.True(index.IsUnique);
-        Assert.Contains("APPROVED", index.GetFilter());
+        Assert.NotNull(normalizedTenantName);
+        Assert.True(normalizedTenantName.IsNullable);
+        Assert.Equal(150, normalizedTenantName.GetMaxLength());
+        Assert.NotNull(emailIndex);
+        Assert.True(emailIndex.IsUnique);
+        Assert.Contains("SUBMITTED", emailIndex.GetFilter());
+        Assert.Contains("UNDER_REVIEW", emailIndex.GetFilter());
+        Assert.NotNull(normalizedNameIndex);
     }
 
     [Fact]

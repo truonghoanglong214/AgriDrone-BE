@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 using AgriDrone.Modules.Surveys.Domain;
 
@@ -33,7 +34,8 @@ public sealed record SurveyRequestDetailResponse(
     DateTimeOffset UpdatedAt,
     string ChecklistVersion,
     IReadOnlyList<SurveyRequestReviewChecklistItem> ChecklistItems,
-    IReadOnlyList<SurveyRequestReviewResponse> Reviews);
+    IReadOnlyList<SurveyRequestReviewResponse> Reviews,
+    SurveyRequestDuplicateCompanyWarning? DuplicateCompanyWarning = null);
 
 public sealed record SurveyRequestCandidateLocationResponse(
     double Longitude,

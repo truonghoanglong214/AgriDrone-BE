@@ -1,5 +1,6 @@
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Errors;
+using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using AgriDrone.SharedKernel.Application.Pagination;
@@ -9,6 +10,7 @@ namespace AgriDrone.Modules.Surveys.Application.Features.Requests.GetSurveyReque
 
 internal sealed class GetSurveyRequestInboxQueryHandler(
     ISurveyRequestQueries requestQueries,
+    ISurveyRequestDuplicateWarningQuery duplicateWarningQuery,
     IExecutionContext executionContext)
     : IRequestHandler<
         GetSurveyRequestInboxQuery,
@@ -34,6 +36,18 @@ internal sealed class GetSurveyRequestInboxQueryHandler(
             new PagedRequest(request.PageNumber, request.PageSize),
             cancellationToken);
 
+        var openNewCustomerIds = page.Items
+            .Where(item =>
+                item.Kind == SurveyRequestKind.NewCustomer &&
+                item.Status is SurveyRequestStatus.Submitted or SurveyRequestStatus.UnderReview)
+            .Select(item => item.Id)
+            .ToArray();
+        var duplicateFlags = openNewCustomerIds.Length == 0
+            ? new Dictionary<Guid, bool>()
+            : await duplicateWarningQuery.GetDuplicateFlagsByRequestIdsAsync(
+                openNewCustomerIds,
+                cancellationToken);
+
         var items = page.Items
             .Select(item => new SurveyRequestInboxItemResponse(
                 item.Id,
@@ -51,7 +65,8 @@ internal sealed class GetSurveyRequestInboxQueryHandler(
                 item.EstimatedPoleCount,
                 item.CreatedAt,
                 item.UpdatedAt,
-                item.Version))
+                item.Version,
+                duplicateFlags.TryGetValue(item.Id, out var hasDuplicate) && hasDuplicate))
             .ToArray();
 
         return Result.Success(new PagedResult<SurveyRequestInboxItemResponse>(

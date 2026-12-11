@@ -8,12 +8,13 @@ namespace AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurvey
 
 internal sealed class ExistingFarmSurveyApprovalOrchestrator(
     ISurveyApprovalNumberGenerator numberGenerator,
-    ISurveyOrderRepository orderRepository)
+    ISurveyOrderRepository orderRepository,
+    ISurveyApprovalProvisioningPort? provisioningPort = null)
     : ISurveyRequestKindApprovalOrchestrator
 {
     public SurveyRequestKind RequestKind => SurveyRequestKind.ExistingFarmSurvey;
 
-    public Task<Result<SurveyApprovalOrchestrationResult>> OrchestrateAsync(
+    public async Task<Result<SurveyApprovalOrchestrationResult>> OrchestrateAsync(
         SurveyRequest request,
         SurveyApprovalPrerequisites prerequisites,
         SurveyApprovalExecutionContext context,
@@ -35,9 +36,8 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
             assignment.TenantId != tenantId ||
             assignment.FarmId != farmId)
         {
-            return Task.FromResult(
-                Result.Failure<SurveyApprovalOrchestrationResult>(
-                    SurveyApprovalError.RequestContextInvalid()));
+            return Result.Failure<SurveyApprovalOrchestrationResult>(
+                SurveyApprovalError.RequestContextInvalid());
         }
 
         var managerId = prerequisites.Manager.SystemManagerProfileId;
@@ -49,14 +49,13 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
                 !prerequisites.FarmBaseline.CurrentPublishedBaseMapVersionId.HasValue ||
                 prerequisites.RequiresBaselineMapping)
             {
-                return Task.FromResult(
-                    Result.Failure<SurveyApprovalOrchestrationResult>(
-                        SurveyApprovalError.RequestContextInvalid()));
+                return Result.Failure<SurveyApprovalOrchestrationResult>(
+                    SurveyApprovalError.RequestContextInvalid());
             }
             if (context.CommercialSnapshot is null)
             {
-                return Task.FromResult(Result.Failure<SurveyApprovalOrchestrationResult>(
-                    SurveyApprovalError.CommercialPolicyMismatch("Commercial snapshot is required for V3 survey order.")));
+                return Result.Failure<SurveyApprovalOrchestrationResult>(
+                    SurveyApprovalError.CommercialPolicyMismatch("Commercial snapshot is required for V3 survey order."));
             }
 
             order = SurveyOrder.CreateV3CaptureOrder(
@@ -80,11 +79,42 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
             {
                 order.PinFollowUpFarmBoundary(boundaryId, context.ActorId, context.ApprovedAt);
             }
-            if (primaryAssignmentId is null)
+            if (prerequisites.FlightDeadlinePlan is not { } deadlinePlan)
             {
-                order.AssignManager(managerId);
+                return Result.Failure<SurveyApprovalOrchestrationResult>(
+                    ManagerFlightDeadlineErrors.PolicyNotConfigured());
             }
+
+            if (provisioningPort is not null)
+            {
+                var busyResult = await provisioningPort.MarkManagerBusyAsync(
+                    managerId,
+                    context.ApprovedAt,
+                    cancellationToken);
+                if (busyResult.IsFailure)
+                {
+                    return Result.Failure<SurveyApprovalOrchestrationResult>(busyResult.Error);
+                }
+            }
+
+            var orderManagerAssignment = SurveyOrderManagerAssignment.CreateAssigned(
+                Guid.CreateVersion7(),
+                order.Id,
+                order.TenantId,
+                order.FarmId,
+                managerId,
+                context.ActorId,
+                Guid.CreateVersion7(),
+                $"Assigned upon approval of survey request {request.RequestNumber}.",
+                context.ApprovedAt,
+                deadlinePlan.PolicyVersionId,
+                deadlinePlan.FlightDeadlineDays,
+                deadlinePlan.InitialFlightDeadlineAt,
+                deadlinePlan.DeadlineLocalDate,
+                deadlinePlan.DeadlineTimeZoneId);
+            order.AssignManager(managerId, orderManagerAssignment.Id);
             orderRepository.Add(order);
+            orderRepository.AddManagerAssignment(orderManagerAssignment);
 
             var commercialSnapshot = SurveyOrderCommercialSnapshot.Create(
                 order.Id,
@@ -121,8 +151,8 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
         {
             if (primaryAssignmentId is null)
             {
-                return Task.FromResult(Result.Failure<SurveyApprovalOrchestrationResult>(
-                    SurveyApprovalError.RequestContextInvalid()));
+                return Result.Failure<SurveyApprovalOrchestrationResult>(
+                    SurveyApprovalError.RequestContextInvalid());
             }
 
             order = SurveyOrder.Create(
@@ -144,13 +174,13 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
             orderRepository.Add(order);
         }
 
-        return Task.FromResult(Result.Success(
+        return Result.Success(
             new SurveyApprovalOrchestrationResult(
                 order,
                 tenantId,
                 farmId,
                 managerId,
                 primaryAssignmentId,
-                OwnerInvitationId: null)));
+                OwnerInvitationId: null));
     }
 }

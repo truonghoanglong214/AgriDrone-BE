@@ -642,7 +642,7 @@ public sealed class SurveyScopeBaselineRemediationTests
 
             var orchestrators = new ISurveyRequestKindApprovalOrchestrator[]
             {
-                new NewCustomerApprovalOrchestrator(ProvisioningPort, NumberGenerator, OrderRepository),
+                new NewCustomerApprovalOrchestrator(ProvisioningPort, NumberGenerator, OrderRepository, referenceQueries),
                 new ExistingTenantNewFarmApprovalOrchestrator(ProvisioningPort, NumberGenerator, OrderRepository),
                 new ExistingFarmSurveyApprovalOrchestrator(NumberGenerator, OrderRepository)
             };
@@ -762,6 +762,18 @@ public sealed class SurveyScopeBaselineRemediationTests
 
         public Task<SurveyApprovalPreviousOrderReference?> GetPreviousOrderCandidateForApprovalAsync(Guid tenantId, Guid farmId, Guid surveyServiceId, CancellationToken cancellationToken = default) =>
             Task.FromResult<SurveyApprovalPreviousOrderReference?>(null);
+
+        public Task<AgriDrone.Modules.Surveys.Application.Abstractions.Requests.NewCustomerEmailCheckResult> CheckNewCustomerEmailConflictForApprovalAsync(
+            string applicantEmail,
+            DateTimeOffset evaluatedAt,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new AgriDrone.Modules.Surveys.Application.Abstractions.Requests.NewCustomerEmailCheckResult(false, false));
+
+        public Task<SurveyApprovalFlightDeadlinePolicyReference?> GetActiveManagerFlightDeadlinePolicyForApprovalAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyApprovalFlightDeadlinePolicyReference?>(
+                new SurveyApprovalFlightDeadlinePolicyReference(
+                    Guid.NewGuid(), 1, 7, 1, 30, true, "Asia/Ho_Chi_Minh"));
     }
 
     private sealed class FakeV3FollowUpBaselineQuery(V3FollowUpBaselineEligibilityResult result) : IV3FollowUpBaselineQuery
@@ -915,6 +927,7 @@ public sealed class SurveyScopeBaselineRemediationTests
 
     private sealed class TestNumberGenerator : ISurveyApprovalNumberGenerator
     {
+        public string CreateTenantCode() => "TEN-001";
         public string CreateFarmCode() => "FARM-001";
         public string CreateOrderNumber() => "SO-2026-0001";
     }

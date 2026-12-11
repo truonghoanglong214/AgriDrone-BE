@@ -20,4 +20,6 @@ public sealed record ApproveSurveyRequestResponse(
     Guid? PreviousCompatibleOrderId,
     string? PreviousOrderCompatibilityPolicyVersion,
     string? PreviousOrderCompatibilityReason,
-    DateTimeOffset ApprovedAt);
+    DateTimeOffset ApprovedAt,
+    DateTimeOffset? FlightDeadlineAt = null,
+    int? FlightDeadlineDays = null);
