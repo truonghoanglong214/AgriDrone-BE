@@ -202,10 +202,17 @@ internal sealed class SurveyInvoiceTransaction(
 
             var invoiceId = Guid.CreateVersion7();
             var unitPrice = ctx.Commercial.PricePerPole;
+            var minimumTripFee = ctx.Commercial.MinimumTripFee ?? 0m;
+            var travelFee = ctx.Commercial.TravelFee ?? 0m;
             var pricing = await ResolveComboPricingAsync(ctx, ctx.CountSnapshot.Items, cancellationToken, plantHealthSurveyArea);
             if (pricing.IsFailure)
                 return Result.Failure<FinalizeSurveyOrderInvoiceResponse>(pricing.Error);
-            var total = SurveyInvoiceRevision.CalculateTotal(ctx.CountSnapshot.VerifiedBillablePoleCount, unitPrice, pricing.Value);
+            var total = SurveyInvoiceRevision.CalculateTotal(
+                ctx.CountSnapshot.VerifiedBillablePoleCount,
+                unitPrice,
+                pricing.Value,
+                minimumTripFee,
+                travelFee);
             if (total.IsFailure)
                 return Result.Failure<FinalizeSurveyOrderInvoiceResponse>(total.Error);
             var totalAmount = total.Value;
@@ -235,7 +242,9 @@ internal sealed class SurveyInvoiceTransaction(
                 zeroPoleApprovedBy: zeroPoleApprovedBy,
                 zeroPoleReasonCode: normalizedZeroPoleReason,
                 zeroPoleEvidenceReference: normalizedZeroPoleEvidence,
-                comboPricing: pricing.Value);
+                comboPricing: pricing.Value,
+                minimumTripFee: minimumTripFee,
+                travelFee: travelFee);
 
             var invoiceResult = SurveyInvoiceRevision.Create(
                 id: invoiceId,
@@ -259,7 +268,9 @@ internal sealed class SurveyInvoiceTransaction(
                 zeroPoleApprovedBy: zeroPoleApprovedBy,
                 zeroPoleReasonCode: normalizedZeroPoleReason,
                 zeroPoleEvidenceReference: normalizedZeroPoleEvidence,
-                comboPricing: pricing.Value);
+                comboPricing: pricing.Value,
+                minimumTripFee: minimumTripFee,
+                travelFee: travelFee);
 
             if (invoiceResult.IsFailure)
                 return Result.Failure<FinalizeSurveyOrderInvoiceResponse>(invoiceResult.Error);
@@ -740,7 +751,14 @@ internal sealed class SurveyInvoiceTransaction(
             var newInvoiceId = Guid.CreateVersion7();
             var newInvoiceRevisionNumber = currentInvoice.RevisionNumber + 1;
             var unitPrice = ctx.Commercial.PricePerPole;
-            var total = SurveyInvoiceRevision.CalculateTotal(newBillableCount, unitPrice, pricing.Value);
+            var minimumTripFee = ctx.Commercial.MinimumTripFee ?? 0m;
+            var travelFee = ctx.Commercial.TravelFee ?? 0m;
+            var total = SurveyInvoiceRevision.CalculateTotal(
+                newBillableCount,
+                unitPrice,
+                pricing.Value,
+                minimumTripFee,
+                travelFee);
             if (total.IsFailure)
                 return Result.Failure<CorrectSurveyOrderPreReleaseInvoiceResponse>(total.Error);
             var newTotalAmount = total.Value;
@@ -770,7 +788,9 @@ internal sealed class SurveyInvoiceTransaction(
                 zeroPoleApprovedBy: zeroPoleApprovedBy,
                 zeroPoleReasonCode: normalizedZeroPoleReason,
                 zeroPoleEvidenceReference: normalizedZeroPoleEvidence,
-                comboPricing: pricing.Value);
+                comboPricing: pricing.Value,
+                minimumTripFee: minimumTripFee,
+                travelFee: travelFee);
 
             var newInvoiceResult = SurveyInvoiceRevision.Create(
                 id: newInvoiceId,
@@ -794,7 +814,9 @@ internal sealed class SurveyInvoiceTransaction(
                 zeroPoleApprovedBy: zeroPoleApprovedBy,
                 zeroPoleReasonCode: normalizedZeroPoleReason,
                 zeroPoleEvidenceReference: normalizedZeroPoleEvidence,
-                comboPricing: pricing.Value);
+                comboPricing: pricing.Value,
+                minimumTripFee: minimumTripFee,
+                travelFee: travelFee);
 
             if (newInvoiceResult.IsFailure)
                 return Result.Failure<CorrectSurveyOrderPreReleaseInvoiceResponse>(newInvoiceResult.Error);

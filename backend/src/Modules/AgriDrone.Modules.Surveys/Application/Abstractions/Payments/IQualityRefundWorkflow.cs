@@ -53,6 +53,16 @@ public interface IQualityRefundWorkflow
         uint expectedVersion,
         CancellationToken cancellationToken);
 
+    Task<Result<QualityRefundCaseView>> DecideAsync(
+        Guid orderId,
+        Guid caseId,
+        bool approve,
+        string reason,
+        uint expectedVersion,
+        decimal? approvedAmount,
+        CancellationToken cancellationToken) =>
+        DecideAsync(orderId, caseId, approve, reason, expectedVersion, cancellationToken);
+
     Task<Result<string>> UploadTransferEvidenceAsync(Guid orderId, Guid caseId, Stream content, CancellationToken cancellationToken);
     Task<Result<Uri>> GetTransferEvidenceAsync(Guid orderId, Guid caseId, bool owner, CancellationToken cancellationToken);
 
@@ -88,7 +98,8 @@ public sealed record QualityRefundCaseView(
     uint Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    Guid? V3PublicationId = null);
+    Guid? V3PublicationId = null,
+    QualityRefundSplitBreakdown? RefundCalculation = null);
 
 public sealed record ManagerQualityRefundCaseView(
     Guid Id,

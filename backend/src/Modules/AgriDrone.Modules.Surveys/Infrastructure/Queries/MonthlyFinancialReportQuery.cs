@@ -1,13 +1,19 @@
 using System.Data;
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Auditing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AgriDrone.Modules.Surveys.Infrastructure.Queries;
 
-internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWriter audit) : IMonthlyFinancialReportQuery
+internal sealed class MonthlyFinancialReportQuery(
+    SurveysDbContext db,
+    IAuditWriter audit,
+    IOptions<SurveyPricingEstimateOptions>? fallbackPricingOptions = null) : IMonthlyFinancialReportQuery
 {
     public async Task<MonthlyFinancialReport> GetAsync(int year, int month, string? service, CancellationToken cancellationToken)
     {
@@ -40,7 +46,8 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                                 'farm_code', f.code,
                                 'service_name', ss.name,
                                 'invoice_verified_billable_pole_count', inv.verified_billable_pole_count,
-                                'invoice_plant_health_pole_count', inv.plant_health_pole_count))
+                                'invoice_plant_health_pole_count', inv.plant_health_pole_count,
+                                'invoice_travel_fee', inv.travel_fee))
                         ELSE h.data
                     END)::text,
                     h.is_deleted, c.started_at
@@ -107,10 +114,35 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                 .Where(x => x is not null).Select(x => x!)
                 .Where(x => service is null || x.Service == service)
                 .OrderBy(x => x.OrderNumber, StringComparer.Ordinal).ThenBy(x => x.OrderId).ToArray();
-            return new(year, month, service, "BR-FIN-v3.2", period.StartUtc, period.EndUtc, now,
+            var report = new MonthlyFinancialReport(year, month, service, "BR-FIN-v3.2", period.StartUtc, period.EndUtc, now,
                 available, period.StartUtc >= available && lines.All(x => !x.NeedsReconciliation), lines);
+            return await AttachOperatingCostsAsync(report, cancellationToken);
         }
         finally { if (close) await connection.CloseAsync(); }
+    }
+
+    private async Task<MonthlyFinancialReport> AttachOperatingCostsAsync(
+        MonthlyFinancialReport report,
+        CancellationToken cancellationToken)
+    {
+        var activePricingConfig = await db.SurveyPricingConfigs
+            .AsNoTracking()
+            .OrderByDescending(x => x.VersionNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var effectiveOptions = activePricingConfig is not null
+            ? SurveyPricingConfigResponse.ToEstimateOptions(activePricingConfig)
+            : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
+
+        var operatingCosts = FinancialReportCalculator.CalculateOperatingCosts(
+            report.Lines,
+            report.NetRevenue,
+            report.CancellationRetention,
+            pricingConfigVersion: activePricingConfig?.VersionNumber ?? 0,
+            pricingConfigSource: activePricingConfig is not null ? "DATABASE" : "DEFAULT_CONFIG",
+            config: effectiveOptions);
+
+        return report with { OperatingCosts = operatingCosts };
     }
 
     public async Task AuditExportAsync(MonthlyFinancialReport report, Guid actorId, Guid correlationId, CancellationToken cancellationToken)
@@ -118,7 +150,9 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
         using var data = JsonSerializer.SerializeToDocument(new { report.Year, report.Month, report.Service, report.SnapshotId,
             report.FormulaVersion, report.ReportFingerprint, report.AsOfUtc, report.GeneratedAt,
             report.HistoricalBalancesComplete, report.PublishedServiceValue, report.NetRevenue,
-            report.NetServiceRevenue, report.NetCash });
+            report.NetServiceRevenue, report.NetCash,
+            TotalOperatingCosts = report.OperatingCosts?.TotalOperatingCosts,
+            EstimatedNetProfit = report.OperatingCosts?.EstimatedNetProfit });
         audit.AddSystemAdminAction(db, actorId, correlationId, "MonthlyFinancialReport", Guid.NewGuid(),
             "Export", null, data, DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(cancellationToken);

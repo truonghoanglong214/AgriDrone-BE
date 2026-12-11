@@ -1,3 +1,5 @@
+using AgriDrone.Modules.Surveys.Domain;
+
 namespace AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 
 public sealed record SurveyRequestQuoteResponse(
@@ -14,4 +16,44 @@ public sealed record SurveyRequestQuoteResponse(
     decimal DepositAmount,
     int? EstimatedPoleCount,
     decimal? IndicativeTotalAmount,
-    DateTimeOffset EvaluatedAt);
+    DateTimeOffset EvaluatedAt,
+    Guid? PricingConfigId = null,
+    int? PricingConfigVersion = null,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null,
+    decimal? MinimumTripFee = null,
+    decimal? TravelFee = null,
+    decimal? DepositServicePart = null,
+    decimal? EstimatedServiceFee = null,
+    string? OverrideReason = null,
+    Guid? OverriddenBy = null,
+    DateTimeOffset? OverriddenAt = null)
+{
+    public static SurveyRequestQuoteResponse FromSnapshot(SurveyRequestQuoteSnapshot snapshot) =>
+        new(
+            snapshot.BusinessPolicyVersionId,
+            snapshot.PolicyFingerprint,
+            snapshot.SurveyServiceRevisionId,
+            snapshot.SurveyServiceRevisionVersion,
+            snapshot.PriceVersionId,
+            snapshot.PriceVersionNumber,
+            snapshot.PricePerPole,
+            snapshot.Currency,
+            snapshot.DepositPolicyId,
+            snapshot.DepositVersionNumber,
+            snapshot.DepositAmount,
+            snapshot.EstimatedPoleCount,
+            snapshot.IndicativeTotalAmount,
+            snapshot.EvaluatedAt,
+            snapshot.PricingConfigId,
+            snapshot.PricingConfigVersion,
+            snapshot.DistanceKm,
+            snapshot.DistanceSource,
+            snapshot.MinimumTripFee,
+            snapshot.TravelFee,
+            snapshot.DepositServicePart,
+            snapshot.EstimatedServiceFee,
+            snapshot.OverrideReason,
+            snapshot.OverriddenBy,
+            snapshot.OverriddenAt);
+}

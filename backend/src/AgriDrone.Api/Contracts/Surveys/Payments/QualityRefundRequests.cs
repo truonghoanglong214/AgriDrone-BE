@@ -17,7 +17,8 @@ public sealed record ReportQualityRefundRequest(
 public sealed record DecideQualityRefundRequest(
     bool Approve,
     string Reason,
-    uint ExpectedVersion);
+    uint ExpectedVersion,
+    decimal? ApprovedAmount = null);
 
 public sealed record VerifiedPoleIssueRequest(
     string PoleCode,

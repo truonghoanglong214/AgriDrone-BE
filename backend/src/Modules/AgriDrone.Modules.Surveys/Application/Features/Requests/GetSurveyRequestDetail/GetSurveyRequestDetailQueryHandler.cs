@@ -92,7 +92,8 @@ internal sealed class GetSurveyRequestDetailQueryHandler(
                 SurveyRequestReviewChecklistDefinition.Version,
                 SurveyRequestReviewChecklistDefinition.Items,
                 reviews,
-                duplicateWarning));
+                duplicateWarning,
+                detail.IndicativeQuote));
         }
         finally
         {

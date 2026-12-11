@@ -261,6 +261,7 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
             var snapshotResult = await snapshotResolver.ResolveForApprovalAsync(
                 surveyRequest.SurveyServiceId,
                 approvedAt,
+                surveyRequest.Id,
                 cancellationToken);
             if (snapshotResult.IsFailure)
             {

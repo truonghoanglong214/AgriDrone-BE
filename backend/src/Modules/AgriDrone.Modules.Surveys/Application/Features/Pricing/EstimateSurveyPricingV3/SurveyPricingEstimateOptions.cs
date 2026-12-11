@@ -46,10 +46,10 @@ public sealed class SurveyPricingEstimateOptions
     /// <summary>Hạn chót hủy đơn hoàn T trước lịch bay (giờ).</summary>
     public int CancellationCutoffHours { get; set; } = 24;
 
-    /// <summary>Thời hạn tiếp nhận khiếu nại Khảo sát sức khỏe (ngày).</summary>
-    public int HealthClaimWindowDays { get; set; } = 3;
+    /// <summary>Thời hạn tiếp nhận khiếu nại Khảo sát sức khỏe (ngày — mặc định đồng nhất 7 ngày, Admin cấu hình động trên UI).</summary>
+    public int HealthClaimWindowDays { get; set; } = 7;
 
-    /// <summary>Thời hạn tiếp nhận khiếu nại Bản đồ MAP (ngày).</summary>
+    /// <summary>Thời hạn tiếp nhận khiếu nại Bản đồ MAP (ngày — mặc định đồng nhất 7 ngày, Admin cấu hình động trên UI).</summary>
     public int MapClaimWindowDays { get; set; } = 7;
 
     /// <summary>Thời hạn xếp lịch bay lại sau khi xác nhận (ngày).</summary>

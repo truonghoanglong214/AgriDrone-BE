@@ -58,8 +58,34 @@ public sealed class SurveyPricingConfigTests
 
         Assert.Equal(8_500m, service.Value.PricePerPole);
         Assert.Equal(10_000m, travel.Value.TravelRatePerKm);
+        Assert.Equal(7, windows.Value.HealthClaimWindowDays);
+        Assert.Equal(7, windows.Value.MapClaimWindowDays);
         Assert.Equal(7, windows.Value.RawImageRetentionDays);
         Assert.Equal(1_940_000m, costs.Value.MonthlyFixedCost);
+    }
+
+    [Fact]
+    public void ClaimPolicyCalculateExclusiveDeadlineHonorsDynamicAdminOverrideDays()
+    {
+        var policy = ClaimPolicy.Create(
+            id: Guid.CreateVersion7(),
+            versionNumber: 1,
+            predecessorVersionId: null,
+            calendarWindowDays: 7,
+            timeZoneId: "Asia/Ho_Chi_Minh",
+            excludeNoticeDate: true,
+            effectiveFrom: BaseTime,
+            effectiveTo: null,
+            createdBy: Guid.CreateVersion7(),
+            createdAt: BaseTime,
+            reasonCode: "SEED",
+            evidenceReference: null);
+
+        var noticeUtc = new DateTimeOffset(2026, 12, 10, 3, 0, 0, TimeSpan.Zero); // 10:00 VN on Dec 10
+        var defaultDeadline = policy.CalculateExclusiveDeadline(noticeUtc);
+        var overrideDeadline = policy.CalculateExclusiveDeadline(noticeUtc, overrideWindowDays: 10);
+
+        Assert.Equal(defaultDeadline.AddDays(3), overrideDeadline);
     }
 
     [Fact]
@@ -173,6 +199,7 @@ public sealed class SurveyPricingConfigTests
         Assert.Equal(36, latest.CancellationCutoffHours);
         Assert.Equal(10, latest.RawImageRetentionDays);
         Assert.Equal(2_100_000m, latest.MonthlyFixedCost);
+        Assert.Equal(SurveyPricingConfig.SectionOperatingCosts, latest.ChangedSection);
         Assert.Equal(4, audit.Actions.Count);
         Assert.Equal(
             [
@@ -183,11 +210,110 @@ public sealed class SurveyPricingConfigTests
             ],
             audit.Actions);
 
+        // Verify C2: Section GET returns THAT section's latest audit metadata (not global latest)
+        var actorLookup = new StubActorLookup(exec.ActorId!.Value, "Nguyen Admin");
+        var getHandler = new GetSurveyPricingConfigQueryHandler(
+            repo,
+            Options.Create(new SurveyPricingEstimateOptions()),
+            actorLookup);
+
+        var serviceSection = await getHandler.Handle(new GetServicePricingConfigQuery(), CancellationToken.None);
+        Assert.Equal(4, serviceSection.Value.VersionNumber);
+        Assert.Equal("UPDATE_SERVICE_PRICE", serviceSection.Value.ReasonCode);
+
+        var travelSection = await getHandler.Handle(new GetTravelPricingConfigQuery(), CancellationToken.None);
+        Assert.Equal(4, travelSection.Value.VersionNumber);
+        Assert.Equal("UPDATE_TRAVEL", travelSection.Value.ReasonCode);
+
+        // Verify C3: History includes ChangedSection and CreatedByName
+        var historyHandler = new GetSurveyPricingConfigHistoryQueryHandler(repo, actorLookup);
+        var historyResult = await historyHandler.Handle(new GetSurveyPricingConfigHistoryQuery(10), CancellationToken.None);
+        Assert.Equal(4, historyResult.Value.Count);
+        Assert.Equal(SurveyPricingConfig.SectionOperatingCosts, historyResult.Value[0].ChangedSection);
+        Assert.Equal("Nguyen Admin", historyResult.Value[0].CreatedByName);
+        Assert.Equal(SurveyPricingConfig.SectionServicePricing, historyResult.Value[3].ChangedSection);
+
         var history = await repo.GetHistoryAsync(10, CancellationToken.None);
         Assert.Equal(4, history.Count);
         Assert.Null(history[0].EffectiveTo);
         Assert.Equal(history[0].EffectiveFrom, history[1].EffectiveTo);
         Assert.Equal(history[1].Id, history[0].PredecessorVersionId);
+    }
+
+    [Fact]
+    public void InvoiceRevisionCalculateTotalAppliesMinimumTripFeeAndTravelFee()
+    {
+        // Small farm (100 poles MAP): 100 * 8,500 = 850,000 < floor 2,260,000 -> 2,260,000 + 400,000 = 2,660,000
+        var smallMap = SurveyInvoiceRevision.CalculateTotal(
+            mappingPoleCount: 100,
+            pricePerPole: 8_500m,
+            comboPricing: null,
+            minimumTripFee: 2_260_000m,
+            travelFee: 400_000m);
+        Assert.True(smallMap.IsSuccess);
+        Assert.Equal(2_660_000m, smallMap.Value);
+
+        // Larger farm (300 poles COMBO): 300 * 8,500 + 300 * 8,500 = 5,100,000 > floor 4,520,000 -> 5,100,000 + 400,000 = 5,500,000
+        var combo300 = SurveyInvoiceRevision.CalculateTotal(
+            mappingPoleCount: 300,
+            pricePerPole: 17_000m,
+            comboPricing: new ComboInvoicePricing(300, 8_500m, 8_500m),
+            minimumTripFee: 4_520_000m,
+            travelFee: 400_000m);
+        Assert.True(combo300.IsSuccess);
+        Assert.Equal(5_500_000m, combo300.Value);
+    }
+
+    [Fact]
+    public void CancellationSettlementRefundsTravelFeeAndRetains30PercentFloorBeforeCutoff()
+    {
+        // COMBO 60 km: deposit = 1,356,000 (30% floor) + 400,000 (travel T) = 1,756,000
+        var breakdown = CancellationSettlementCalculator.Calculate(
+            CancellationDecisionKind.CustomerBeforeCapture,
+            availableRefundCap: 1_756_000m,
+            pinnedDepositAmount: 1_756_000m,
+            depositServicePart: 1_356_000m,
+            policyOperationalPostponementRefundable: true);
+
+        Assert.Equal(1_356_000m, breakdown.RetainedAmount);
+        Assert.Equal(400_000m, breakdown.RefundAmount);
+        Assert.True(breakdown.AllowRefundBeforeCaptureOverride);
+    }
+
+    [Fact]
+    public void CancellationSettlementRetainsFullDepositAfterCutoffOrViolationAndRefundsFullOnServiceFailure()
+    {
+        var violation = CancellationSettlementCalculator.Calculate(
+            CancellationDecisionKind.CustomerViolation,
+            availableRefundCap: 1_756_000m,
+            pinnedDepositAmount: 1_756_000m,
+            depositServicePart: 1_356_000m,
+            policyOperationalPostponementRefundable: true);
+
+        Assert.Equal(1_756_000m, violation.RetainedAmount);
+        Assert.Equal(0m, violation.RefundAmount);
+
+        var serviceFailure = CancellationSettlementCalculator.Calculate(
+            CancellationDecisionKind.ServiceFailure,
+            availableRefundCap: 1_756_000m,
+            pinnedDepositAmount: 1_756_000m,
+            depositServicePart: 1_356_000m,
+            policyOperationalPostponementRefundable: true);
+
+        Assert.Equal(0m, serviceFailure.RetainedAmount);
+        Assert.Equal(1_756_000m, serviceFailure.RefundAmount);
+        Assert.True(serviceFailure.AllowServiceFailureRefundOverride);
+
+        // Legacy order without DepositServicePart keeps full retention
+        var legacy = CancellationSettlementCalculator.Calculate(
+            CancellationDecisionKind.CustomerBeforeCapture,
+            availableRefundCap: 500_000m,
+            pinnedDepositAmount: 500_000m,
+            depositServicePart: null,
+            policyOperationalPostponementRefundable: false);
+
+        Assert.Equal(500_000m, legacy.RetainedAmount);
+        Assert.Equal(0m, legacy.RefundAmount);
     }
 
     [Fact]
@@ -311,6 +437,12 @@ public sealed class SurveyPricingConfigTests
         public Task<SurveyPricingConfig?> GetLatestAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.OrderByDescending(x => x.VersionNumber).FirstOrDefault());
 
+        public Task<SurveyPricingConfig?> GetLatestBySectionAsync(string changedSection, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items
+                .Where(x => x.ChangedSection == changedSection || x.ChangedSection == SurveyPricingConfig.SectionAll)
+                .OrderByDescending(x => x.VersionNumber)
+                .FirstOrDefault());
+
         public Task<IReadOnlyList<SurveyPricingConfig>> GetHistoryAsync(int limit = 20, CancellationToken cancellationToken = default)
         {
             IReadOnlyList<SurveyPricingConfig> rows = _items
@@ -396,5 +528,18 @@ public sealed class SurveyPricingConfigTests
             double destinationLongitude,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new DrivingDistanceResult(distanceKm, "GEOAPIFY", 60));
+    }
+
+    private sealed class StubActorLookup(Guid actorId, string name) : ISurveyPricingConfigActorLookup
+    {
+        public Task<IReadOnlyDictionary<Guid, string>> GetDisplayNamesAsync(
+            IReadOnlyCollection<Guid> userIds,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyDictionary<Guid, string> dict = userIds.Contains(actorId)
+                ? new Dictionary<Guid, string> { [actorId] = name }
+                : new Dictionary<Guid, string>();
+            return Task.FromResult(dict);
+        }
     }
 }

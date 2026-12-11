@@ -10,7 +10,8 @@ public sealed record PublicCatalogueV3Response(
     bool IsBookable,
     PublicPolicySummaryResponse PolicySummary,
     PublicSharedDepositResponse SharedDeposit,
-    IReadOnlyList<PublicServiceItemResponse> Services);
+    IReadOnlyList<PublicServiceItemResponse> Services,
+    PublicPricingConfigSummaryResponse? PricingConfig = null);
 
 public sealed record PublicPolicySummaryResponse(
     Guid BundleVersionId,
@@ -23,7 +24,11 @@ public sealed record PublicPolicySummaryResponse(
     bool RefundableBeforeCapture,
     bool RetainDepositAfterCapture,
     int AllowedFreeNoShowReschedules,
-    int OwnerCancellationCutoffHours);
+    int OwnerCancellationCutoffHours,
+    int? HealthClaimWindowDays = null,
+    int? MapClaimWindowDays = null,
+    int? RawImageRetentionDays = null,
+    int? ReflightScheduleWindowDays = null);
 
 public sealed record PublicSharedDepositResponse(
     Guid DepositPolicyId,
@@ -46,4 +51,29 @@ public sealed record PublicServiceItemResponse(
     string Currency,
     IReadOnlyList<string> PreliminaryLimitations,
     decimal? MappingPricePerPole = null,
-    decimal? PlantHealthPricePerPole = null);
+    decimal? PlantHealthPricePerPole = null,
+    decimal? MinimumTripFee = null,
+    decimal? DepositFloorPart = null);
+
+public sealed record PublicPricingConfigSummaryResponse(
+    Guid? ConfigId,
+    int VersionNumber,
+    string Source,
+    double HubLatitude,
+    double HubLongitude,
+    decimal PricePerPolePerService,
+    decimal MinTripFeeMap,
+    decimal MinTripFeeCombo,
+    decimal DepositRateOnFloor,
+    decimal FreeRadiusKm,
+    decimal TravelRatePerKm,
+    decimal LongDistanceThresholdKm,
+    decimal LongDistanceSurcharge,
+    decimal MaxServiceRadiusKm,
+    int CancellationCutoffHours,
+    int HealthClaimWindowDays,
+    int MapClaimWindowDays,
+    int RawImageRetentionDays,
+    int ReflightScheduleWindowDays,
+    string Currency,
+    string TaxAndPaymentNote);

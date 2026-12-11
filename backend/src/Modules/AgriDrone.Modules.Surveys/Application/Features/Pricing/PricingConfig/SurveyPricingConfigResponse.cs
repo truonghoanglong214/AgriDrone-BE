@@ -7,6 +7,7 @@ public sealed record SurveyPricingConfigResponse(
     Guid? ConfigId,
     int VersionNumber,
     string Source,
+    string ChangedSection,
     double HubLatitude,
     double HubLongitude,
     decimal PricePerPole,
@@ -31,15 +32,19 @@ public sealed record SurveyPricingConfigResponse(
     DateTimeOffset? EffectiveFrom,
     DateTimeOffset? EffectiveTo,
     Guid? CreatedBy,
+    string? CreatedByName,
     DateTimeOffset? CreatedAt,
     string? ReasonCode,
     string? EvidenceReference)
 {
-    public static SurveyPricingConfigResponse FromEntity(SurveyPricingConfig entity) =>
+    public static SurveyPricingConfigResponse FromEntity(
+        SurveyPricingConfig entity,
+        string? createdByName = null) =>
         new(
             ConfigId: entity.Id,
             VersionNumber: entity.VersionNumber,
             Source: "DATABASE",
+            ChangedSection: entity.ChangedSection,
             HubLatitude: entity.HubLatitude,
             HubLongitude: entity.HubLongitude,
             PricePerPole: entity.PricePerPole,
@@ -64,6 +69,7 @@ public sealed record SurveyPricingConfigResponse(
             EffectiveFrom: entity.EffectiveFrom,
             EffectiveTo: entity.EffectiveTo,
             CreatedBy: entity.CreatedBy,
+            CreatedByName: createdByName,
             CreatedAt: entity.CreatedAt,
             ReasonCode: entity.ReasonCode,
             EvidenceReference: entity.EvidenceReference);
@@ -73,6 +79,7 @@ public sealed record SurveyPricingConfigResponse(
             ConfigId: null,
             VersionNumber: 0,
             Source: "DEFAULT_CONFIG",
+            ChangedSection: SurveyPricingConfig.SectionAll,
             HubLatitude: defaults.HubLatitude,
             HubLongitude: defaults.HubLongitude,
             PricePerPole: defaults.PricePerPole,
@@ -97,6 +104,7 @@ public sealed record SurveyPricingConfigResponse(
             EffectiveFrom: null,
             EffectiveTo: null,
             CreatedBy: null,
+            CreatedByName: null,
             CreatedAt: null,
             ReasonCode: null,
             EvidenceReference: null);
@@ -126,7 +134,7 @@ public sealed record SurveyPricingConfigResponse(
         };
 }
 
-/// <summary>Nhóm 1: Giá dịch vụ và tiền cọc.</summary>
+/// <summary>Nhóm 1: Giá dịch vụ và tiền cọc (metadata là của lần sửa gần nhất nhóm này).</summary>
 public sealed record ServicePricingSectionResponse(
     Guid? ConfigId,
     int VersionNumber,
@@ -140,7 +148,9 @@ public sealed record ServicePricingSectionResponse(
     string? ReasonCode,
     string? EvidenceReference)
 {
-    public static ServicePricingSectionResponse FromFull(SurveyPricingConfigResponse full) =>
+    public static ServicePricingSectionResponse FromFull(
+        SurveyPricingConfigResponse full,
+        SurveyPricingConfig? sectionAudit = null) =>
         new(
             full.ConfigId,
             full.VersionNumber,
@@ -150,12 +160,12 @@ public sealed record ServicePricingSectionResponse(
             full.MinTripFeeCombo,
             full.DepositRateOnFloor,
             full.Currency,
-            full.EffectiveFrom,
-            full.ReasonCode,
-            full.EvidenceReference);
+            sectionAudit?.EffectiveFrom,
+            sectionAudit?.ReasonCode,
+            sectionAudit?.EvidenceReference);
 }
 
-/// <summary>Nhóm 2: Trạm xuất phát và phí di chuyển ô tô.</summary>
+/// <summary>Nhóm 2: Trạm xuất phát và phí di chuyển ô tô (metadata là của lần sửa gần nhất nhóm này).</summary>
 public sealed record TravelPricingSectionResponse(
     Guid? ConfigId,
     int VersionNumber,
@@ -172,7 +182,9 @@ public sealed record TravelPricingSectionResponse(
     string? ReasonCode,
     string? EvidenceReference)
 {
-    public static TravelPricingSectionResponse FromFull(SurveyPricingConfigResponse full) =>
+    public static TravelPricingSectionResponse FromFull(
+        SurveyPricingConfigResponse full,
+        SurveyPricingConfig? sectionAudit = null) =>
         new(
             full.ConfigId,
             full.VersionNumber,
@@ -185,12 +197,12 @@ public sealed record TravelPricingSectionResponse(
             full.LongDistanceSurcharge,
             full.MaxServiceRadiusKm,
             full.Currency,
-            full.EffectiveFrom,
-            full.ReasonCode,
-            full.EvidenceReference);
+            sectionAudit?.EffectiveFrom,
+            sectionAudit?.ReasonCode,
+            sectionAudit?.EvidenceReference);
 }
 
-/// <summary>Nhóm 3: Thời hạn hủy, khiếu nại, giữ ảnh gốc và bay lại.</summary>
+/// <summary>Nhóm 3: Thời hạn hủy, khiếu nại, giữ ảnh gốc và bay lại (metadata là của lần sửa gần nhất nhóm này).</summary>
 public sealed record OperationalWindowsSectionResponse(
     Guid? ConfigId,
     int VersionNumber,
@@ -204,7 +216,9 @@ public sealed record OperationalWindowsSectionResponse(
     string? ReasonCode,
     string? EvidenceReference)
 {
-    public static OperationalWindowsSectionResponse FromFull(SurveyPricingConfigResponse full) =>
+    public static OperationalWindowsSectionResponse FromFull(
+        SurveyPricingConfigResponse full,
+        SurveyPricingConfig? sectionAudit = null) =>
         new(
             full.ConfigId,
             full.VersionNumber,
@@ -214,12 +228,12 @@ public sealed record OperationalWindowsSectionResponse(
             full.MapClaimWindowDays,
             full.RawImageRetentionDays,
             full.ReflightScheduleWindowDays,
-            full.EffectiveFrom,
-            full.ReasonCode,
-            full.EvidenceReference);
+            sectionAudit?.EffectiveFrom,
+            sectionAudit?.ReasonCode,
+            sectionAudit?.EvidenceReference);
 }
 
-/// <summary>Nhóm 4: Chi phí nội bộ và hoa hồng Manager.</summary>
+/// <summary>Nhóm 4: Chi phí nội bộ và hoa hồng Manager (metadata là của lần sửa gần nhất nhóm này).</summary>
 public sealed record OperatingCostsSectionResponse(
     Guid? ConfigId,
     int VersionNumber,
@@ -233,7 +247,9 @@ public sealed record OperatingCostsSectionResponse(
     string? ReasonCode,
     string? EvidenceReference)
 {
-    public static OperatingCostsSectionResponse FromFull(SurveyPricingConfigResponse full) =>
+    public static OperatingCostsSectionResponse FromFull(
+        SurveyPricingConfigResponse full,
+        SurveyPricingConfig? sectionAudit = null) =>
         new(
             full.ConfigId,
             full.VersionNumber,
@@ -243,7 +259,7 @@ public sealed record OperatingCostsSectionResponse(
             full.MonthlyFixedCost,
             full.ReflightReservePerFlight,
             full.Currency,
-            full.EffectiveFrom,
-            full.ReasonCode,
-            full.EvidenceReference);
+            sectionAudit?.EffectiveFrom,
+            sectionAudit?.ReasonCode,
+            sectionAudit?.EvidenceReference);
 }

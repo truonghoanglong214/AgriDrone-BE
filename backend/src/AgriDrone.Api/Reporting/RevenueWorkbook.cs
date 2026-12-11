@@ -128,7 +128,7 @@ internal static class RevenueWorkbook
 
         var unpricedOrInProgress = report.Lines.Count(x => !x.PublishedInPeriod);
         var refundObligations = report.RefundableExcess + report.RefundPayable;
-        var summaryRows = new (string Group, string Metric, string Description, decimal Value, bool IsTotal)[]
+        var summaryRows = new List<(string Group, string Metric, string Description, decimal Value, bool IsTotal)>
         {
             ("1. Doanh thu", "Giá trị dịch vụ đã công bố", "Tổng hóa đơn các đơn hoàn tất và công bố kết quả trong kỳ", report.PublishedServiceValue, false),
             ("1. Doanh thu", "Hoàn tiền giảm trừ doanh thu", "Hoàn tiền khiếu nại chất lượng / lỗi dịch vụ phát sinh trong kỳ", NegateIfPositive(report.CompletedRefunds), false),
@@ -147,6 +147,54 @@ internal static class RevenueWorkbook
             ("4. Số lượng đơn", "Đơn chưa công bố / đang xử lý", "Đơn đang bay, giữ cọc hoặc chờ chốt giá cuối", unpricedOrInProgress, false),
             ("4. Số lượng đơn", "Đơn cần đối soát", "Đơn có giao dịch thanh toán cần kiểm tra đối soát", report.ReconciliationOrders, false)
         };
+
+        if (report.OperatingCosts is { } costs)
+        {
+            var commissionPercent = (costs.ManagerCommissionRate * 100m).ToString("0.##", CultureInfo.InvariantCulture);
+            var configLabel = costs.PricingConfigVersion > 0
+                ? $"cấu hình v{costs.PricingConfigVersion}"
+                : "cấu hình mặc định";
+            var marginNote = costs.EstimatedNetProfitMarginPercent is decimal margin
+                ? $" (Biên lợi nhuận ước tính: {margin.ToString("0.#", CultureInfo.InvariantCulture)}%)"
+                : string.Empty;
+
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                "Định phí cố định tháng",
+                $"Hạ tầng, khấu hao thiết bị & phần mềm theo {configLabel}",
+                NegateIfPositive(costs.MonthlyFixedCost),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                $"Tiền công Manager ước tính ({commissionPercent}%)",
+                $"Tính {commissionPercent}% trên doanh thu dịch vụ thuần {FormatMoney(costs.PureServiceNetRevenue)}đ (không gồm phí di chuyển)",
+                NegateIfPositive(costs.EstimatedManagerCommission),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                "Chi phí di chuyển & xăng nội khu",
+                $"Phí di chuyển T(d) ({FormatMoney(costs.PublishedTravelFees)}đ) + xăng nội khu ({costs.LocalPublishedOrderCount} đơn × {FormatMoney(costs.LocalCarFuelAllowance)}đ)",
+                NegateIfPositive(costs.EstimatedTravelAndLocalAllowance),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                $"Dự phòng bay lại ({costs.PublishedFlightCount} lượt)",
+                $"Tính {FormatMoney(costs.ReflightReservePerFlight)}đ / lượt bay (MAP = 1 lượt, COMBO = 2 lượt)",
+                NegateIfPositive(costs.EstimatedReflightReserve),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                "Tổng chi phí vận hành ước tính",
+                "Tổng định phí, tiền công Manager, chi phí di chuyển và dự phòng bay lại",
+                NegateIfPositive(costs.TotalOperatingCosts),
+                true));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                "Lợi nhuận ròng ước tính",
+                $"Tính bằng: Doanh thu thuần + Phí giữ lại hủy đơn − Tổng chi phí vận hành{marginNote}",
+                costs.EstimatedNetProfit,
+                true));
+        }
 
         var rowIndex = 6;
         foreach (var item in summaryRows)

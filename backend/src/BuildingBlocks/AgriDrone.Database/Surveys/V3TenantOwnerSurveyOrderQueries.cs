@@ -152,7 +152,14 @@ internal sealed class V3TenantOwnerSurveyOrderQueries(AgriDroneSchemaDbContext c
                        : commercial == null ? null : (decimal?)commercial.DepositAmount,
                    commercial != null ? commercial.Currency : (order.Currency ?? "VND"),
                    order.CurrentInvoiceRevisionId,
-                   currentInvoice == null ? null : (decimal?)currentInvoice.TotalAmount);
+                   currentInvoice == null ? null : (decimal?)currentInvoice.TotalAmount,
+                   commercial == null ? null : commercial.PricingConfigId,
+                   commercial == null ? null : commercial.PricingConfigVersion,
+                   commercial == null ? null : commercial.DistanceKm,
+                   commercial == null ? null : commercial.DistanceSource,
+                   commercial == null ? null : commercial.MinimumTripFee,
+                   commercial == null ? null : commercial.TravelFee,
+                   commercial == null ? null : commercial.DepositServicePart);
     }
 
     private sealed record OwnerOrderProjection(
@@ -179,7 +186,14 @@ internal sealed class V3TenantOwnerSurveyOrderQueries(AgriDroneSchemaDbContext c
         decimal? DepositAmount,
         string Currency,
         Guid? CurrentInvoiceRevisionId,
-        decimal? InvoiceTotalAmount)
+        decimal? InvoiceTotalAmount,
+        Guid? PricingConfigId,
+        int? PricingConfigVersion,
+        decimal? DistanceKm,
+        string? DistanceSource,
+        decimal? MinimumTripFee,
+        decimal? TravelFee,
+        decimal? DepositServicePart)
     {
         public V3TenantOwnerSurveyOrderItem ToItem(DateTimeOffset now, V3OrderSummaryEnrichment enrichment)
         {
@@ -234,7 +248,14 @@ internal sealed class V3TenantOwnerSurveyOrderQueries(AgriDroneSchemaDbContext c
                 Currency: Currency,
                 InvoiceTotalAmount: InvoiceTotalAmount,
                 PaidAmount: paidAmount,
-                DueAmount: dueAmount);
+                DueAmount: dueAmount,
+                PricingConfigId: PricingConfigId,
+                PricingConfigVersion: PricingConfigVersion,
+                DistanceKm: DistanceKm,
+                DistanceSource: DistanceSource,
+                MinimumTripFee: MinimumTripFee,
+                TravelFee: TravelFee,
+                DepositServicePart: DepositServicePart);
         }
     }
 }

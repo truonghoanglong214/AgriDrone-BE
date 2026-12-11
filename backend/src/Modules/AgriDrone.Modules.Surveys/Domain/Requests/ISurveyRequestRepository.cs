@@ -20,6 +20,10 @@ internal interface ISurveyRequestRepository
         Guid requestId,
         CancellationToken cancellationToken = default);
 
+    Task<SurveyRequestQuoteSnapshot?> GetQuoteSnapshotForUpdateByRequestIdAsync(
+        Guid requestId,
+        CancellationToken cancellationToken = default);
+
     Task<SurveyRequestTracking?> GetTrackingByRequestIdAsync(
         Guid requestId,
         CancellationToken cancellationToken = default);

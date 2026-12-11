@@ -2436,16 +2436,22 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                     "Order has received more than its deposit and cannot be cancelled. Complete settlement or reconcile the excess receipts first.");
             }
 
-            var retained = Math.Min(snapshot.DepositAmount, available);
-            const decimal refund = 0m;
+            var settlement = CancellationSettlementCalculator.Calculate(
+                decisionKind,
+                available,
+                snapshot.DepositAmount,
+                snapshot.DepositServicePart,
+                policy.OperationalPostponementRefundable);
+            var retained = settlement.RetainedAmount;
+            var refund = settlement.RefundAmount;
             var terms = PinnedCancellationPolicyTerms.Create(
                 policy.Id,
                 policy.VersionNumber,
-                policy.RefundableBeforeCapture,
+                policy.RefundableBeforeCapture || settlement.AllowRefundBeforeCaptureOverride,
                 policy.RetainDepositAfterCapture,
                 policy.AllowedFreeNoShowReschedules,
                 policy.OperationalPostponementRefundable,
-                policy.ServiceFailureRefundable);
+                policy.ServiceFailureRefundable || settlement.AllowServiceFailureRefundOverride);
 
             // SurveyCancellationDecision.Create and ck_survey_cancellation_decisions_arithmetic compute
             // unreserved = confirmedReceiptsAmount - completedRefundsAmount - activeRefundReservationsAmount.
@@ -2475,8 +2481,24 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 inputApproval?.Id,
                 operationId: request.OperationId);
 
-            // Current business rule: refunds are only allowed for final-result quality complaints.
             SurveyRefundObligation? refundObligation = null;
+            if (decision.RefundAmount > 0m)
+            {
+                var originKind = decisionKind == CancellationDecisionKind.ServiceFailure
+                    ? SurveyRefundOriginKind.ServiceFailure
+                    : SurveyRefundOriginKind.CancellationReturn;
+                refundObligation = SurveyRefundObligation.Create(
+                    Guid.CreateVersion7(),
+                    order.Id,
+                    order.TenantId,
+                    originKind,
+                    decision.Id,
+                    decision.RefundAmount,
+                    decision.Currency,
+                    now);
+                db.Set<SurveyRefundObligation>().Add(refundObligation);
+            }
+
             if (decision.RetainedAmount > 0m)
             {
                 db.Set<CancellationRetention>().Add(CancellationRetention.Create(

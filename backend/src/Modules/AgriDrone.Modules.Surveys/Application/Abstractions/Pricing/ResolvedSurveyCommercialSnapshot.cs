@@ -28,4 +28,13 @@ public sealed record ResolvedSurveyCommercialSnapshot(
     int OwnerCancellationCutoffHours,
     DateTimeOffset EvaluatedAt,
     decimal? MappingPricePerPole = null,
-    decimal? PlantHealthPricePerPole = null);
+    decimal? PlantHealthPricePerPole = null,
+    Guid? PricingConfigId = null,
+    int? PricingConfigVersion = null,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null,
+    decimal? MinimumTripFee = null,
+    decimal? TravelFee = null,
+    decimal? DepositServicePart = null,
+    int? HealthClaimWindowDays = null,
+    int? MapClaimWindowDays = null);

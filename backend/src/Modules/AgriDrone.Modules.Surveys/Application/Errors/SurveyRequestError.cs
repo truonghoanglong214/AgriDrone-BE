@@ -150,4 +150,17 @@ public static class SurveyRequestError
         AppError.Conflict(
             "SurveyRequest.PublicIntakeDisabled",
             "Public survey request intake is currently disabled by system policy.");
+
+    public static AppError OutOfServiceRange(
+        decimal distanceKm,
+        decimal maxServiceRadiusKm,
+        string distanceSource) =>
+        AppError.Validation(
+            "SurveyRequest.OutOfServiceRange",
+            $"Khoảng cách {distanceKm:0.#} km ({distanceSource}) vượt quá bán kính phục vụ tối đa ({maxServiceRadiusKm:0.#} km). Hệ thống không tiếp nhận đơn ngoài phạm vi này.");
+
+    public static AppError PricingOverrideNotAllowed(Guid requestId) =>
+        AppError.Conflict(
+            "SurveyRequest.PricingOverrideNotAllowed",
+            $"Survey request '{requestId}' can only have its pricing overridden while in Submitted or UnderReview status.");
 }

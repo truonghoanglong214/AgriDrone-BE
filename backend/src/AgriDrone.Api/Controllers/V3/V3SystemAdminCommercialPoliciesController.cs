@@ -158,7 +158,7 @@ public sealed class V3SystemAdminCommercialPoliciesController(ISender sender) : 
             response => Results.Json(response, statusCode: StatusCodes.Status201Created));
     }
 
-    /// <summary>Ban hành biểu giá theo trụ mới cho dịch vụ V3.</summary>
+    /// <summary>[Deprecated cho Admin UI V3 — dùng pricing-config/service-pricing] Ban hành biểu giá theo trụ mới cho dịch vụ V3.</summary>
     [HttpPost("prices")]
     [ProducesResponseType<PublishSurveyServicePriceV3Response>(StatusCodes.Status201Created)]
     public async Task<IResult> PublishPrice(
@@ -182,7 +182,7 @@ public sealed class V3SystemAdminCommercialPoliciesController(ISender sender) : 
             response => Results.Json(response, statusCode: StatusCodes.Status201Created));
     }
 
-    /// <summary>Ban hành chính sách cọc cố định dùng chung mới.</summary>
+    /// <summary>[Deprecated cho Admin UI V3 — dùng pricing-config/service-pricing] Ban hành chính sách cọc cố định dùng chung mới.</summary>
     [HttpPost("deposit-policies")]
     [ProducesResponseType<PublishSurveyDepositPolicyResponse>(StatusCodes.Status201Created)]
     public async Task<IResult> PublishDepositPolicy(
@@ -203,7 +203,7 @@ public sealed class V3SystemAdminCommercialPoliciesController(ISender sender) : 
             response => Results.Json(response, statusCode: StatusCodes.Status201Created));
     }
 
-    /// <summary>Ban hành chính sách khiếu nại (Claim) mới.</summary>
+    /// <summary>[Deprecated cho Admin UI V3 — dùng pricing-config/operational-windows] Ban hành chính sách khiếu nại (Claim) mới.</summary>
     [HttpPost("claim-policies")]
     [ProducesResponseType<PublishClaimPolicyResponse>(StatusCodes.Status201Created)]
     public async Task<IResult> PublishClaimPolicy(
@@ -225,7 +225,7 @@ public sealed class V3SystemAdminCommercialPoliciesController(ISender sender) : 
             response => Results.Json(response, statusCode: StatusCodes.Status201Created));
     }
 
-    /// <summary>Ban hành chính sách hủy dịch vụ và hoàn cọc mới.</summary>
+    /// <summary>[Deprecated cho Admin UI V3 — dùng pricing-config/operational-windows] Ban hành chính sách hủy dịch vụ và hoàn cọc mới.</summary>
     [HttpPost("cancellation-policies")]
     [ProducesResponseType<PublishCancellationPolicyResponse>(StatusCodes.Status201Created)]
     public async Task<IResult> PublishCancellationPolicy(

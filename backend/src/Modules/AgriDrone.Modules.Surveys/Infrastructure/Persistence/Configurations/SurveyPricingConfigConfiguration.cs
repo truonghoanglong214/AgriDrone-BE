@@ -21,12 +21,14 @@ public sealed class SurveyPricingConfigConfiguration : IEntityTypeConfiguration<
                 table.HasCheckConstraint("ck_v3_survey_pricing_configs_radii", "free_radius_km >= 0 AND long_distance_threshold_km >= free_radius_km AND max_service_radius_km >= long_distance_threshold_km");
                 table.HasCheckConstraint("ck_v3_survey_pricing_configs_rates", "deposit_rate_on_floor > 0 AND deposit_rate_on_floor <= 1 AND manager_commission_rate >= 0 AND manager_commission_rate <= 1");
                 table.HasCheckConstraint("ck_v3_survey_pricing_configs_windows", "cancellation_cutoff_hours >= 0 AND cancellation_cutoff_hours <= 168 AND health_claim_window_days >= 1 AND map_claim_window_days >= 1 AND reflight_schedule_window_days >= 1");
+                table.HasCheckConstraint("ck_v3_survey_pricing_configs_section", "changed_section IN ('ALL', 'SERVICE_PRICING', 'TRAVEL', 'OPERATIONAL_WINDOWS', 'OPERATING_COSTS')");
             });
 
         builder.HasKey(x => x.Id).HasName("pk_v3_survey_pricing_configs");
         builder.Property(x => x.Id).HasColumnName("id").HasColumnType("uuid");
         builder.Property(x => x.VersionNumber).HasColumnName("version_number").HasColumnType("integer").IsRequired();
         builder.Property(x => x.PredecessorVersionId).HasColumnName("predecessor_version_id").HasColumnType("uuid").IsRequired(false);
+        builder.Property(x => x.ChangedSection).HasColumnName("changed_section").HasColumnType("character varying(32)").HasMaxLength(32).HasDefaultValue(SurveyPricingConfig.SectionAll).IsRequired();
 
         builder.Property(x => x.HubLatitude).HasColumnName("hub_latitude").HasColumnType("double precision").IsRequired();
         builder.Property(x => x.HubLongitude).HasColumnName("hub_longitude").HasColumnType("double precision").IsRequired();

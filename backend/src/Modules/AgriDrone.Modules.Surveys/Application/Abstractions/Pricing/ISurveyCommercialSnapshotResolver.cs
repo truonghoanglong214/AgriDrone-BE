@@ -8,4 +8,11 @@ public interface ISurveyCommercialSnapshotResolver
         Guid surveyServiceId,
         DateTimeOffset evaluatedAt,
         CancellationToken cancellationToken = default);
+
+    Task<Result<ResolvedSurveyCommercialSnapshot>> ResolveForApprovalAsync(
+        Guid surveyServiceId,
+        DateTimeOffset evaluatedAt,
+        Guid? surveyRequestId,
+        CancellationToken cancellationToken = default) =>
+        ResolveForApprovalAsync(surveyServiceId, evaluatedAt, cancellationToken);
 }

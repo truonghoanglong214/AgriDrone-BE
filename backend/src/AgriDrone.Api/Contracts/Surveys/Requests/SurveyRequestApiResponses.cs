@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 
 namespace AgriDrone.Api.Contracts.Surveys.Requests;
 
@@ -60,7 +61,8 @@ public sealed record SurveyRequestDetailApiResponse(
     string ChecklistVersion,
     IReadOnlyList<SurveyRequestChecklistItemApiResponse> ChecklistItems,
     IReadOnlyList<SurveyRequestReviewApiResponse> Reviews,
-    SurveyRequestDuplicateCompanyWarningApiResponse? DuplicateCompanyWarning = null);
+    SurveyRequestDuplicateCompanyWarningApiResponse? DuplicateCompanyWarning = null,
+    SurveyRequestQuoteResponse? IndicativeQuote = null);
 
 public sealed record SurveyRequestDuplicateCompanyWarningApiResponse(
     bool HasPotentialDuplicate,

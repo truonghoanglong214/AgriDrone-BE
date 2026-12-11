@@ -85,6 +85,7 @@ public static class DependencyInjection
         services.AddOptions<SurveyPaymentProviderOptions>()
             .Bind(configuration.GetSection(SurveyPaymentProviderOptions.SectionName))
             .ValidateOnStart();
+        services.AddMemoryCache();
         services.AddOptions<GeoapifyOptions>()
             .Bind(configuration.GetSection(GeoapifyOptions.SectionName));
         services.AddOptions<SurveyPricingEstimateOptions>()

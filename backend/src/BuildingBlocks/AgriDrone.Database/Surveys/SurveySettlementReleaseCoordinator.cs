@@ -406,9 +406,17 @@ internal sealed class SurveySettlementReleaseCoordinator(
                 .SingleOrDefaultAsync(c => c.SurveyOrderId == order.Id, cancellationToken);
             var claimPolicy = commercial is null ? null : await db.Set<ClaimPolicy>().AsNoTracking()
                 .SingleOrDefaultAsync(p => p.Id == commercial.ClaimPolicyId, cancellationToken);
+            var usesDynamicPricingClaimWindow =
+                commercial is not null &&
+                (commercial.PricingConfigId.HasValue ||
+                 commercial.HealthClaimWindowDays.HasValue ||
+                 commercial.MapClaimWindowDays.HasValue);
+
             if (commercial is null || claimPolicy is null ||
                 claimPolicy.VersionNumber != commercial.ClaimPolicyVersionNumber ||
-                claimPolicy.CalendarWindowDays != commercial.ClaimWindowDays ||
+                (usesDynamicPricingClaimWindow
+                    ? commercial.ClaimWindowDays <= 0
+                    : claimPolicy.CalendarWindowDays != commercial.ClaimWindowDays) ||
                 claimPolicy.TimeZoneId != commercial.ClaimTimeZoneId ||
                 claimPolicy.ExcludeNoticeDate != commercial.ExcludeNoticeDate ||
                 commercial.ServiceCode != approval.ServiceCode || commercial.ScreensDisease != approval.ScreensDisease)
@@ -463,7 +471,7 @@ internal sealed class SurveySettlementReleaseCoordinator(
             }
 
             var publicationId = Guid.CreateVersion7();
-            var deadline = claimPolicy.CalculateExclusiveDeadline(now);
+            var deadline = claimPolicy.CalculateExclusiveDeadline(now, commercial.ClaimWindowDays);
             var notice = Notification.ForV3SurveyRelease(owner.Id, order.TenantId, order.FarmId, order.Id, now);
             var paidAt = FindCoveredAt(funding, invoice);
             var proofAtRelease = new V3ResultReleaseProof(

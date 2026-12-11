@@ -59,6 +59,8 @@ public static class DependencyInjection
             NewCustomerDuplicateCheckQuery>();
         services.AddScoped<ISurveyRequestDuplicateWarningQuery,
             SurveyRequestDuplicateWarningQuery>();
+        services.AddScoped<ISurveyPricingConfigActorLookup,
+            SurveyPricingConfigActorLookup>();
         services.AddScoped<ISurveyOrderCaptureContextV5Query,
             SurveyOrderCaptureContextV5Query>();
         services.AddScoped<IActiveCaptureAssignmentGuard,
@@ -114,6 +116,10 @@ public static class DependencyInjection
         services.AddIntegrationConsumer<SurveyReleaseEvaluationRequestedV1Processor>(
             IntegrationConsumerNames.Be1SurveyReleaseEvaluationRequestedV1);
         services.AddScoped<IFarmBaseMapPreviewReader, FarmBaseMapPreviewReader>();
+        services.AddOptions<RawImageRetentionOptions>()
+            .Bind(configuration.GetSection(RawImageRetentionOptions.SectionName));
+        services.AddScoped<RawImageRetentionCleanupProcessor>();
+        services.AddHostedService<RawImageRetentionCleanupHostedService>();
 
         return services;
     }

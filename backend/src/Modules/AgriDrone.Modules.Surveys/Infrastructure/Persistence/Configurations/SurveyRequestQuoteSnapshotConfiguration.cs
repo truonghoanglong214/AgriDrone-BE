@@ -38,6 +38,18 @@ public sealed class SurveyRequestQuoteSnapshotConfiguration : IEntityTypeConfigu
         builder.Property(q => q.EvaluatedAt).HasColumnName("evaluated_at").HasColumnType("timestamp with time zone").IsRequired();
         builder.Property(q => q.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired();
 
+        builder.Property(q => q.PricingConfigId).HasColumnName("pricing_config_id").HasColumnType("uuid").IsRequired(false);
+        builder.Property(q => q.PricingConfigVersion).HasColumnName("pricing_config_version").HasColumnType("integer").IsRequired(false);
+        builder.Property(q => q.DistanceKm).HasColumnName("distance_km").HasColumnType("numeric(10,1)").HasPrecision(10, 1).IsRequired(false);
+        builder.Property(q => q.DistanceSource).HasColumnName("distance_source").HasColumnType("character varying(32)").HasMaxLength(32).IsRequired(false);
+        builder.Property(q => q.MinimumTripFee).HasColumnName("minimum_trip_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(q => q.TravelFee).HasColumnName("travel_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(q => q.DepositServicePart).HasColumnName("deposit_service_part").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(q => q.EstimatedServiceFee).HasColumnName("estimated_service_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(q => q.OverrideReason).HasColumnName("override_reason").HasColumnType("character varying(500)").HasMaxLength(500).IsRequired(false);
+        builder.Property(q => q.OverriddenBy).HasColumnName("overridden_by").HasColumnType("uuid").IsRequired(false);
+        builder.Property(q => q.OverriddenAt).HasColumnName("overridden_at").HasColumnType("timestamp with time zone").IsRequired(false);
+
         builder.HasIndex(q => q.SurveyRequestId)
             .HasDatabaseName("uq_request_quote_snapshots_request")
             .IsUnique();

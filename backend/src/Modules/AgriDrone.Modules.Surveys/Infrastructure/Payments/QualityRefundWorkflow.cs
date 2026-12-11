@@ -191,9 +191,9 @@ internal sealed class QualityRefundWorkflow(
             return Result.Failure<IReadOnlyList<QualityRefundCaseView>>(Forbidden());
         }
 
-        if (!await db.SurveyOrders.AnyAsync(item =>
-                item.Id == orderId && item.TenantId == tenantId,
-                cancellationToken))
+        var order = await db.SurveyOrders.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == orderId && item.TenantId == tenantId, cancellationToken);
+        if (order is null)
         {
             return Result.Failure<IReadOnlyList<QualityRefundCaseView>>(NotFound());
         }
@@ -202,8 +202,9 @@ internal sealed class QualityRefundWorkflow(
             .Where(item => item.SurveyOrderId == orderId && item.TenantId == tenantId)
             .OrderByDescending(item => item.CreatedAt)
             .ToListAsync(cancellationToken);
+        var invoice = await LoadCurrentV3InvoiceAsync(order, cancellationToken);
         return Result.Success<IReadOnlyList<QualityRefundCaseView>>(
-            cases.Select(Map).ToArray());
+            cases.Select(item => Map(item, ComputeSplitBreakdown(invoice, item, invoice?.TotalAmount ?? 0m))).ToArray());
     }
 
     public async Task<Result<IReadOnlyList<ManagerQualityRefundCaseView>>> GetManagerCasesAsync(
@@ -339,11 +340,14 @@ internal sealed class QualityRefundWorkflow(
         if (order.Scope == ContractScope.V3)
         {
             var funding = await ReadV3FundingAsync(order, cancellationToken);
-            return funding.IsFailure
-                ? Result.Failure<QualityRefundOrderView>(funding.Error)
-                : Result.Success(new QualityRefundOrderView(
-                    orderId, funding.Value.GrossConfirmedReceipts, funding.Value.CompletedRefunds,
-                    funding.Value.OrderConfirmedNetCash, order.Currency ?? "VND", cases.Select(Map).ToArray()));
+            if (funding.IsFailure)
+                return Result.Failure<QualityRefundOrderView>(funding.Error);
+
+            var invoice = await LoadCurrentV3InvoiceAsync(order, cancellationToken);
+            return Result.Success(new QualityRefundOrderView(
+                orderId, funding.Value.GrossConfirmedReceipts, funding.Value.CompletedRefunds,
+                funding.Value.OrderConfirmedNetCash, order.Currency ?? "VND",
+                cases.Select(item => Map(item, ComputeSplitBreakdown(invoice, item, funding.Value.AvailableRefundCap))).ToArray()));
         }
 
         var gross = await GrossPaidAsync(orderId, cancellationToken);
@@ -384,12 +388,22 @@ internal sealed class QualityRefundWorkflow(
             pageNumber, pageSize, total));
     }
 
+    public Task<Result<QualityRefundCaseView>> DecideAsync(
+        Guid orderId,
+        Guid caseId,
+        bool approve,
+        string reason,
+        uint expectedVersion,
+        CancellationToken cancellationToken) =>
+        DecideAsync(orderId, caseId, approve, reason, expectedVersion, approvedAmount: null, cancellationToken);
+
     public async Task<Result<QualityRefundCaseView>> DecideAsync(
         Guid orderId,
         Guid caseId,
         bool approve,
         string reason,
         uint expectedVersion,
+        decimal? approvedAmount,
         CancellationToken cancellationToken)
     {
         if (executionContext.ActorId is not Guid adminId)
@@ -414,6 +428,7 @@ internal sealed class QualityRefundWorkflow(
             }
 
             var now = timeProvider.GetUtcNow();
+            QualityRefundSplitBreakdown? splitBreakdown = null;
             try
             {
                 refundCase.EnsureVersion(expectedVersion);
@@ -434,7 +449,31 @@ internal sealed class QualityRefundWorkflow(
                         if (funding.Value.AvailableRefundCap <= 0m)
                             return Result.Failure<QualityRefundCaseView>(NoRefundableAmount());
 
-                        refundCase.Approve(adminId, reason, funding.Value.AvailableRefundCap, now);
+                        var invoice = await LoadCurrentV3InvoiceAsync(order, cancellationToken);
+                        splitBreakdown = ComputeSplitBreakdown(invoice, refundCase, funding.Value.AvailableRefundCap);
+
+                        decimal amountToApprove;
+                        if (approvedAmount.HasValue)
+                        {
+                            if (approvedAmount.Value <= 0m ||
+                                approvedAmount.Value != decimal.Truncate(approvedAmount.Value) ||
+                                approvedAmount.Value > funding.Value.AvailableRefundCap)
+                            {
+                                return Result.Failure<QualityRefundCaseView>(AppError.Validation(
+                                    "QualityRefund.InvalidApprovedAmount",
+                                    $"Approved refund amount must be a whole VND amount between 1 and {funding.Value.AvailableRefundCap:0}."));
+                            }
+
+                            amountToApprove = approvedAmount.Value;
+                        }
+                        else
+                        {
+                            amountToApprove = splitBreakdown is { SuggestedTotalRefund: > 0m }
+                                ? splitBreakdown.SuggestedTotalRefund
+                                : funding.Value.AvailableRefundCap;
+                        }
+
+                        refundCase.Approve(adminId, reason, amountToApprove, now);
                     }
                     else
                     {
@@ -451,9 +490,17 @@ internal sealed class QualityRefundWorkflow(
 
                         var gross = await GrossPaidAsync(orderId, cancellationToken);
                         var alreadyRefunded = await RefundedAsync(orderId, cancellationToken);
-                        var amount = gross - alreadyRefunded;
-                        if (amount <= 0)
+                        var maxRefundable = gross - alreadyRefunded;
+                        if (maxRefundable <= 0)
                             return Result.Failure<QualityRefundCaseView>(NoRefundableAmount());
+
+                        var amount = approvedAmount ?? maxRefundable;
+                        if (amount <= 0m || amount != decimal.Truncate(amount) || amount > maxRefundable)
+                        {
+                            return Result.Failure<QualityRefundCaseView>(AppError.Validation(
+                                "QualityRefund.InvalidApprovedAmount",
+                                $"Approved refund amount must be a whole VND amount between 1 and {maxRefundable:0}."));
+                        }
 
                         refundCase.Approve(adminId, reason, amount, now);
                         result.InvalidateForQualityRefund(refundCase.Id, adminId, now, result.Version);
@@ -476,7 +523,8 @@ internal sealed class QualityRefundWorkflow(
                 refundCase.SurveyResultId,
                 refundCase.V3PublicationId,
                 refundCase.DecisionReason,
-                refundCase.ApprovedAmount
+                refundCase.ApprovedAmount,
+                RefundBreakdown = splitBreakdown
             });
             auditWriter.AddSystemAdminAction(db, adminId,
                 executionContext.CorrelationId, nameof(QualityRefundCase),
@@ -492,7 +540,7 @@ internal sealed class QualityRefundWorkflow(
                 now,
                 cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Result.Success(Map(refundCase));
+            return Result.Success(Map(refundCase, splitBreakdown));
         }
         catch (DbUpdateException)
         {
@@ -940,7 +988,52 @@ internal sealed class QualityRefundWorkflow(
                            item.Status == QualityRefundStatus.Refunded)
             .SumAsync(item => (decimal?)item.ApprovedAmount, cancellationToken) ?? 0m;
 
-    private static QualityRefundCaseView Map(QualityRefundCase item) => new(
+    private async Task<SurveyInvoiceRevision?> LoadCurrentV3InvoiceAsync(
+        SurveyOrder order,
+        CancellationToken cancellationToken)
+    {
+        if (order.Scope != ContractScope.V3 || order.CurrentInvoiceRevisionId is not Guid invoiceId)
+        {
+            return null;
+        }
+
+        return await db.SurveyInvoiceRevisions.AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.Id == invoiceId && item.SurveyOrderId == order.Id,
+                cancellationToken);
+    }
+
+    private static QualityRefundSplitBreakdown? ComputeSplitBreakdown(
+        SurveyInvoiceRevision? invoice,
+        QualityRefundCase refundCase,
+        decimal availableRefundCap)
+    {
+        if (invoice is null)
+        {
+            return null;
+        }
+
+        var reportedIssues = refundCase.ReportedIssues.RootElement.Deserialize<ReportedPoleIssue[]>() ?? [];
+        var managerFindings = refundCase.ManagerFindings?.RootElement.Deserialize<VerifiedPoleIssue[]>();
+        return QualityRefundSplitCalculator.Calculate(
+            isCombo: invoice.PlantHealthPoleCount.HasValue,
+            mapTotalPoles: invoice.VerifiedBillablePoleCount,
+            healthTotalPoles: invoice.PlantHealthPoleCount,
+            pricePerPole: invoice.PricePerPole,
+            mappingPricePerPole: invoice.MappingPricePerPole,
+            plantHealthPricePerPole: invoice.PlantHealthPricePerPole,
+            invoiceTotalAmount: invoice.TotalAmount,
+            travelFee: invoice.TravelFee,
+            availableRefundCap: availableRefundCap,
+            reportedIssues: reportedIssues,
+            managerFindings: managerFindings);
+    }
+
+    private static QualityRefundCaseView Map(QualityRefundCase item) => Map(item, refundCalculation: null);
+
+    private static QualityRefundCaseView Map(
+        QualityRefundCase item,
+        QualityRefundSplitBreakdown? refundCalculation) => new(
         item.Id, item.SurveyOrderId, item.SurveyResultId, item.Status,
         item.ReportedIssues.RootElement.Deserialize<ReportedPoleIssue[]>() ?? [],
         item.Description, item.EvidenceReference,
@@ -950,7 +1043,8 @@ internal sealed class QualityRefundWorkflow(
         item.DecisionReason,
         item.ApprovedAmount, item.BankTransferReference,
         item.TransferEvidenceReference, item.TransferredAt,
-        item.Version, item.CreatedAt, item.UpdatedAt, item.V3PublicationId);
+        item.Version, item.CreatedAt, item.UpdatedAt, item.V3PublicationId,
+        refundCalculation);
 
     private static ManagerQualityRefundCaseView MapManager(QualityRefundCase item) => new(
         item.Id, item.SurveyOrderId, item.SurveyResultId, item.Status,

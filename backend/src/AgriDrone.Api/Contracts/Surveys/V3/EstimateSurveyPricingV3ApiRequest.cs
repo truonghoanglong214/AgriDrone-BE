@@ -115,3 +115,16 @@ public sealed record UpdateOperatingCostsConfigApiRequest(
     int? ExpectedLatestVersion = null,
     [param: StringLength(500)]
     string? EvidenceReference = null);
+
+/// <summary>B1: SystemAdmin điều chỉnh tay khoảng cách hoặc phụ phí xa trên một yêu cầu khảo sát thật trước khi duyệt.</summary>
+public sealed record OverrideSurveyRequestPricingApiRequest(
+    [param: Required, Range(typeof(decimal), "0", "5000")]
+    decimal OverrideDistanceKm,
+    [param: Range(typeof(decimal), "0", "50000000")]
+    decimal? OverrideLongDistanceSurcharge,
+    [param: Required]
+    uint? ExpectedVersion,
+    [param: Required, StringLength(500, MinimumLength = 1)]
+    string Reason,
+    [param: StringLength(500)]
+    string? EvidenceReference = null);

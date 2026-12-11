@@ -87,7 +87,8 @@ internal static class SurveyRequestResponseMapper
                             item.ApplicantEmail,
                             item.Status,
                             item.CreatedAt))
-                        .ToArray()));
+                        .ToArray()),
+            response.IndicativeQuote);
 
     public static SurveyRequestReviewMutationApiResponse ToResponse(
         StartSurveyRequestReviewResponse response) =>

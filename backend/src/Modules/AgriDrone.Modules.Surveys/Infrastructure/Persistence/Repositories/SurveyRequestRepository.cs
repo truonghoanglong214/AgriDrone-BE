@@ -81,6 +81,18 @@ internal sealed class SurveyRequestRepository(SurveysDbContext context)
                 cancellationToken);
     }
 
+    public Task<SurveyRequestQuoteSnapshot?> GetQuoteSnapshotForUpdateByRequestIdAsync(
+        Guid requestId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfEqual(requestId, Guid.Empty);
+
+        return context.SurveyRequestQuoteSnapshots
+            .SingleOrDefaultAsync(
+                q => q.SurveyRequestId == requestId,
+                cancellationToken);
+    }
+
     public Task<SurveyRequestTracking?> GetTrackingByRequestIdAsync(
         Guid requestId,
         CancellationToken cancellationToken = default)

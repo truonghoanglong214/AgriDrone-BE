@@ -236,7 +236,11 @@ public sealed record V3ManagerInvoiceApiResponse(
     IReadOnlyList<string>? ReconciliationReasons = null,
     decimal OrderConfirmedNetCash = 0m,
     decimal OrderAvailableRefundCap = 0m,
-    V3ComboInvoicePricingApiResponse? ComboPricing = null);
+    V3ComboInvoicePricingApiResponse? ComboPricing = null,
+    decimal MinimumTripFee = 0m,
+    decimal TravelFee = 0m,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null);
 
 public sealed record V3ComboInvoicePricingApiResponse(
     int MappingPoleCount,
@@ -423,4 +427,8 @@ public sealed record V3TenantOwnerInvoiceApiResponse(
     V3ComboInvoicePricingApiResponse? ComboPricing = null,
     decimal DepositCreditedAmount = 0m,
     decimal PaidAmount = 0m,
-    decimal OverpaymentAmount = 0m);
+    decimal OverpaymentAmount = 0m,
+    decimal MinimumTripFee = 0m,
+    decimal TravelFee = 0m,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null);

@@ -1,19 +1,30 @@
 using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Errors;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AgriDrone.Database.Surveys;
 
 public sealed class SurveyCommercialSnapshotResolver(
     SurveyApprovalDbContext context,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IOptions<SurveyPricingEstimateOptions>? fallbackPricingOptions = null)
     : ISurveyCommercialSnapshotResolver
 {
+    public Task<Result<ResolvedSurveyCommercialSnapshot>> ResolveForApprovalAsync(
+        Guid surveyServiceId,
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken = default) =>
+        ResolveForApprovalAsync(surveyServiceId, evaluatedAt, surveyRequestId: null, cancellationToken);
+
     public async Task<Result<ResolvedSurveyCommercialSnapshot>> ResolveForApprovalAsync(
         Guid surveyServiceId,
         DateTimeOffset evaluatedAt,
+        Guid? surveyRequestId,
         CancellationToken cancellationToken = default)
     {
         context.EnsureApprovalTransaction();
@@ -183,6 +194,50 @@ public sealed class SurveyCommercialSnapshotResolver(
                 SurveyApprovalError.PolicyConfigurationChanged("Mismatched currency between service price/deposit and policy bundle."));
         }
 
+        // 9. Resolve dynamic pricing config (v3_survey_pricing_configs) and request quote snapshot (including Admin overrides)
+        SurveyRequestQuoteSnapshot? requestQuote = null;
+        if (surveyRequestId.HasValue && surveyRequestId.Value != Guid.Empty)
+        {
+            requestQuote = await context.SurveyRequestQuoteSnapshots
+                .AsNoTracking()
+                .SingleOrDefaultAsync(q => q.SurveyRequestId == surveyRequestId.Value, cancellationToken);
+        }
+
+        SurveyPricingConfig? pricingConfig = null;
+        if (requestQuote?.PricingConfigId is Guid pinnedConfigId)
+        {
+            pricingConfig = await context.SurveyPricingConfigs
+                .AsNoTracking()
+                .SingleOrDefaultAsync(c => c.Id == pinnedConfigId, cancellationToken);
+        }
+
+        pricingConfig ??= await context.SurveyPricingConfigs
+            .AsNoTracking()
+            .OrderByDescending(c => c.VersionNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var pricingOptions = pricingConfig is not null
+            ? SurveyPricingConfigResponse.ToEstimateOptions(pricingConfig)
+            : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
+
+        var isCombo = revision.ScreensDisease ||
+            string.Equals(service.Code, "COMBO", StringComparison.OrdinalIgnoreCase);
+
+        var effectivePricePerPole = requestQuote?.PricePerPole
+            ?? (isCombo ? pricingOptions.PricePerPole * 2m : pricingOptions.PricePerPole);
+        decimal? effectiveMappingRate = isCombo ? effectivePricePerPole / 2m : null;
+        decimal? effectiveHealthRate = isCombo ? effectivePricePerPole - effectiveMappingRate!.Value : null;
+
+        var effectiveMinTripFee = requestQuote?.MinimumTripFee
+            ?? (isCombo ? pricingOptions.MinTripFeeCombo : pricingOptions.MinTripFeeMap);
+        var effectiveTravelFee = requestQuote?.TravelFee ?? 0m;
+        var effectiveDepositServicePart = requestQuote?.DepositServicePart
+            ?? Math.Round(effectiveMinTripFee * pricingOptions.DepositRateOnFloor, 0, MidpointRounding.AwayFromZero);
+        var effectiveDepositAmount = requestQuote?.DepositAmount
+            ?? (effectiveDepositServicePart + effectiveTravelFee);
+        var effectiveClaimWindowDays = pricingConfig?.RawImageRetentionDays ?? pricingOptions.RawImageRetentionDays;
+        var effectiveCancellationCutoffHours = pricingConfig?.CancellationCutoffHours ?? pricingOptions.CancellationCutoffHours;
+
         return Result.Success(new ResolvedSurveyCommercialSnapshot(
             bundle.Id,
             bundle.PolicyFingerprint,
@@ -193,14 +248,14 @@ public sealed class SurveyCommercialSnapshotResolver(
             revision.ScreensDisease,
             price.Id,
             price.VersionNumber ?? 1,
-            price.PricePerPole.Value.Amount,
+            effectivePricePerPole,
             bundle.PricingCurrency,
             deposit.Id,
-            deposit.VersionNumber,
-            deposit.Amount,
+            requestQuote?.PricingConfigVersion ?? pricingConfig?.VersionNumber ?? deposit.VersionNumber,
+            effectiveDepositAmount,
             claim.Id,
             claim.VersionNumber,
-            claim.CalendarWindowDays,
+            effectiveClaimWindowDays,
             claim.TimeZoneId,
             claim.ExcludeNoticeDate,
             cancellation.Id,
@@ -208,9 +263,18 @@ public sealed class SurveyCommercialSnapshotResolver(
             cancellation.RefundableBeforeCapture,
             cancellation.RetainDepositAfterCapture,
             cancellation.AllowedFreeNoShowReschedules,
-            cancellation.OwnerCancellationCutoffHours,
+            effectiveCancellationCutoffHours,
             evaluatedAt,
-            price.MappingPricePerPole,
-            price.PlantHealthPricePerPole));
+            effectiveMappingRate,
+            effectiveHealthRate,
+            PricingConfigId: requestQuote?.PricingConfigId ?? pricingConfig?.Id,
+            PricingConfigVersion: requestQuote?.PricingConfigVersion ?? pricingConfig?.VersionNumber ?? 0,
+            DistanceKm: requestQuote?.DistanceKm,
+            DistanceSource: requestQuote?.DistanceSource,
+            MinimumTripFee: effectiveMinTripFee,
+            TravelFee: effectiveTravelFee,
+            DepositServicePart: effectiveDepositServicePart,
+            HealthClaimWindowDays: pricingConfig?.HealthClaimWindowDays ?? pricingOptions.HealthClaimWindowDays,
+            MapClaimWindowDays: pricingConfig?.MapClaimWindowDays ?? pricingOptions.MapClaimWindowDays));
     }
 }

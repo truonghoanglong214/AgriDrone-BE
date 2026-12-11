@@ -117,6 +117,178 @@ public sealed class QualityRefundCaseTests
             "Không được xác minh lại", Now.AddHours(15), refundCase.Version));
     }
 
+    [Fact]
+    public void SplitCalculatorComboHealthOnlyLevel1RefundsOnlyHealthPartAndKeepsMapAndTravel()
+    {
+        // COMBO Binh Thuan: 400 poles * 17,000 = 6,800,000 (MAP 3.4M + Health 3.4M) + Travel 1.8M = 8,600,000
+        // 40 / 400 Health poles confirmed wrong (10% -> Level 1), MAP 100% valid
+        var issues = Enumerable.Range(1, 40)
+            .Select(i => new ReportedPoleIssue($"P-{i:D3}", "FALSE_POSITIVE", "Cây khỏe"))
+            .ToArray();
+        var findings = issues
+            .Select(x => new VerifiedPoleIssue(x.PoleCode, true, "Xác nhận sai"))
+            .ToArray();
+
+        var breakdown = QualityRefundSplitCalculator.Calculate(
+            isCombo: true,
+            mapTotalPoles: 400,
+            healthTotalPoles: 400,
+            pricePerPole: 17_000m,
+            mappingPricePerPole: 8_500m,
+            plantHealthPricePerPole: 8_500m,
+            invoiceTotalAmount: 8_600_000m,
+            travelFee: 1_800_000m,
+            availableRefundCap: 8_600_000m,
+            reportedIssues: issues,
+            managerFindings: findings);
+
+        Assert.Equal(QualityRefundSplitCalculator.TierNone, breakdown.MapPart.Tier);
+        Assert.Equal(0m, breakdown.MapPart.SuggestedRefund);
+        Assert.Equal(3_400_000m, breakdown.MapPart.ServiceFee);
+
+        Assert.NotNull(breakdown.HealthPart);
+        Assert.Equal(QualityRefundSplitCalculator.TierLevel1Partial, breakdown.HealthPart.Tier);
+        Assert.Equal(10m, breakdown.HealthPart.ErrorRatioPercent);
+        Assert.Equal(3_400_000m, breakdown.HealthPart.ServiceFee);
+        Assert.Equal(340_000m, breakdown.HealthPart.SuggestedRefund);
+        Assert.False(breakdown.HealthPart.RecommendReflight);
+
+        Assert.False(breakdown.EntireOrderInvalidated);
+        Assert.Equal(0m, breakdown.SuggestedTravelRefund);
+        Assert.Equal(340_000m, breakdown.SuggestedTotalRefund);
+    }
+
+    [Fact]
+    public void SplitCalculatorComboHealthLevel3WithValidMapRefunds100PercentHealthAndKeepsTravel()
+    {
+        // COMBO Binh Thuan: Health 240 / 400 confirmed wrong (60% -> Level 3), MAP valid -> refund 3.4M Health only, keep T (1.8M)
+        var issues = Enumerable.Range(1, 240)
+            .Select(i => new ReportedPoleIssue($"H-{i:D3}", "FALSE_NEGATIVE", "Bỏ sót bệnh"))
+            .ToArray();
+        var findings = issues
+            .Select(x => new VerifiedPoleIssue(x.PoleCode, true, "Xác nhận sót bệnh"))
+            .ToArray();
+
+        var breakdown = QualityRefundSplitCalculator.Calculate(
+            isCombo: true,
+            mapTotalPoles: 400,
+            healthTotalPoles: 400,
+            pricePerPole: 17_000m,
+            mappingPricePerPole: 8_500m,
+            plantHealthPricePerPole: 8_500m,
+            invoiceTotalAmount: 8_600_000m,
+            travelFee: 1_800_000m,
+            availableRefundCap: 8_600_000m,
+            reportedIssues: issues,
+            managerFindings: findings);
+
+        Assert.NotNull(breakdown.HealthPart);
+        Assert.Equal(QualityRefundSplitCalculator.TierLevel3FullPart, breakdown.HealthPart.Tier);
+        Assert.True(breakdown.HealthPart.InvalidatesPart);
+        Assert.Equal(3_400_000m, breakdown.HealthPart.SuggestedRefund);
+        Assert.False(breakdown.EntireOrderInvalidated);
+        Assert.Equal(0m, breakdown.SuggestedTravelRefund);
+        Assert.Equal(3_400_000m, breakdown.SuggestedTotalRefund);
+    }
+
+    [Fact]
+    public void SplitCalculatorComboBothPartsLevel3RefundsEntireOrderIncludingTravel()
+    {
+        // Small farm COMBO (100 poles -> hits floor 4,520,000 + Travel 250,000 = 4,770,000)
+        // Both MAP (50 poles) and Health (50 poles) hit >= 50% -> splits floor 50/50 (2.26M each) and refunds Travel T (250k)
+        var mapIssues = Enumerable.Range(1, 50)
+            .Select(i => new ReportedPoleIssue($"M-{i:D3}", "WRONG_POLE", "Sai tọa độ trụ"));
+        var healthIssues = Enumerable.Range(1, 50)
+            .Select(i => new ReportedPoleIssue($"H-{i:D3}", "FALSE_POSITIVE", "Chẩn đoán sai"));
+        var issues = mapIssues.Concat(healthIssues).ToArray();
+        var findings = issues
+            .Select(x => new VerifiedPoleIssue(x.PoleCode, true, "Xác nhận lỗi"))
+            .ToArray();
+
+        var breakdown = QualityRefundSplitCalculator.Calculate(
+            isCombo: true,
+            mapTotalPoles: 100,
+            healthTotalPoles: 100,
+            pricePerPole: 17_000m,
+            mappingPricePerPole: 8_500m,
+            plantHealthPricePerPole: 8_500m,
+            invoiceTotalAmount: 4_770_000m,
+            travelFee: 250_000m,
+            availableRefundCap: 4_770_000m,
+            reportedIssues: issues,
+            managerFindings: findings);
+
+        Assert.Equal(2_260_000m, breakdown.MapPart.ServiceFee);
+        Assert.Equal(2_260_000m, breakdown.MapPart.SuggestedRefund);
+        Assert.NotNull(breakdown.HealthPart);
+        Assert.Equal(2_260_000m, breakdown.HealthPart.ServiceFee);
+        Assert.Equal(2_260_000m, breakdown.HealthPart.SuggestedRefund);
+        Assert.True(breakdown.EntireOrderInvalidated);
+        Assert.Equal(250_000m, breakdown.SuggestedTravelRefund);
+        Assert.Equal(4_770_000m, breakdown.SuggestedTotalRefund);
+    }
+
+    [Fact]
+    public void SplitCalculatorMapOnlyLevel3RefundsServiceAndTravelWhileLevel2RecommendsReflightWithoutTravel()
+    {
+        // MAP 300 poles at Long An: 2,550,000 + Travel 250,000 = 2,800,000
+        // Level 2: 90 / 300 = 30% -> 765,000 + Travel 0, RecommendReflight = true
+        var level2Issues = Enumerable.Range(1, 90)
+            .Select(i => new ReportedPoleIssue($"P-{i:D3}", "WRONG_POLE", "Sai trụ"))
+            .ToArray();
+        var level2Findings = level2Issues
+            .Select(x => new VerifiedPoleIssue(x.PoleCode, true, "Xác nhận sai"))
+            .ToArray();
+
+        var level2 = QualityRefundSplitCalculator.Calculate(
+            isCombo: false,
+            mapTotalPoles: 300,
+            healthTotalPoles: null,
+            pricePerPole: 8_500m,
+            mappingPricePerPole: null,
+            plantHealthPricePerPole: null,
+            invoiceTotalAmount: 2_800_000m,
+            travelFee: 250_000m,
+            availableRefundCap: 2_800_000m,
+            reportedIssues: level2Issues,
+            managerFindings: level2Findings);
+
+        Assert.Null(level2.HealthPart);
+        Assert.Equal(QualityRefundSplitCalculator.TierLevel2ReflightOrPartial, level2.MapPart.Tier);
+        Assert.True(level2.MapPart.RecommendReflight);
+        Assert.False(level2.EntireOrderInvalidated);
+        Assert.Equal(765_000m, level2.MapPart.SuggestedRefund);
+        Assert.Equal(0m, level2.SuggestedTravelRefund);
+        Assert.Equal(765_000m, level2.SuggestedTotalRefund);
+
+        // Level 3: 150 / 300 = 50% -> full MAP (2,550,000) + Travel (250,000) = 2,800,000
+        var level3Issues = Enumerable.Range(1, 150)
+            .Select(i => new ReportedPoleIssue($"P-{i:D3}", "WRONG_POLE", "Sai trụ"))
+            .ToArray();
+        var level3Findings = level3Issues
+            .Select(x => new VerifiedPoleIssue(x.PoleCode, true, "Xác nhận sai"))
+            .ToArray();
+
+        var level3 = QualityRefundSplitCalculator.Calculate(
+            isCombo: false,
+            mapTotalPoles: 300,
+            healthTotalPoles: null,
+            pricePerPole: 8_500m,
+            mappingPricePerPole: null,
+            plantHealthPricePerPole: null,
+            invoiceTotalAmount: 2_800_000m,
+            travelFee: 250_000m,
+            availableRefundCap: 2_800_000m,
+            reportedIssues: level3Issues,
+            managerFindings: level3Findings);
+
+        Assert.Equal(QualityRefundSplitCalculator.TierLevel3FullPart, level3.MapPart.Tier);
+        Assert.True(level3.EntireOrderInvalidated);
+        Assert.Equal(2_550_000m, level3.MapPart.SuggestedRefund);
+        Assert.Equal(250_000m, level3.SuggestedTravelRefund);
+        Assert.Equal(2_800_000m, level3.SuggestedTotalRefund);
+    }
+
     private static (SurveyOrder Order, SurveyResult Result) PublishedCompletedOrder()
     {
         var order = SurveyOrder.Create($"SO-{Guid.NewGuid():N}"[..20], Guid.NewGuid(),

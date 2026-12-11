@@ -10621,6 +10621,13 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("mapping_price_per_pole");
 
+                    b.Property<decimal>("MinimumTripFee")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("minimum_trip_fee");
+
                     b.Property<decimal>("OverpaymentAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -10698,6 +10705,13 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("total_amount");
 
+                    b.Property<decimal>("TravelFee")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("travel_fee");
+
                     b.Property<decimal>("ValidAllocatedDepositNet")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -10756,7 +10770,7 @@ namespace AgriDrone.Database.Migrations
 
                     b.ToTable("survey_invoice_revisions", "survey", t =>
                         {
-                            t.HasCheckConstraint("ck_survey_invoice_revisions_amounts", "total_amount >= 0 AND total_amount = FLOOR(total_amount) AND total_amount = CASE WHEN plant_health_pole_count IS NULL THEN verified_billable_pole_count * price_per_pole ELSE verified_billable_pole_count * mapping_price_per_pole + plant_health_pole_count * plant_health_price_per_pole END AND valid_allocated_deposit_net >= 0 AND valid_allocated_deposit_net = FLOOR(valid_allocated_deposit_net) AND due_amount >= 0 AND due_amount = FLOOR(due_amount) AND due_amount = GREATEST(0, total_amount - valid_allocated_deposit_net) AND overpayment_amount >= 0 AND overpayment_amount = FLOOR(overpayment_amount) AND overpayment_amount = GREATEST(0, valid_allocated_deposit_net - total_amount)");
+                            t.HasCheckConstraint("ck_survey_invoice_revisions_amounts", "minimum_trip_fee >= 0 AND minimum_trip_fee = FLOOR(minimum_trip_fee) AND travel_fee >= 0 AND travel_fee = FLOOR(travel_fee) AND total_amount >= 0 AND total_amount = FLOOR(total_amount) AND total_amount = (CASE WHEN verified_billable_pole_count = 0 THEN 0 ELSE GREATEST(minimum_trip_fee, CASE WHEN plant_health_pole_count IS NULL THEN verified_billable_pole_count * price_per_pole ELSE verified_billable_pole_count * mapping_price_per_pole + plant_health_pole_count * plant_health_price_per_pole END) END) + travel_fee AND valid_allocated_deposit_net >= 0 AND valid_allocated_deposit_net = FLOOR(valid_allocated_deposit_net) AND due_amount >= 0 AND due_amount = FLOOR(due_amount) AND due_amount = GREATEST(0, total_amount - valid_allocated_deposit_net) AND overpayment_amount >= 0 AND overpayment_amount = FLOOR(overpayment_amount) AND overpayment_amount = GREATEST(0, valid_allocated_deposit_net - total_amount)");
 
                             t.HasCheckConstraint("ck_survey_invoice_revisions_components", "(plant_health_pole_count IS NULL AND mapping_price_per_pole IS NULL AND plant_health_price_per_pole IS NULL) OR (plant_health_pole_count IS NOT NULL AND mapping_price_per_pole IS NOT NULL AND plant_health_price_per_pole IS NOT NULL AND plant_health_pole_count BETWEEN 0 AND verified_billable_pole_count AND mapping_price_per_pole > 0 AND mapping_price_per_pole = FLOOR(mapping_price_per_pole) AND plant_health_price_per_pole > 0 AND plant_health_price_per_pole = FLOOR(plant_health_price_per_pole) AND price_per_pole = mapping_price_per_pole + plant_health_price_per_pole)");
 
@@ -11423,9 +11437,24 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deposit_policy_id");
 
+                    b.Property<decimal?>("DepositServicePart")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("deposit_service_part");
+
                     b.Property<int>("DepositVersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("deposit_version_number");
+
+                    b.Property<decimal?>("DistanceKm")
+                        .HasPrecision(10, 1)
+                        .HasColumnType("numeric(10,1)")
+                        .HasColumnName("distance_km");
+
+                    b.Property<string>("DistanceSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("distance_source");
 
                     b.Property<DateTimeOffset>("EvaluatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -11435,6 +11464,14 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("exclude_notice_date");
 
+                    b.Property<int?>("HealthClaimWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("health_claim_window_days");
+
+                    b.Property<int?>("MapClaimWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("map_claim_window_days");
+
                     b.Property<decimal?>("MappingPricePerPole")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -11443,6 +11480,11 @@ namespace AgriDrone.Database.Migrations
                     b.Property<bool>("MapsPoles")
                         .HasColumnType("boolean")
                         .HasColumnName("maps_poles");
+
+                    b.Property<decimal?>("MinimumTripFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_trip_fee");
 
                     b.Property<int>("OwnerCancellationCutoffHours")
                         .HasColumnType("integer")
@@ -11472,6 +11514,14 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("price_version_number");
 
+                    b.Property<Guid?>("PricingConfigId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pricing_config_id");
+
+                    b.Property<int?>("PricingConfigVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_config_version");
+
                     b.Property<bool>("RefundableBeforeCapture")
                         .HasColumnType("boolean")
                         .HasColumnName("refundable_before_capture");
@@ -11497,6 +11547,11 @@ namespace AgriDrone.Database.Migrations
                     b.Property<int>("SurveyServiceRevisionVersion")
                         .HasColumnType("integer")
                         .HasColumnName("survey_service_revision_version");
+
+                    b.Property<decimal?>("TravelFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("travel_fee");
 
                     b.HasKey("SurveyOrderId")
                         .HasName("pk_order_commercial_snapshots");
@@ -11968,6 +12023,14 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("cancellation_cutoff_hours");
 
+                    b.Property<string>("ChangedSection")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("ALL")
+                        .HasColumnName("changed_section");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -12119,6 +12182,8 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_v3_survey_pricing_configs_radii", "free_radius_km >= 0 AND long_distance_threshold_km >= free_radius_km AND max_service_radius_km >= long_distance_threshold_km");
 
                             t.HasCheckConstraint("ck_v3_survey_pricing_configs_rates", "deposit_rate_on_floor > 0 AND deposit_rate_on_floor <= 1 AND manager_commission_rate >= 0 AND manager_commission_rate <= 1");
+
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_section", "changed_section IN ('ALL', 'SERVICE_PRICING', 'TRAVEL', 'OPERATIONAL_WINDOWS', 'OPERATING_COSTS')");
 
                             t.HasCheckConstraint("ck_v3_survey_pricing_configs_version", "version_number >= 1");
 
@@ -12464,13 +12529,33 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deposit_policy_id");
 
+                    b.Property<decimal?>("DepositServicePart")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("deposit_service_part");
+
                     b.Property<int>("DepositVersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("deposit_version_number");
 
+                    b.Property<decimal?>("DistanceKm")
+                        .HasPrecision(10, 1)
+                        .HasColumnType("numeric(10,1)")
+                        .HasColumnName("distance_km");
+
+                    b.Property<string>("DistanceSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("distance_source");
+
                     b.Property<int?>("EstimatedPoleCount")
                         .HasColumnType("integer")
                         .HasColumnName("estimated_pole_count");
+
+                    b.Property<decimal?>("EstimatedServiceFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("estimated_service_fee");
 
                     b.Property<DateTimeOffset>("EvaluatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -12480,6 +12565,24 @@ namespace AgriDrone.Database.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("indicative_total_amount");
+
+                    b.Property<decimal?>("MinimumTripFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_trip_fee");
+
+                    b.Property<DateTimeOffset?>("OverriddenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("overridden_at");
+
+                    b.Property<Guid?>("OverriddenBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("overridden_by");
+
+                    b.Property<string>("OverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("override_reason");
 
                     b.Property<string>("PolicyFingerprint")
                         .IsRequired()
@@ -12500,6 +12603,14 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("price_version_number");
 
+                    b.Property<Guid?>("PricingConfigId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pricing_config_id");
+
+                    b.Property<int?>("PricingConfigVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_config_version");
+
                     b.Property<Guid>("SurveyRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("survey_request_id");
@@ -12511,6 +12622,11 @@ namespace AgriDrone.Database.Migrations
                     b.Property<int>("SurveyServiceRevisionVersion")
                         .HasColumnType("integer")
                         .HasColumnName("survey_service_revision_version");
+
+                    b.Property<decimal?>("TravelFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("travel_fee");
 
                     b.HasKey("Id")
                         .HasName("pk_request_quote_snapshots");

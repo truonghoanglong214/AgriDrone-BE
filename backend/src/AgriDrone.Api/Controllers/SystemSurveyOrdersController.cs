@@ -38,7 +38,7 @@ public sealed class SystemSurveyOrdersController(
         return result.ToHttpResult(HttpContext, Results.Ok);
     }
 
-    /// <summary>Chỉ Admin kết luận báo lỗi và duyệt hoàn tiền.</summary>
+    /// <summary>Chỉ Admin kết luận báo lỗi và duyệt hoàn tiền (tự động tính tách phần MAP/Bệnh/Di chuyển theo §7B hoặc cho phép Admin nhập mức duyệt hợp lệ).</summary>
     [HttpPost("{orderId:guid}/quality-refunds/{caseId:guid}/decision")]
     public async Task<IResult> DecideQualityRefund(
         [FromRoute] Guid orderId,
@@ -48,7 +48,7 @@ public sealed class SystemSurveyOrdersController(
     {
         var result = await qualityRefunds.DecideAsync(orderId, caseId,
             request.Approve, request.Reason, request.ExpectedVersion,
-            cancellationToken);
+            request.ApprovedAmount, cancellationToken);
         return result.ToHttpResult(HttpContext, Results.Ok);
     }
 

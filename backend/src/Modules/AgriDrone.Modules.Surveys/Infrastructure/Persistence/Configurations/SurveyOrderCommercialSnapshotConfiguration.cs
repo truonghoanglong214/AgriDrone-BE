@@ -54,6 +54,15 @@ public sealed class SurveyOrderCommercialSnapshotConfiguration
         builder.Property(s => s.OwnerCancellationCutoffHours).HasColumnName("owner_cancellation_cutoff_hours").HasColumnType("integer").IsRequired();
         builder.Property(s => s.EvaluatedAt).HasColumnName("evaluated_at").HasColumnType("timestamp with time zone").IsRequired();
         builder.Property(s => s.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired();
+        builder.Property(s => s.PricingConfigId).HasColumnName("pricing_config_id").HasColumnType("uuid").IsRequired(false);
+        builder.Property(s => s.PricingConfigVersion).HasColumnName("pricing_config_version").HasColumnType("integer").IsRequired(false);
+        builder.Property(s => s.DistanceKm).HasColumnName("distance_km").HasColumnType("numeric(10,1)").HasPrecision(10, 1).IsRequired(false);
+        builder.Property(s => s.DistanceSource).HasColumnName("distance_source").HasColumnType("character varying(32)").HasMaxLength(32).IsRequired(false);
+        builder.Property(s => s.MinimumTripFee).HasColumnName("minimum_trip_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(s => s.TravelFee).HasColumnName("travel_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(s => s.DepositServicePart).HasColumnName("deposit_service_part").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired(false);
+        builder.Property(s => s.HealthClaimWindowDays).HasColumnName("health_claim_window_days").HasColumnType("integer").IsRequired(false);
+        builder.Property(s => s.MapClaimWindowDays).HasColumnName("map_claim_window_days").HasColumnType("integer").IsRequired(false);
 
         builder.HasOne<SurveyOrder>()
             .WithOne()

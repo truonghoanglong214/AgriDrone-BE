@@ -187,6 +187,8 @@ var publicSubmitPermitLimit = Math.Max(1, builder.Configuration.GetValue(
     "RateLimiting:V3PublicSurvey:SubmitPermitLimit", 5));
 var publicTrackPermitLimit = Math.Max(1, builder.Configuration.GetValue(
     "RateLimiting:V3PublicSurvey:TrackPermitLimit", 30));
+var publicPricingEstimatePermitLimit = Math.Max(1, builder.Configuration.GetValue(
+    "RateLimiting:V3PublicSurvey:PricingEstimatePermitLimit", 30));
 var publicWindowSeconds = Math.Max(1, builder.Configuration.GetValue(
     "RateLimiting:V3PublicSurvey:WindowSeconds", 60));
 
@@ -209,6 +211,16 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = publicTrackPermitLimit,
+                Window = TimeSpan.FromSeconds(publicWindowSeconds),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.AddPolicy(V3PublicRateLimitPolicies.PricingEstimate, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            GetPublicRateLimitPartition(httpContext),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = publicPricingEstimatePermitLimit,
                 Window = TimeSpan.FromSeconds(publicWindowSeconds),
                 QueueLimit = 0,
                 AutoReplenishment = true

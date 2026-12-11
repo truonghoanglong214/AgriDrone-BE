@@ -10,6 +10,7 @@ public sealed record MonthlyFinancialReport(
 {
     public Guid? SnapshotId { get; init; }
     public DateTimeOffset? SnapshotExpiresAt { get; init; }
+    public MonthlyOperatingCostSummary? OperatingCosts { get; init; }
     public DateTimeOffset AsOfUtc => GeneratedAt < EndUtc ? GeneratedAt : EndUtc;
     public string ReportFingerprint => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
@@ -40,3 +41,21 @@ public sealed record MonthlyFinancialReport(
     public int UnpricedOrders => Lines.Count(x => x.Unpriced);
     public int ReconciliationOrders => Lines.Count(x => x.NeedsReconciliation);
 }
+
+public sealed record MonthlyOperatingCostSummary(
+    int PricingConfigVersion,
+    string PricingConfigSource,
+    decimal MonthlyFixedCost,
+    decimal ManagerCommissionRate,
+    decimal LocalCarFuelAllowance,
+    decimal ReflightReservePerFlight,
+    int PublishedFlightCount,
+    int LocalPublishedOrderCount,
+    decimal PublishedTravelFees,
+    decimal PureServiceNetRevenue,
+    decimal EstimatedManagerCommission,
+    decimal EstimatedTravelAndLocalAllowance,
+    decimal EstimatedReflightReserve,
+    decimal TotalOperatingCosts,
+    decimal EstimatedNetProfit,
+    decimal? EstimatedNetProfitMarginPercent);

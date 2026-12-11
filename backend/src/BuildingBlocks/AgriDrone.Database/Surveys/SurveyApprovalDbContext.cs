@@ -54,6 +54,8 @@ public sealed class SurveyApprovalDbContext(
     public DbSet<SurveyDepositObligation> SurveyDepositObligations => Set<SurveyDepositObligation>();
     public DbSet<OrderStateHistory> OrderStateHistories => Set<OrderStateHistory>();
     public DbSet<SurveyRequest> SurveyRequests => Set<SurveyRequest>();
+    public DbSet<SurveyRequestQuoteSnapshot> SurveyRequestQuoteSnapshots => Set<SurveyRequestQuoteSnapshot>();
+    public DbSet<SurveyPricingConfig> SurveyPricingConfigs => Set<SurveyPricingConfig>();
     public DbSet<SurveyRequestReview> SurveyRequestReviews =>
         Set<SurveyRequestReview>();
     public DbSet<SurveyApprovalIdempotencyRecord>
@@ -190,6 +192,8 @@ public sealed class SurveyApprovalDbContext(
         modelBuilder.ApplyConfiguration(new SurveyDepositObligationConfiguration());
         modelBuilder.ApplyConfiguration(new OrderStateHistoryConfiguration());
         modelBuilder.ApplyConfiguration(new SurveyRequestConfiguration());
+        modelBuilder.ApplyConfiguration(new SurveyRequestQuoteSnapshotConfiguration());
+        modelBuilder.ApplyConfiguration(new SurveyPricingConfigConfiguration());
         modelBuilder.ApplyConfiguration(new SurveyRequestReviewConfiguration());
         modelBuilder.ApplyConfiguration(
             new SurveyApprovalIdempotencyRecordConfiguration());

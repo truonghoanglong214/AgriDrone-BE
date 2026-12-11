@@ -35,7 +35,8 @@ public sealed record SurveyRequestDetailResponse(
     string ChecklistVersion,
     IReadOnlyList<SurveyRequestReviewChecklistItem> ChecklistItems,
     IReadOnlyList<SurveyRequestReviewResponse> Reviews,
-    SurveyRequestDuplicateCompanyWarning? DuplicateCompanyWarning = null);
+    SurveyRequestDuplicateCompanyWarning? DuplicateCompanyWarning = null,
+    SurveyRequestQuoteResponse? IndicativeQuote = null);
 
 public sealed record SurveyRequestCandidateLocationResponse(
     double Longitude,

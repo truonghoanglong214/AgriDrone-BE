@@ -213,7 +213,11 @@ internal sealed class SurveyInvoiceQueries(
                 ReconciliationReasons: funding.Value.ReconciliationReasons,
                 OrderConfirmedNetCash: funding.Value.OrderConfirmedNetCash,
                 OrderAvailableRefundCap: funding.Value.AvailableRefundCap,
-                ComboPricing: ReadComboPricing(invoice)));
+                ComboPricing: ReadComboPricing(invoice),
+                MinimumTripFee: invoice.MinimumTripFee,
+                TravelFee: invoice.TravelFee,
+                DistanceKm: commercial.DistanceKm,
+                DistanceSource: commercial.DistanceSource));
         }
         catch (PostgresException exception) when (IsReadConflict(exception))
         {
@@ -423,6 +427,11 @@ internal sealed class SurveyInvoiceQueries(
                 IssuedAt: timeProvider.GetUtcNow()));
         }
 
+        var commercial = await db.Set<SurveyOrderCommercialSnapshot>().AsNoTracking()
+            .Where(c => c.SurveyOrderId == order.Id)
+            .Select(c => new { c.DistanceKm, c.DistanceSource })
+            .SingleOrDefaultAsync(cancellationToken);
+
         return Result.Success(new TenantOwnerSurveyOrderInvoiceResponse(
             OrderId: order.Id,
             OrderNumber: order.OrderNumber,
@@ -438,7 +447,11 @@ internal sealed class SurveyInvoiceQueries(
             ComboPricing: ReadComboPricing(invoice),
             DepositCreditedAmount: invoice.ValidAllocatedDepositNet,
             PaidAmount: funding.Value.ConfirmedNetPaid,
-            OverpaymentAmount: currentOverpaymentAmount));
+            OverpaymentAmount: currentOverpaymentAmount,
+            MinimumTripFee: invoice.MinimumTripFee,
+            TravelFee: invoice.TravelFee,
+            DistanceKm: commercial?.DistanceKm,
+            DistanceSource: commercial?.DistanceSource));
     }
 
     private static ComboInvoiceBreakdown? ReadComboPricing(SurveyInvoiceRevision invoice) =>

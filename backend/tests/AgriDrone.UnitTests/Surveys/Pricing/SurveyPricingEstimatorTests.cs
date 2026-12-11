@@ -99,5 +99,40 @@ public sealed class SurveyPricingEstimatorTests
         Assert.Equal(17_560m, result.DepositAmount);
         Assert.Equal(37_440m, result.EstimatedRemainingBalance);
     }
+
+    [Fact]
+    public void CalculateRejectsFallbackHaversineDistanceOver400Km()
+    {
+        var result = SurveyPricingEstimator.Calculate(
+            SurveyPricingPackageKind.Map,
+            400.1m,
+            "FALLBACK_HAVERSINE",
+            estimatedDriveDurationMinutes: null,
+            estimatedPoleCount: 300,
+            overrideLongDistanceSurcharge: null,
+            DefaultOptions);
+
+        Assert.False(result.IsServiceable);
+        Assert.Equal("FALLBACK_HAVERSINE", result.DistanceSource);
+        Assert.Null(result.DepositAmount);
+        Assert.Null(result.TravelFee);
+    }
+
+    [Fact]
+    public void CalculateAllowsExactly400KmBoundary()
+    {
+        var result = SurveyPricingEstimator.Calculate(
+            SurveyPricingPackageKind.Map,
+            400.0m,
+            "FALLBACK_HAVERSINE",
+            estimatedDriveDurationMinutes: null,
+            estimatedPoleCount: 300,
+            overrideLongDistanceSurcharge: null,
+            DefaultOptions);
+
+        Assert.True(result.IsServiceable);
+        Assert.Equal(4_200_000m, result.TravelFee);
+        Assert.Equal(4_878_000m, result.DepositAmount);
+    }
 }
 

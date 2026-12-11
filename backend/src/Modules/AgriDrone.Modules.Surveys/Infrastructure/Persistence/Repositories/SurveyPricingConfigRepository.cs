@@ -12,19 +12,26 @@ internal sealed class SurveyPricingConfigRepository(SurveysDbContext dbContext)
             .OrderByDescending(x => x.VersionNumber)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<SurveyPricingConfig?> GetLatestBySectionAsync(
+        string changedSection,
+        CancellationToken cancellationToken = default) =>
+        dbContext.SurveyPricingConfigs
+            .AsNoTracking()
+            .Where(x => x.ChangedSection == changedSection || x.ChangedSection == SurveyPricingConfig.SectionAll)
+            .OrderByDescending(x => x.VersionNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<SurveyPricingConfig>> GetHistoryAsync(
         int limit = 20,
         CancellationToken cancellationToken = default)
     {
-        var capped = Math.Clamp(limit, 1, 100);
+        var take = Math.Clamp(limit, 1, 100);
         return await dbContext.SurveyPricingConfigs
             .AsNoTracking()
             .OrderByDescending(x => x.VersionNumber)
-            .Take(capped)
-            .ToListAsync(cancellationToken);
+            .Take(take)
+            .ToArrayAsync(cancellationToken);
     }
 
-    public void Add(SurveyPricingConfig config) =>
-        dbContext.SurveyPricingConfigs.Add(config);
+    public void Add(SurveyPricingConfig config) => dbContext.SurveyPricingConfigs.Add(config);
 }
-

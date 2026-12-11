@@ -20,6 +20,8 @@ public sealed record FinancialReportLine(
     public int? PlantHealthPoleCount { get; init; }
     public decimal? MappingSubtotal { get; init; }
     public decimal? PlantHealthSubtotal { get; init; }
+    public decimal TravelFee { get; init; }
+    public decimal? DistanceKm { get; init; }
     public decimal OverpaymentRefunds { get; init; }
     public decimal CancellationRefunds { get; init; }
     public decimal ServiceFailureRefunds { get; init; }

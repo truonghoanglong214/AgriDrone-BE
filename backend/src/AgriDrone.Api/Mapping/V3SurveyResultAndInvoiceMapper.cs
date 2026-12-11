@@ -268,7 +268,11 @@ internal static class V3SurveyResultAndInvoiceMapper
             response.ReconciliationReasons,
             response.OrderConfirmedNetCash,
             response.OrderAvailableRefundCap,
-            ToResponse(response.ComboPricing));
+            ToResponse(response.ComboPricing),
+            response.MinimumTripFee,
+            response.TravelFee,
+            response.DistanceKm,
+            response.DistanceSource);
 
     public static V3FinalizeInvoiceApiResponse ToResponse(
         FinalizeSurveyOrderInvoiceResponse response) => new(
@@ -355,7 +359,11 @@ internal static class V3SurveyResultAndInvoiceMapper
             ToResponse(response.ComboPricing),
             response.DepositCreditedAmount,
             response.PaidAmount,
-            response.OverpaymentAmount);
+            response.OverpaymentAmount,
+            response.MinimumTripFee,
+            response.TravelFee,
+            response.DistanceKm,
+            response.DistanceSource);
 
     private static V3ComboInvoicePricingApiResponse? ToResponse(
         AgriDrone.Modules.Surveys.Application.Abstractions.Invoices.ComboInvoiceBreakdown? pricing) =>

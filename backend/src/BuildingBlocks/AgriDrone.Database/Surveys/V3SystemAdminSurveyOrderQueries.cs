@@ -143,7 +143,14 @@ internal sealed class V3SystemAdminSurveyOrderQueries(
             CurrentFlightDeadlineAt: row.CurrentFlightDeadlineAt,
             DeadlineLocalDate: row.DeadlineLocalDate,
             DeadlineTimeZoneId: row.DeadlineTimeZoneId,
-            IsDeadlineOverdue: item.IsDeadlineOverdue);
+            IsDeadlineOverdue: item.IsDeadlineOverdue,
+            PricingConfigId: item.PricingConfigId,
+            PricingConfigVersion: item.PricingConfigVersion,
+            DistanceKm: item.DistanceKm,
+            DistanceSource: item.DistanceSource,
+            MinimumTripFee: item.MinimumTripFee,
+            TravelFee: item.TravelFee,
+            DepositServicePart: item.DepositServicePart);
     }
 
     private IQueryable<AdminOrderProjection> SelectOrders(V3SystemAdminSurveyOrderFilter filter)
@@ -233,7 +240,14 @@ internal sealed class V3SystemAdminSurveyOrderQueries(
                    currentAssignment == null ? null : currentAssignment.InitialFlightDeadlineAt,
                    currentAssignment == null ? null : currentAssignment.CurrentFlightDeadlineAt,
                    currentAssignment == null ? null : currentAssignment.DeadlineLocalDate,
-                   currentAssignment == null ? null : currentAssignment.DeadlineTimeZoneId);
+                   currentAssignment == null ? null : currentAssignment.DeadlineTimeZoneId,
+                   commercial == null ? null : commercial.PricingConfigId,
+                   commercial == null ? null : commercial.PricingConfigVersion,
+                   commercial == null ? null : commercial.DistanceKm,
+                   commercial == null ? null : commercial.DistanceSource,
+                   commercial == null ? null : commercial.MinimumTripFee,
+                   commercial == null ? null : commercial.TravelFee,
+                   commercial == null ? null : commercial.DepositServicePart);
     }
 
     private static string EscapeLikePattern(string value) =>
@@ -276,7 +290,14 @@ internal sealed class V3SystemAdminSurveyOrderQueries(
         DateTimeOffset? InitialFlightDeadlineAt,
         DateTimeOffset? CurrentFlightDeadlineAt,
         DateOnly? DeadlineLocalDate,
-        string? DeadlineTimeZoneId)
+        string? DeadlineTimeZoneId,
+        Guid? PricingConfigId,
+        int? PricingConfigVersion,
+        decimal? DistanceKm,
+        string? DistanceSource,
+        decimal? MinimumTripFee,
+        decimal? TravelFee,
+        decimal? DepositServicePart)
     {
         public V3SystemAdminSurveyOrderItem ToItem(DateTimeOffset now, V3OrderSummaryEnrichment enrichment)
         {
@@ -333,7 +354,14 @@ internal sealed class V3SystemAdminSurveyOrderQueries(
                 AssignmentStatus: AssignmentStatus,
                 FlightDeadlineDays: FlightDeadlineDays,
                 CurrentFlightDeadlineAt: CurrentFlightDeadlineAt,
-                IsDeadlineOverdue: CurrentFlightDeadlineAt.HasValue && now > CurrentFlightDeadlineAt.Value);
+                IsDeadlineOverdue: CurrentFlightDeadlineAt.HasValue && now > CurrentFlightDeadlineAt.Value,
+                PricingConfigId: PricingConfigId,
+                PricingConfigVersion: PricingConfigVersion,
+                DistanceKm: DistanceKm,
+                DistanceSource: DistanceSource,
+                MinimumTripFee: MinimumTripFee,
+                TravelFee: TravelFee,
+                DepositServicePart: DepositServicePart);
         }
     }
 }

@@ -39,7 +39,7 @@ public sealed class V3CatalogController(ISender sender) : ControllerBase
     /// Khoảng cách được đo từ tọa độ trạm xuất phát qua Geoapify Route Matrix (tự động fallback đường chim bay × 1,3 khi mất mạng).
     /// </remarks>
     [HttpPost("pricing-estimate")]
-    [EnableRateLimiting(V3PublicRateLimitPolicies.Track)]
+    [EnableRateLimiting(V3PublicRateLimitPolicies.PricingEstimate)]
     [ProducesResponseType<PublicSurveyPricingEstimateApiResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]

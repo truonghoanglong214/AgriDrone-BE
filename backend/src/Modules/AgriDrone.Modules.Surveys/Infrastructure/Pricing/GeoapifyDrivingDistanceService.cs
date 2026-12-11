@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -14,12 +16,14 @@ public sealed class GeoapifyOptions
     public string ApiKey { get; set; } = string.Empty;
     public int TimeoutSeconds { get; set; } = 5;
     public decimal FallbackRoadFactor { get; set; } = 1.3m;
+    public int CacheTtlHours { get; set; } = 24;
 }
 
 public sealed class GeoapifyDrivingDistanceService(
     HttpClient httpClient,
     IOptions<GeoapifyOptions> options,
-    ILogger<GeoapifyDrivingDistanceService> logger) : IDrivingDistanceService
+    ILogger<GeoapifyDrivingDistanceService> logger,
+    IMemoryCache? memoryCache = null) : IDrivingDistanceService
 {
     public const string GeoapifySource = "GEOAPIFY";
     public const string FallbackSource = "FALLBACK_HAVERSINE";
@@ -33,6 +37,14 @@ public sealed class GeoapifyDrivingDistanceService(
     {
         var opt = options.Value;
         var apiKey = opt.ApiKey?.Trim();
+        var cacheKey = BuildCoordinateCacheKey(originLat, originLng, destinationLat, destinationLng);
+
+        if (memoryCache is not null &&
+            memoryCache.TryGetValue(cacheKey, out DrivingDistanceResult? cached) &&
+            cached is not null)
+        {
+            return cached;
+        }
 
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
@@ -71,7 +83,17 @@ public sealed class GeoapifyDrivingDistanceService(
                         }
 
                         var km = Math.Round((decimal)(meters / 1000.0), 1, MidpointRounding.AwayFromZero);
-                        return new DrivingDistanceResult(km, GeoapifySource, durationMinutes);
+                        var geoapifyResult = new DrivingDistanceResult(km, GeoapifySource, durationMinutes);
+
+                        if (memoryCache is not null && opt.CacheTtlHours > 0)
+                        {
+                            memoryCache.Set(
+                                cacheKey,
+                                geoapifyResult,
+                                TimeSpan.FromHours(Math.Clamp(opt.CacheTtlHours, 1, 168)));
+                        }
+
+                        return geoapifyResult;
                     }
 
                     logger.LogWarning("Geoapify routematrix response missing distance field; falling back to Haversine.");
@@ -100,6 +122,15 @@ public sealed class GeoapifyDrivingDistanceService(
         return new DrivingDistanceResult(roundedFallbackKm, FallbackSource, null);
     }
 
+    internal static string BuildCoordinateCacheKey(
+        double originLat,
+        double originLng,
+        double destinationLat,
+        double destinationLng) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"geoapify:drive:{Math.Round(originLat, 4):F4},{Math.Round(originLng, 4):F4}->{Math.Round(destinationLat, 4):F4},{Math.Round(destinationLng, 4):F4}");
+
     internal static decimal CalculateHaversineKm(double lat1, double lon1, double lat2, double lon2)
     {
         const double EarthRadiusKm = 6371.0;
@@ -115,4 +146,3 @@ public sealed class GeoapifyDrivingDistanceService(
         return (decimal)(EarthRadiusKm * c);
     }
 }
-

@@ -1,10 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using AgriDrone.Api.Contracts.Surveys.Approvals;
 using AgriDrone.Api.Contracts.Surveys.Requests;
+using AgriDrone.Api.Contracts.Surveys.V3;
 using AgriDrone.Api.Mapping;
 using AgriDrone.Api.Surveys;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurveyRequest;
 using AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
+using AgriDrone.Modules.Surveys.Application.Features.Requests.OverrideSurveyRequestPricing;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
 using MediatR;
@@ -64,6 +66,32 @@ public sealed class V3SystemAdminSurveyRequestsController(ISender sender) : Cont
             HttpContext,
             response => Results.Ok(
                 SurveyRequestResponseMapper.ToResponse(response)));
+    }
+
+    /// <summary>SystemAdmin điều chỉnh tay khoảng cách hoặc phụ phí xa cho một yêu cầu khảo sát thật trước khi phê duyệt.</summary>
+    [HttpPut("{requestId:guid}/pricing-override")]
+    [ProducesResponseType<SurveyRequestQuoteResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> OverridePricing(
+        [FromRoute] Guid requestId,
+        [FromBody, Required] OverrideSurveyRequestPricingApiRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(
+            new OverrideSurveyRequestPricingCommand(
+                requestId,
+                request.OverrideDistanceKm,
+                request.OverrideLongDistanceSurcharge,
+                request.ExpectedVersion!.Value,
+                request.Reason,
+                request.EvidenceReference),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, response => Results.Ok(response));
     }
 
     private static SurveyRequestReviewChecklistInput MapChecklist(

@@ -1,3 +1,4 @@
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
 
 namespace AgriDrone.Modules.Surveys.Infrastructure.Queries;
@@ -115,6 +116,8 @@ internal static class FinancialReportCalculator
                     plantHealthSubtotal = plantHealthPoleCount.Value * plantHealthPricePerPole.Value;
             }
         }
+        var travelFee = order.NullableMoney("invoice_travel_fee") ?? snapshot?.NullableMoney("travel_fee") ?? 0m;
+        var distanceKm = snapshot?.NullableMoney("distance_km");
         return new(order.OrderId, order.Text("order_number") ?? order.OrderId.ToString(), service,
             period.Contains(saleAt) ? invoice : 0, serviceRefunds, cashIn, cashOut, held, excess, payable,
             retentions.Where(x => period.Contains(x.Time("recorded_at"))).Sum(x => x.Money("amount")),
@@ -134,12 +137,68 @@ internal static class FinancialReportCalculator
             PlantHealthPoleCount = plantHealthPoleCount,
             MappingSubtotal = mappingSubtotal,
             PlantHealthSubtotal = plantHealthSubtotal,
+            TravelFee = travelFee,
+            DistanceKm = distanceKm,
             OverpaymentRefunds = overpayment,
             CancellationRefunds = cancellation,
             ServiceFailureRefunds = serviceFailure,
             ComplaintRefunds = complaint + legacyComplaint,
             UnclassifiedRefunds = unclassified
         };
+    }
+
+    public static MonthlyOperatingCostSummary CalculateOperatingCosts(
+        IReadOnlyList<FinancialReportLine> lines,
+        decimal netRevenue,
+        decimal cancellationRetention,
+        int pricingConfigVersion,
+        string pricingConfigSource,
+        SurveyPricingEstimateOptions config)
+    {
+        var publishedLines = lines.Where(x => x.PublishedInPeriod).ToArray();
+        var publishedFlightCount = publishedLines.Sum(x =>
+            string.Equals(x.Service, "COMBO", StringComparison.OrdinalIgnoreCase) ? 2 : 1);
+        var publishedTravelFees = publishedLines.Sum(x => Math.Max(0m, x.TravelFee));
+        var localPublishedOrderCount = publishedLines.Count(x =>
+            x.TravelFee <= 0m && (!x.DistanceKm.HasValue || x.DistanceKm.Value <= config.FreeRadiusKm));
+
+        var pureServiceNetRevenue = Math.Max(0m, netRevenue - publishedTravelFees);
+        var estimatedManagerCommission = Math.Round(
+            pureServiceNetRevenue * config.ManagerCommissionRate,
+            0,
+            MidpointRounding.AwayFromZero);
+        var estimatedTravelAndLocalAllowance = publishedTravelFees +
+            (localPublishedOrderCount * config.LocalCarFuelAllowance);
+        var estimatedReflightReserve = publishedFlightCount * config.ReflightReservePerFlight;
+        var monthlyFixedCost = config.MonthlyFixedCost;
+
+        var totalOperatingCosts = monthlyFixedCost +
+            estimatedManagerCommission +
+            estimatedTravelAndLocalAllowance +
+            estimatedReflightReserve;
+        var totalIncome = netRevenue + cancellationRetention;
+        var estimatedNetProfit = totalIncome - totalOperatingCosts;
+        decimal? marginPercent = totalIncome > 0m
+            ? Math.Round((estimatedNetProfit / totalIncome) * 100m, 1, MidpointRounding.AwayFromZero)
+            : null;
+
+        return new MonthlyOperatingCostSummary(
+            PricingConfigVersion: pricingConfigVersion,
+            PricingConfigSource: pricingConfigSource,
+            MonthlyFixedCost: monthlyFixedCost,
+            ManagerCommissionRate: config.ManagerCommissionRate,
+            LocalCarFuelAllowance: config.LocalCarFuelAllowance,
+            ReflightReservePerFlight: config.ReflightReservePerFlight,
+            PublishedFlightCount: publishedFlightCount,
+            LocalPublishedOrderCount: localPublishedOrderCount,
+            PublishedTravelFees: publishedTravelFees,
+            PureServiceNetRevenue: pureServiceNetRevenue,
+            EstimatedManagerCommission: estimatedManagerCommission,
+            EstimatedTravelAndLocalAllowance: estimatedTravelAndLocalAllowance,
+            EstimatedReflightReserve: estimatedReflightReserve,
+            TotalOperatingCosts: totalOperatingCosts,
+            EstimatedNetProfit: estimatedNetProfit,
+            EstimatedNetProfitMarginPercent: marginPercent);
     }
 
     private static decimal ReconciledReversalCash(FinancialHistoryRow reversal) =>

@@ -23,6 +23,19 @@ public sealed class SurveyRequestQuoteSnapshot : Entity
     public DateTimeOffset EvaluatedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
+    // Dynamic pricing & distance snapshot (v3_survey_pricing_configs + Geoapify)
+    public Guid? PricingConfigId { get; private set; }
+    public int? PricingConfigVersion { get; private set; }
+    public decimal? DistanceKm { get; private set; }
+    public string? DistanceSource { get; private set; }
+    public decimal? MinimumTripFee { get; private set; }
+    public decimal? TravelFee { get; private set; }
+    public decimal? DepositServicePart { get; private set; }
+    public decimal? EstimatedServiceFee { get; private set; }
+    public string? OverrideReason { get; private set; }
+    public Guid? OverriddenBy { get; private set; }
+    public DateTimeOffset? OverriddenAt { get; private set; }
+
     public static SurveyRequestQuoteSnapshot Create(
         Guid id,
         Guid surveyRequestId,
@@ -39,7 +52,16 @@ public sealed class SurveyRequestQuoteSnapshot : Entity
         decimal depositAmount,
         int? estimatedPoleCount,
         DateTimeOffset evaluatedAt,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? pricingConfigId = null,
+        int? pricingConfigVersion = null,
+        decimal? distanceKm = null,
+        string? distanceSource = null,
+        decimal? minimumTripFee = null,
+        decimal? travelFee = null,
+        decimal? depositServicePart = null,
+        decimal? estimatedServiceFee = null,
+        decimal? indicativeTotalAmountOverride = null)
     {
         DomainGuard.NotEmpty(id, nameof(id));
         DomainGuard.NotEmpty(surveyRequestId, nameof(surveyRequestId));
@@ -55,16 +77,32 @@ public sealed class SurveyRequestQuoteSnapshot : Entity
         var validatedCurrency = PolicyValidationGuard.ValidateVndCurrency(CurrencyCode.Create(currency), nameof(currency));
         var normalizedFingerprint = PolicyValidationGuard.NormalizeRequired(policyFingerprint, 64, nameof(policyFingerprint));
 
-        decimal? indicativeTotal = null;
-        if (estimatedPoleCount.HasValue)
+        if (estimatedPoleCount.HasValue && estimatedPoleCount.Value <= 0)
         {
-            if (estimatedPoleCount.Value <= 0)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(estimatedPoleCount),
-                    "Estimated pole count must be positive when provided.");
-            }
+            throw new ArgumentOutOfRangeException(
+                nameof(estimatedPoleCount),
+                "Estimated pole count must be positive when provided.");
+        }
 
+        if (distanceKm.HasValue && distanceKm.Value < 0m)
+        {
+            throw new ArgumentOutOfRangeException(nameof(distanceKm), "Distance km cannot be negative.");
+        }
+
+        if (minimumTripFee.HasValue)
+            PolicyValidationGuard.ValidatePositiveWholeVnd(minimumTripFee.Value, nameof(minimumTripFee));
+        if (travelFee.HasValue && (travelFee.Value < 0m || travelFee.Value != decimal.Truncate(travelFee.Value)))
+            throw new ArgumentOutOfRangeException(nameof(travelFee), "Travel fee must be a non-negative whole VND value.");
+        if (depositServicePart.HasValue)
+            PolicyValidationGuard.ValidatePositiveWholeVnd(depositServicePart.Value, nameof(depositServicePart));
+        if (estimatedServiceFee.HasValue)
+            PolicyValidationGuard.ValidatePositiveWholeVnd(estimatedServiceFee.Value, nameof(estimatedServiceFee));
+
+        var normalizedDistanceSource = PolicyValidationGuard.NormalizeOptional(distanceSource, 32, nameof(distanceSource));
+
+        decimal? indicativeTotal = indicativeTotalAmountOverride;
+        if (!indicativeTotal.HasValue && estimatedPoleCount.HasValue)
+        {
             indicativeTotal = estimatedPoleCount.Value * validatedPrice;
         }
 
@@ -86,7 +124,63 @@ public sealed class SurveyRequestQuoteSnapshot : Entity
             EstimatedPoleCount = estimatedPoleCount,
             IndicativeTotalAmount = indicativeTotal,
             EvaluatedAt = evaluatedAt,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            PricingConfigId = pricingConfigId,
+            PricingConfigVersion = pricingConfigVersion,
+            DistanceKm = distanceKm,
+            DistanceSource = normalizedDistanceSource,
+            MinimumTripFee = minimumTripFee,
+            TravelFee = travelFee,
+            DepositServicePart = depositServicePart,
+            EstimatedServiceFee = estimatedServiceFee
         };
+    }
+
+    public void ApplyAdminPricingOverride(
+        Guid? pricingConfigId,
+        int? pricingConfigVersion,
+        decimal pricePerPole,
+        decimal distanceKm,
+        decimal minimumTripFee,
+        decimal travelFee,
+        decimal depositServicePart,
+        decimal depositAmount,
+        decimal estimatedServiceFee,
+        decimal indicativeTotalAmount,
+        string reason,
+        Guid overriddenBy,
+        DateTimeOffset overriddenAt)
+    {
+        DomainGuard.NotEmpty(overriddenBy, nameof(overriddenBy));
+        DomainGuard.Utc(overriddenAt, nameof(overriddenAt));
+
+        var validatedPrice = PolicyValidationGuard.ValidatePositiveWholeVnd(pricePerPole, nameof(pricePerPole));
+        var validatedMinTrip = PolicyValidationGuard.ValidatePositiveWholeVnd(minimumTripFee, nameof(minimumTripFee));
+        var validatedDepositPart = PolicyValidationGuard.ValidatePositiveWholeVnd(depositServicePart, nameof(depositServicePart));
+        var validatedDeposit = PolicyValidationGuard.ValidatePositiveWholeVnd(depositAmount, nameof(depositAmount));
+        var validatedServiceFee = PolicyValidationGuard.ValidatePositiveWholeVnd(estimatedServiceFee, nameof(estimatedServiceFee));
+        var validatedTotal = PolicyValidationGuard.ValidatePositiveWholeVnd(indicativeTotalAmount, nameof(indicativeTotalAmount));
+        if (distanceKm < 0m)
+            throw new ArgumentOutOfRangeException(nameof(distanceKm), "Distance km cannot be negative.");
+        if (travelFee < 0m || travelFee != decimal.Truncate(travelFee))
+            throw new ArgumentOutOfRangeException(nameof(travelFee), "Travel fee must be a non-negative whole VND value.");
+
+        var normalizedReason = PolicyValidationGuard.NormalizeRequired(reason, 500, nameof(reason));
+
+        PricingConfigId = pricingConfigId;
+        PricingConfigVersion = pricingConfigVersion;
+        PricePerPole = validatedPrice;
+        DistanceKm = Math.Round(distanceKm, 1, MidpointRounding.AwayFromZero);
+        DistanceSource = "MANUAL_OVERRIDE";
+        MinimumTripFee = validatedMinTrip;
+        TravelFee = travelFee;
+        DepositServicePart = validatedDepositPart;
+        DepositAmount = validatedDeposit;
+        EstimatedServiceFee = validatedServiceFee;
+        IndicativeTotalAmount = validatedTotal;
+        EvaluatedAt = overriddenAt;
+        OverrideReason = normalizedReason;
+        OverriddenBy = overriddenBy;
+        OverriddenAt = overriddenAt;
     }
 }

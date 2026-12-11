@@ -4,10 +4,26 @@ namespace AgriDrone.Modules.Surveys.Domain;
 
 public sealed class SurveyPricingConfig : Entity
 {
+    public const string SectionAll = "ALL";
+    public const string SectionServicePricing = "SERVICE_PRICING";
+    public const string SectionTravel = "TRAVEL";
+    public const string SectionOperationalWindows = "OPERATIONAL_WINDOWS";
+    public const string SectionOperatingCosts = "OPERATING_COSTS";
+
+    private static readonly HashSet<string> AllowedSections = new(StringComparer.Ordinal)
+    {
+        SectionAll,
+        SectionServicePricing,
+        SectionTravel,
+        SectionOperationalWindows,
+        SectionOperatingCosts
+    };
+
     private SurveyPricingConfig() { }
 
     public int VersionNumber { get; private set; }
     public Guid? PredecessorVersionId { get; private set; }
+    public string ChangedSection { get; private set; } = SectionAll;
 
     // 1. Hub & Travel
     public double HubLatitude { get; private set; }
@@ -74,7 +90,8 @@ public sealed class SurveyPricingConfig : Entity
         Guid createdBy,
         DateTimeOffset createdAt,
         string reasonCode,
-        string? evidenceReference = null)
+        string? evidenceReference = null,
+        string changedSection = SectionAll)
     {
         DomainGuard.NotEmpty(id, nameof(id));
         DomainGuard.NotEmpty(createdBy, nameof(createdBy));
@@ -120,12 +137,18 @@ public sealed class SurveyPricingConfig : Entity
 
         var normalizedReason = PolicyValidationGuard.NormalizeRequired(reasonCode, 100, nameof(reasonCode));
         var normalizedEvidence = PolicyValidationGuard.NormalizeOptional(evidenceReference, 500, nameof(evidenceReference));
+        var normalizedSection = string.IsNullOrWhiteSpace(changedSection)
+            ? SectionAll
+            : changedSection.Trim().ToUpperInvariant();
+        if (!AllowedSections.Contains(normalizedSection))
+            throw new ArgumentOutOfRangeException(nameof(changedSection), $"Unsupported pricing config section '{changedSection}'.");
 
         return new SurveyPricingConfig
         {
             Id = id,
             VersionNumber = versionNumber,
             PredecessorVersionId = predecessorVersionId,
+            ChangedSection = normalizedSection,
             HubLatitude = hubLatitude,
             HubLongitude = hubLongitude,
             PricePerPole = pricePerPole,

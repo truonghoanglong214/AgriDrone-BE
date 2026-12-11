@@ -3,8 +3,11 @@ using AgriDrone.IntegrationContracts.Messaging;
 using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Messaging;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
 using AgriDrone.Modules.Surveys.Application.Errors;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
 using AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 using AgriDrone.Modules.Surveys.Application.Services;
 using AgriDrone.Modules.Surveys.Domain;
@@ -14,6 +17,7 @@ using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using NetTopologySuite.Geometries;
 
 namespace AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitNewCustomerSurveyRequestV3;
@@ -29,7 +33,10 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
     ISurveysUnitOfWork unitOfWork,
     ITrackingTokenProtector tokenProtector,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IDrivingDistanceService? drivingDistanceService = null,
+    ISurveyPricingConfigRepository? pricingConfigRepository = null,
+    IOptions<SurveyPricingEstimateOptions>? fallbackPricingOptions = null)
     : IRequestHandler<
         SubmitNewCustomerSurveyRequestV3Command,
         Result<SubmitNewCustomerSurveyRequestV3Response>>
@@ -241,23 +248,99 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                     "The survey request payload is invalid."));
         }
 
-        var quoteSnapshot = SurveyRequestQuoteSnapshot.Create(
-            Guid.NewGuid(),
-            surveyRequest.Id,
-            bundle.Id,
-            bundle.PolicyFingerprint,
-            revision.Id,
-            revision.VersionNumber,
-            price.Id,
-            price.VersionNumber.Value,
-            price.PricePerPole.Value.Amount,
-            "VND",
-            deposit.Id,
-            deposit.VersionNumber,
-            deposit.Amount,
-            submission.EstimatedPoleCount,
-            now,
-            now);
+        SurveyRequestQuoteSnapshot quoteSnapshot;
+        if (drivingDistanceService is not null)
+        {
+            var activePricing = pricingConfigRepository is not null
+                ? await pricingConfigRepository.GetLatestAsync(cancellationToken)
+                : null;
+            var pricingOptions = activePricing is not null
+                ? SurveyPricingConfigResponse.ToEstimateOptions(activePricing)
+                : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
+
+            var isCombo = revision.ScreensDisease ||
+                string.Equals(service.Code, "COMBO", StringComparison.OrdinalIgnoreCase);
+            var packageKind = isCombo
+                ? SurveyPricingPackageKind.Combo
+                : SurveyPricingPackageKind.Map;
+
+            var drivingDistance = await drivingDistanceService.CalculateCarDistanceKmAsync(
+                pricingOptions.HubLatitude,
+                pricingOptions.HubLongitude,
+                submission.Latitude,
+                submission.Longitude,
+                cancellationToken);
+
+            var estimate = SurveyPricingEstimator.Calculate(
+                packageKind,
+                drivingDistance.DistanceKm,
+                drivingDistance.Source,
+                drivingDistance.EstimatedDurationMinutes,
+                submission.EstimatedPoleCount,
+                overrideLongDistanceSurcharge: null,
+                pricingOptions);
+
+            // Enforce max service radius (400 km) for both Geoapify and FALLBACK_HAVERSINE
+            if (!estimate.IsServiceable)
+            {
+                return Result.Failure<SubmitNewCustomerSurveyRequestV3Response>(
+                    SurveyRequestError.OutOfServiceRange(
+                        estimate.DistanceKm,
+                        pricingOptions.MaxServiceRadiusKm,
+                        estimate.DistanceSource));
+            }
+
+            var effectivePricePerPole = isCombo
+                ? pricingOptions.PricePerPole * 2m
+                : pricingOptions.PricePerPole;
+
+            quoteSnapshot = SurveyRequestQuoteSnapshot.Create(
+                Guid.NewGuid(),
+                surveyRequest.Id,
+                bundle.Id,
+                bundle.PolicyFingerprint,
+                revision.Id,
+                revision.VersionNumber,
+                price.Id,
+                price.VersionNumber.Value,
+                effectivePricePerPole,
+                "VND",
+                deposit.Id,
+                activePricing?.VersionNumber ?? deposit.VersionNumber,
+                estimate.DepositAmount!.Value,
+                submission.EstimatedPoleCount,
+                now,
+                now,
+                pricingConfigId: activePricing?.Id,
+                pricingConfigVersion: activePricing?.VersionNumber ?? 0,
+                distanceKm: estimate.DistanceKm,
+                distanceSource: estimate.DistanceSource,
+                minimumTripFee: estimate.MinimumTripFee,
+                travelFee: estimate.TravelFee,
+                depositServicePart: estimate.DepositServicePart,
+                estimatedServiceFee: estimate.EstimatedServiceFee,
+                indicativeTotalAmountOverride: estimate.EstimatedTotalInvoice);
+        }
+        else
+        {
+            quoteSnapshot = SurveyRequestQuoteSnapshot.Create(
+                Guid.NewGuid(),
+                surveyRequest.Id,
+                bundle.Id,
+                bundle.PolicyFingerprint,
+                revision.Id,
+                revision.VersionNumber,
+                price.Id,
+                price.VersionNumber.Value,
+                price.PricePerPole.Value.Amount,
+                "VND",
+                deposit.Id,
+                deposit.VersionNumber,
+                deposit.Amount,
+                submission.EstimatedPoleCount,
+                now,
+                now);
+        }
 
         var trackingToken = tokenProtector.GenerateToken();
         var trackingHash = tokenProtector.ComputeHash(trackingToken);
@@ -400,19 +483,5 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
 
     private static SurveyRequestQuoteResponse MapQuoteResponse(
         SurveyRequestQuoteSnapshot snapshot) =>
-        new(
-            snapshot.BusinessPolicyVersionId,
-            snapshot.PolicyFingerprint,
-            snapshot.SurveyServiceRevisionId,
-            snapshot.SurveyServiceRevisionVersion,
-            snapshot.PriceVersionId,
-            snapshot.PriceVersionNumber,
-            snapshot.PricePerPole,
-            snapshot.Currency,
-            snapshot.DepositPolicyId,
-            snapshot.DepositVersionNumber,
-            snapshot.DepositAmount,
-            snapshot.EstimatedPoleCount,
-            snapshot.IndicativeTotalAmount,
-            snapshot.EvaluatedAt);
+        SurveyRequestQuoteResponse.FromSnapshot(snapshot);
 }

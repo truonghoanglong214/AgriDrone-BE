@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
 using AgriDrone.Modules.Surveys.Infrastructure.Queries;
 using Xunit;
@@ -374,6 +375,137 @@ public sealed class FinancialReportTests
         Assert.Null(line.PlantHealthPoleCount);
         Assert.Null(line.MappingSubtotal);
         Assert.Null(line.PlantHealthSubtotal);
+    }
+
+    [Fact]
+    public void V3OrderLineExtractsTravelFeeAndDistanceFromInvoiceAndSnapshot()
+    {
+        var rows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new
+            {
+                order_number = "SO-V3-REMOTE-01",
+                scope = "V3",
+                invoice_verified_billable_pole_count = 300,
+                invoice_plant_health_pole_count = 300,
+                invoice_travel_fee = 400_000,
+                final_price = 5_500_000,
+                status = "COMPLETED",
+                created_at = "2026-11-01T03:00:00Z"
+            }),
+            Row(2, "order_commercial_snapshots", new
+            {
+                service_code = "COMBO",
+                price_per_pole = 17_000,
+                mapping_price_per_pole = 8_500,
+                plant_health_price_per_pole = 8_500,
+                travel_fee = 400_000,
+                distance_km = 60.0
+            }),
+            Row(3, "original_service_publication", new { amount = 5_500_000, published_at = "2026-11-10T00:00:00Z" })
+        };
+
+        var line = Calculate(rows);
+
+        Assert.Equal(400_000m, line.TravelFee);
+        Assert.Equal(60.0m, line.DistanceKm);
+    }
+
+    [Fact]
+    public void OperatingCostsCalculatorComputesFixedCostCommissionTravelLocalFuelReflightAndNetProfit()
+    {
+        var period = FinancialReportPeriod.Create(2026, 11);
+        var remoteCombo = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-COMBO-REMOTE", "COMBO",
+            PublishedServiceValue: 5_500_000m, ServiceRefunds: 0m, CashReceipts: 5_500_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 0m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: true, Unpriced: false, NeedsReconciliation: false)
+        {
+            TravelFee = 400_000m,
+            DistanceKm = 60m
+        };
+        var localMap = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-MAP-LOCAL", "MAP",
+            PublishedServiceValue: 2_550_000m, ServiceRefunds: 0m, CashReceipts: 2_550_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 0m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: true, Unpriced: false, NeedsReconciliation: false)
+        {
+            TravelFee = 0m,
+            DistanceKm = 18m
+        };
+        var cancelledWithRetention = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-CANCEL-1", "MAP",
+            PublishedServiceValue: 0m, ServiceRefunds: 0m, CashReceipts: 678_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 678_000m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: false, Unpriced: false, NeedsReconciliation: false);
+
+        var lines = new[] { remoteCombo, localMap, cancelledWithRetention };
+        var report = new MonthlyFinancialReport(2026, 11, null, "BR-FIN-v3.2",
+            period.StartUtc, period.EndUtc, period.EndUtc, Coverage, true, lines);
+        var config = new SurveyPricingEstimateOptions();
+
+        var summary = FinancialReportCalculator.CalculateOperatingCosts(
+            report.Lines,
+            report.NetRevenue,
+            report.CancellationRetention,
+            pricingConfigVersion: 3,
+            pricingConfigSource: "DATABASE",
+            config: config);
+
+        // Published flights: 2 (COMBO) + 1 (MAP) = 3 flights; local orders: 1 (MAP <= 20 km)
+        Assert.Equal(3, summary.PricingConfigVersion);
+        Assert.Equal("DATABASE", summary.PricingConfigSource);
+        Assert.Equal(3, summary.PublishedFlightCount);
+        Assert.Equal(1, summary.LocalPublishedOrderCount);
+        Assert.Equal(400_000m, summary.PublishedTravelFees);
+        // Pure service net revenue = (5,500,000 + 2,550,000) - 400,000 = 7,650,000 -> 10% = 765,000
+        Assert.Equal(7_650_000m, summary.PureServiceNetRevenue);
+        Assert.Equal(765_000m, summary.EstimatedManagerCommission);
+        // Travel & local fuel = 400,000 + 1 * 150,000 = 550,000
+        Assert.Equal(550_000m, summary.EstimatedTravelAndLocalAllowance);
+        // Reflight reserve = 3 * 30,000 = 90,000
+        Assert.Equal(90_000m, summary.EstimatedReflightReserve);
+        // Total operating costs = 1,940,000 + 765,000 + 550,000 + 90,000 = 3,345,000
+        Assert.Equal(3_345_000m, summary.TotalOperatingCosts);
+        // Estimated net profit = (8,050,000 + 678,000) - 3,345,000 = 5,383,000
+        Assert.Equal(5_383_000m, summary.EstimatedNetProfit);
+        Assert.Equal(61.7m, summary.EstimatedNetProfitMarginPercent);
+    }
+
+    [Fact]
+    public void OperatingCostsCalculatorAppliesCustomAdminConfigValues()
+    {
+        var localMap = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-MAP-1", "MAP",
+            PublishedServiceValue: 2_260_000m, ServiceRefunds: 0m, CashReceipts: 2_260_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 0m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: true, Unpriced: false, NeedsReconciliation: false)
+        {
+            TravelFee = 0m,
+            DistanceKm = 12m
+        };
+        var customConfig = new SurveyPricingEstimateOptions
+        {
+            MonthlyFixedCost = 2_100_000m,
+            ManagerCommissionRate = 0.12m,
+            LocalCarFuelAllowance = 180_000m,
+            ReflightReservePerFlight = 40_000m
+        };
+
+        var summary = FinancialReportCalculator.CalculateOperatingCosts(
+            [localMap],
+            netRevenue: 2_260_000m,
+            cancellationRetention: 0m,
+            pricingConfigVersion: 5,
+            pricingConfigSource: "DATABASE",
+            config: customConfig);
+
+        // Manager = 2,260,000 * 0.12 = 271,200; Local fuel = 180,000; Reflight = 40,000; Fixed = 2,100,000 -> Total = 2,591,200
+        Assert.Equal(271_200m, summary.EstimatedManagerCommission);
+        Assert.Equal(180_000m, summary.EstimatedTravelAndLocalAllowance);
+        Assert.Equal(40_000m, summary.EstimatedReflightReserve);
+        Assert.Equal(2_591_200m, summary.TotalOperatingCosts);
+        Assert.Equal(-331_200m, summary.EstimatedNetProfit);
     }
 
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>

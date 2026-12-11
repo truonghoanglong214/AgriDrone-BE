@@ -5,12 +5,14 @@ using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
+using AgriDrone.SharedInfrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
 
@@ -135,6 +137,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
         CancellationToken cancellationToken)
     {
         var saved = await SaveNewVersionAsync(
+            changedSection: SurveyPricingConfig.SectionServicePricing,
             auditAction: "UPDATE_SURVEY_SERVICE_PRICING_CONFIG",
             expectedLatestVersion: request.ExpectedLatestVersion,
             reasonCode: request.ReasonCode,
@@ -149,7 +152,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
             cancellationToken);
 
         return saved.IsSuccess
-            ? Result.Success(ServicePricingSectionResponse.FromFull(saved.Value))
+            ? Result.Success(ServicePricingSectionResponse.FromFull(saved.Value.Response, saved.Value.Entity))
             : Result.Failure<ServicePricingSectionResponse>(saved.Error);
     }
 
@@ -158,6 +161,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
         CancellationToken cancellationToken)
     {
         var saved = await SaveNewVersionAsync(
+            changedSection: SurveyPricingConfig.SectionTravel,
             auditAction: "UPDATE_SURVEY_TRAVEL_CONFIG",
             expectedLatestVersion: request.ExpectedLatestVersion,
             reasonCode: request.ReasonCode,
@@ -175,7 +179,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
             cancellationToken);
 
         return saved.IsSuccess
-            ? Result.Success(TravelPricingSectionResponse.FromFull(saved.Value))
+            ? Result.Success(TravelPricingSectionResponse.FromFull(saved.Value.Response, saved.Value.Entity))
             : Result.Failure<TravelPricingSectionResponse>(saved.Error);
     }
 
@@ -184,6 +188,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
         CancellationToken cancellationToken)
     {
         var saved = await SaveNewVersionAsync(
+            changedSection: SurveyPricingConfig.SectionOperationalWindows,
             auditAction: "UPDATE_SURVEY_OPERATIONAL_WINDOWS_CONFIG",
             expectedLatestVersion: request.ExpectedLatestVersion,
             reasonCode: request.ReasonCode,
@@ -198,7 +203,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
             cancellationToken);
 
         return saved.IsSuccess
-            ? Result.Success(OperationalWindowsSectionResponse.FromFull(saved.Value))
+            ? Result.Success(OperationalWindowsSectionResponse.FromFull(saved.Value.Response, saved.Value.Entity))
             : Result.Failure<OperationalWindowsSectionResponse>(saved.Error);
     }
 
@@ -207,6 +212,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
         CancellationToken cancellationToken)
     {
         var saved = await SaveNewVersionAsync(
+            changedSection: SurveyPricingConfig.SectionOperatingCosts,
             auditAction: "UPDATE_SURVEY_OPERATING_COSTS_CONFIG",
             expectedLatestVersion: request.ExpectedLatestVersion,
             reasonCode: request.ReasonCode,
@@ -221,11 +227,16 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
             cancellationToken);
 
         return saved.IsSuccess
-            ? Result.Success(OperatingCostsSectionResponse.FromFull(saved.Value))
+            ? Result.Success(OperatingCostsSectionResponse.FromFull(saved.Value.Response, saved.Value.Entity))
             : Result.Failure<OperatingCostsSectionResponse>(saved.Error);
     }
 
-    private async Task<Result<SurveyPricingConfigResponse>> SaveNewVersionAsync(
+    private sealed record SavedPricingConfigVersion(
+        SurveyPricingConfig Entity,
+        SurveyPricingConfigResponse Response);
+
+    private async Task<Result<SavedPricingConfigVersion>> SaveNewVersionAsync(
+        string changedSection,
         string auditAction,
         int? expectedLatestVersion,
         string reasonCode,
@@ -235,7 +246,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
     {
         if (executionContext.ActorId is not Guid actorId)
         {
-            return Result.Failure<SurveyPricingConfigResponse>(BusinessPolicyError.CurrentUserRequired());
+            return Result.Failure<SavedPricingConfigVersion>(BusinessPolicyError.CurrentUserRequired());
         }
 
         try
@@ -245,6 +256,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
                 {
                     await unitOfWork.AcquireBusinessPolicyWriteLockAsync(ct);
                     return await SaveLockedAsync(
+                        changedSection,
                         auditAction,
                         expectedLatestVersion,
                         reasonCode,
@@ -257,15 +269,23 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
         }
         catch (DbUpdateConcurrencyException)
         {
-            return Result.Failure<SurveyPricingConfigResponse>(BusinessPolicyError.ConcurrentUpdate());
+            return Result.Failure<SavedPricingConfigVersion>(BusinessPolicyError.ConcurrentUpdate());
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (ex.HasPostgresSqlState(PostgresErrorCodes.CheckViolation))
         {
-            return Result.Failure<SurveyPricingConfigResponse>(BusinessPolicyError.ConcurrentUpdate(ex.Message));
+            return Result.Failure<SavedPricingConfigVersion>(
+                AppError.Validation(
+                    "SurveyPricingConfig.ConstraintViolation",
+                    "One or more pricing configuration values violate allowed business constraints."));
+        }
+        catch (DbUpdateException)
+        {
+            return Result.Failure<SavedPricingConfigVersion>(BusinessPolicyError.ConcurrentUpdate());
         }
     }
 
-    private async Task<Result<SurveyPricingConfigResponse>> SaveLockedAsync(
+    private async Task<Result<SavedPricingConfigVersion>> SaveLockedAsync(
+        string changedSection,
         string auditAction,
         int? expectedLatestVersion,
         string reasonCode,
@@ -279,7 +299,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
 
         if (expectedLatestVersion.HasValue && expectedLatestVersion.Value != currentLatestVersion)
         {
-            return Result.Failure<SurveyPricingConfigResponse>(
+            return Result.Failure<SavedPricingConfigVersion>(
                 BusinessPolicyError.PredecessorMismatch(expectedLatestVersion.Value, currentLatestVersion));
         }
 
@@ -326,11 +346,12 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
                 createdBy: actorId,
                 createdAt: now,
                 reasonCode: reasonCode,
-                evidenceReference: evidenceReference);
+                evidenceReference: evidenceReference,
+                changedSection: changedSection);
         }
         catch (Exception ex) when (ex is ArgumentException or SurveyDomainException)
         {
-            return Result.Failure<SurveyPricingConfigResponse>(
+            return Result.Failure<SavedPricingConfigVersion>(
                 AppError.Validation("SurveyPricingConfig.Invalid", ex.Message));
         }
 
@@ -355,7 +376,7 @@ internal sealed class UpdateSurveyPricingConfigSectionCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(response);
+        return Result.Success(new SavedPricingConfigVersion(next, response));
     }
 
     private static SurveyPricingEstimateOptions CloneOptions(SurveyPricingEstimateOptions source) =>
