@@ -1392,5 +1392,48 @@ internal static class CrossModuleRelationshipConfiguration
             .IsRequired(false)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_mgr_deadline_overruns_reviewed_by");
+
+        modelBuilder.Entity<FieldCheckinPolicy>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(policy => policy.CreatedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_field_checkin_policies_created_by");
+
+        modelBuilder.Entity<CaptureFieldCheckinChallenge>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(challenge => challenge.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_field_checkin_challenges_manager_profile");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<Tenant>()
+            .WithMany()
+            .HasForeignKey(evidence => evidence.TenantId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_tenant");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<Farm>()
+            .WithMany()
+            .HasForeignKey(evidence => new { evidence.FarmId, evidence.TenantId })
+            .HasPrincipalKey(farm => new { farm.Id, farm.TenantId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_farm");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(evidence => evidence.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_manager_profile");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(evidence => evidence.SubmittedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_submitted_by");
     }
 }

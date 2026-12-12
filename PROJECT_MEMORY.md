@@ -2,7 +2,7 @@
 
 **Repository**: `D:\Project\ProjectMonHoc\DoAn\AgriDrone`  
 **Current Active Branch**: `LongTH`  
-**Last Updated**: 2026-12-09
+**Last Updated**: 2026-12-12
 **Tech Stack**: .NET 10, C# 14, Clean Architecture, Entity Framework Core, PostgreSQL 17 + PostGIS 3.5, NetTopologySuite, RabbitMQ 4.2.7, Redis 8.8.1, MinIO.
 
 ---
@@ -192,6 +192,11 @@ Các hạng mục cốt lõi đã hoàn thành trong V3-05A & V3-05B:
    - **Wave 3 (100% Vietnamese Emails)**: 14/14 email templates xuất tiếng Việt UTF-8 theo múi giờ `Asia/Ho_Chi_Minh` (`GMT+7`); bổ sung 9 templates mới & nối Outbox trên 11 điểm phát sự kiện, có fallback người nhận từ `survey_requests`.
    - **Wave 4 (Manager Availability & Checkout Flow)**: Mở rộng `SystemManagerAvailabilityStatus.Busy` (`20261209030000`), vá các truy vấn từng lọc cứng `'AVAILABLE'`; tạo bảng `survey_order_manager_assignments` (`20261209040000`) với các thao tác `Accept`, `Decline`, `Checkout` dưới khóa ADR 0020 Rank 1 -> Rank 2; giải phóng về `Available` khi `Checkout`, `Decline`, `Reassign` hoặc hủy đơn.
    - **Wave 5 (Manager Flight Deadline Policy, Overruns MinIO & Schedule Board)**: Thêm `ManagerFlightDeadlinePolicy` & `ManagerFlightDeadlineOverrun` (Migration `20261209050000`); fail-closed `409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED` khi duyệt/gán đơn nếu chưa cấu hình policy; tích hợp kho minh chứng MinIO `ManagerDeadlineEvidenceStorage` (`<= 5 MB`, PNG/JPEG/PDF), chặn cứng hẹn bay/re-flight/màn bệnh vượt hạn (`409 MANAGER_FLIGHT_DEADLINE_EXCEEDED`), chặn checkout quá hạn chưa có giải trình MinIO (`409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED`) nhưng cho phép checkout hậu kiểm sau khi đã nộp `OverrunExplanation`; bổ sung API Admin Policy, Admin Availability Board (`GET /api/v3/system-admin/managers/availability`, `/{profileId}/schedule`), Manager Schedule (`GET /api/v3/system-manager/survey-orders/my-schedule`), unit tests (`ManagerFlightDeadlineTests.cs`), và ca nghiệm thu `V3-T61`–`V3-T70` chờ chạy tại **V3-10**.
+15. **Xác minh hiện trường từ Mobile — Field Check-in Evidence (2026-12-12 — Code Done, Deferred Test to V3-10)**:
+   - **Kế hoạch & Đặc tả**: `docs/superpowers/plans/2026-12-12-mobile-field-checkin-evidence-plan.md`, `Codex-Plan/BE_SPEC_MOBILE_FIELD_CHECKIN_EVIDENCE.md`.
+   - **Schema, Domain & Policy bất biến**: Bổ sung 3 enums (`FieldCheckinOutOfRangeMode`, `CaptureFieldEvidenceStage`, `CaptureFieldEvidenceVerificationStatus`) map đủ 4 vị trí (`PostgreSqlEnumMappings` ×3 + `ConfigureSurveysNpgsql`), 3 bảng (`survey.field_checkin_policies`, `survey.capture_field_checkin_challenges`, `survey.capture_field_evidences` với `geography(Point,4326)`), cross-module FKs trong `CrossModuleRelationshipConfiguration.cs`, Migration `20261212010000_CaptureFieldCheckinEvidences` + `.Designer.cs` + Snapshot, và API Admin Policy (`V3SystemAdminFieldCheckinPoliciesController` tại `/api/v3/system-admin/field-checkin-policies`).
+   - **MinIO & Coordinator ADR 0020**: `ICaptureFieldEvidenceStorage` / `CaptureFieldEvidenceStorage` kiểm tra magic bytes JPEG/PNG, dung lượng theo policy, SHA-256 trước upload và `DeleteBestEffortAsync` dọn file mồ côi; `CaptureFieldCheckinCoordinator` xử lý cấp/tái dùng nonce, chống ảnh trước nonce/mock GPS/lệch giờ, tính khoảng cách PostGIS `ST_Distance` theo fallback `APPROVED_BOUNDARY` → `FARM_POLYGON` → `FARM_CENTER_AREA`, idempotent replay, `AuditLog`, web notice `ADMIN`, SSE `pg_notify`, và chốt chặn cứng `FIELD_CHECKIN_REQUIRED` / `FIELD_CHECKIN_POLICY_NOT_CONFIGURED` trong `SurveyCaptureExecutionCoordinator.StartFlightAsync`.
+   - **API & Kiểm thử**: Bổ sung 4 endpoint Manager trên `V3SystemManagerSurveyOrdersController`, 2 endpoint Admin trên `V3SystemAdminSurveyOrdersController`, 3 trường tóm tắt (`HasValidFieldCheckin`, `LatestFieldCheckinAt`, `LatestFieldCheckinStatus`) trên `capture-attempts`, seed policy mặc định trong `V303H2IntegrationTestBase` / `ApiHttpTestBase`, unit tests (`FieldCheckinPolicyTests.cs`, `CaptureFieldEvidenceStorageTests.cs`), integration tests (`V3FieldCheckinIntegrationTests.cs`), và ca nghiệm thu `V3-T71`–`V3-T76` chờ chạy tại **V3-10**.
 
 ---
 

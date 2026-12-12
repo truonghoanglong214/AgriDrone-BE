@@ -393,6 +393,17 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 VALUES
                   ('{{Guid.NewGuid()}}', 1, 7, 1, 30, TRUE, 'Asia/Ho_Chi_Minh', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT')
                 ON CONFLICT DO NOTHING;
+
+                INSERT INTO survey.field_checkin_policies
+                  (id, version_number, require_for_start_flight, challenge_ttl_seconds,
+                   challenge_reuse_min_remaining_seconds, enforce_captured_after_challenge,
+                   max_capture_age_seconds, max_future_skew_seconds, max_gps_accuracy_meters,
+                   farm_buffer_meters, out_of_range_mode, max_evidences_per_stage_per_attempt,
+                   max_file_size_bytes, effective_from, created_by, created_at, reason_code)
+                SELECT gen_random_uuid(), 1, FALSE, 300, 60, TRUE, 300, 60, 150, 300,
+                       'STRICT_REJECT'::system.field_checkin_out_of_range_mode, 3, 5242880,
+                       '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT'
+                WHERE NOT EXISTS (SELECT 1 FROM survey.field_checkin_policies WHERE effective_to IS NULL);
                 """);
         }
 

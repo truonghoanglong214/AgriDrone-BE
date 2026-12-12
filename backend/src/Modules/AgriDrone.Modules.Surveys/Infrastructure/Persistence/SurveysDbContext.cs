@@ -22,6 +22,9 @@ internal sealed class SurveysDbContext(DbContextOptions<SurveysDbContext> option
     public DbSet<SurveyOrderManagerAssignment> SurveyOrderManagerAssignments => Set<SurveyOrderManagerAssignment>();
     public DbSet<ManagerFlightDeadlinePolicy> ManagerFlightDeadlinePolicies => Set<ManagerFlightDeadlinePolicy>();
     public DbSet<ManagerFlightDeadlineOverrun> ManagerFlightDeadlineOverruns => Set<ManagerFlightDeadlineOverrun>();
+    public DbSet<FieldCheckinPolicy> FieldCheckinPolicies => Set<FieldCheckinPolicy>();
+    public DbSet<CaptureFieldCheckinChallenge> CaptureFieldCheckinChallenges => Set<CaptureFieldCheckinChallenge>();
+    public DbSet<CaptureFieldEvidence> CaptureFieldEvidences => Set<CaptureFieldEvidence>();
     public DbSet<SurveyOrderZoneScope> SurveyOrderZoneScopes =>
         Set<SurveyOrderZoneScope>();
     public DbSet<SurveyAppointment> SurveyAppointments => Set<SurveyAppointment>();

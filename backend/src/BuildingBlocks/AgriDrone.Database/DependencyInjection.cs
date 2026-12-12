@@ -102,6 +102,7 @@ public static class DependencyInjection
         services.AddScoped<IWebNotificationStore>(provider => provider.GetRequiredService<WebNotificationStore>());
         services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();
         services.AddScoped<IManagerFlightDeadlineOverrunCoordinator, ManagerFlightDeadlineOverrunCoordinator>();
+        services.AddScoped<ICaptureFieldCheckinCoordinator, CaptureFieldCheckinCoordinator>();
         services.TryAddScoped<IV3ResultReleaseProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3FinancialLedgerFactsReader,
