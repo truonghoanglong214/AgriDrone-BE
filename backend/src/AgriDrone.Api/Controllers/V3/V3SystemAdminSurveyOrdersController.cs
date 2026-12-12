@@ -25,7 +25,8 @@ public sealed class V3SystemAdminSurveyOrdersController(
     ISurveyCaptureExecutionCoordinator captureCoordinator,
     IExecutionContext executionContext,
     IV3OrderLifecycleActions lifecycleActions,
-    IManagerFlightDeadlineOverrunCoordinator overrunCoordinator) : ControllerBase
+    IManagerFlightDeadlineOverrunCoordinator overrunCoordinator,
+    ICaptureFieldCheckinCoordinator fieldCheckinCoordinator) : ControllerBase
 {
     /// <summary>Lấy danh sách đơn khảo sát V3 toàn hệ thống (hỗ trợ lọc theo orderId, orderNumber, status, tenantId, farmId, serviceCode).</summary>
     [HttpGet]
@@ -258,6 +259,38 @@ public sealed class V3SystemAdminSurveyOrdersController(
         CancellationToken cancellationToken)
     {
         var result = await overrunCoordinator.GetEvidenceDownloadUriAsync(orderId, overrunId, cancellationToken);
+        return result.ToHttpResult(HttpContext, uri => Results.Ok(new { url = uri.AbsoluteUri }));
+    }
+
+    /// <summary>Admin xem danh sách bằng chứng check-in hiện trường của đơn khảo sát V3.</summary>
+    [HttpGet("{orderId:guid}/field-evidences")]
+    [ProducesResponseType<IReadOnlyList<CaptureFieldEvidenceView>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFieldEvidences(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.GetOrderEvidencesAsync(orderId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Admin lấy pre-signed URL tạm thời xem ảnh check-in hiện trường từ MinIO.</summary>
+    [HttpGet("{orderId:guid}/field-evidences/{evidenceId:guid}/url")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFieldEvidenceUrl(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid evidenceId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.GetEvidenceDownloadUriAsync(
+            orderId,
+            attemptId: null,
+            evidenceId,
+            cancellationToken);
         return result.ToHttpResult(HttpContext, uri => Results.Ok(new { url = uri.AbsoluteUri }));
     }
 }

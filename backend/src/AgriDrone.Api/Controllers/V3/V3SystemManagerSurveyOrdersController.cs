@@ -9,6 +9,7 @@ using AgriDrone.Api.Mapping;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
+using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ProposeSurveyAppointment;
 using AgriDrone.Modules.Surveys.Application.Features.Invoices.GetManagerSurveyOrderInvoice;
 using AgriDrone.Modules.Surveys.Application.Features.Orders.GetManagerSurveyOrderCaptureAttempts;
@@ -16,6 +17,7 @@ using AgriDrone.Modules.Surveys.Application.Features.Results.GetSurveyResultRevi
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
+using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
@@ -32,6 +34,7 @@ public sealed class V3SystemManagerSurveyOrdersController(
     ISurveyCaptureExecutionCoordinator captureCoordinator,
     IManagerOrderAssignmentCoordinator managerAssignmentCoordinator,
     IManagerFlightDeadlineOverrunCoordinator overrunCoordinator,
+    ICaptureFieldCheckinCoordinator fieldCheckinCoordinator,
     ISystemManagerScheduleQueries scheduleQueries,
     IExecutionContext executionContext,
     TimeProvider timeProvider) : ControllerBase
@@ -841,6 +844,121 @@ public sealed class V3SystemManagerSurveyOrdersController(
     {
         var result = await overrunCoordinator.GetOrderOverrunsAsync(orderId, cancellationToken);
         return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Mobile xin Challenge Nonce trước khi chụp ảnh check-in hiện trường.</summary>
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/field-checkin/challenge")]
+    [ProducesResponseType<FieldCheckinChallengeView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> IssueFieldCheckinChallenge(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.IssueChallengeAsync(orderId, attemptId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Mobile gửi ảnh chụp camera trực tiếp kèm GPS để xác minh check-in hiện trường.</summary>
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/field-checkin")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType<CaptureFieldEvidenceView>(StatusCodes.Status201Created)]
+    [ProducesResponseType<CaptureFieldEvidenceView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> SubmitFieldCheckin(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromForm] SubmitCaptureFieldCheckinFormRequest form,
+        CancellationToken cancellationToken)
+    {
+        if (form.File is null || form.File.Length is <= 0 or > CaptureFieldEvidence.PhysicalMaxFileSizeBytes)
+        {
+            return SharedKernel.Application.Result
+                .Failure<CaptureFieldEvidenceView>(FieldCheckinErrors.ImageInvalid())
+                .ToHttpResult(HttpContext, Results.Ok);
+        }
+
+        if (string.IsNullOrWhiteSpace(form.Nonce) ||
+            form.OperationId is not Guid operationId || operationId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(form.Sha256) ||
+            !form.Latitude.HasValue ||
+            !form.Longitude.HasValue ||
+            !form.HorizontalAccuracyMeters.HasValue ||
+            !form.IsMockLocationDetected.HasValue ||
+            !form.DeviceCapturedAt.HasValue ||
+            string.IsNullOrWhiteSpace(form.ClientPlatform))
+        {
+            return SharedKernel.Application.Result
+                .Failure<CaptureFieldEvidenceView>(AppError.Validation(
+                    "FIELD_CHECKIN_INVALID_INPUT",
+                    "Thiếu thông tin bắt buộc khi gửi check-in hiện trường."))
+                .ToHttpResult(HttpContext, Results.Ok);
+        }
+
+        await using var fileStream = form.File.OpenReadStream();
+        var result = await fieldCheckinCoordinator.SubmitFieldCheckinAsync(
+            new SubmitFieldCheckinInput(
+                orderId,
+                attemptId,
+                fileStream,
+                form.Nonce,
+                operationId,
+                form.Sha256,
+                form.Latitude.Value,
+                form.Longitude.Value,
+                form.HorizontalAccuracyMeters.Value,
+                form.IsMockLocationDetected.Value,
+                form.DeviceCapturedAt.Value,
+                form.ClientPlatform,
+                form.DeviceModel,
+                form.Stage,
+                form.Note),
+            cancellationToken);
+
+        return result.ToHttpResult(
+            HttpContext,
+            response => response.IsReplay
+                ? Results.Ok(response)
+                : Results.Json(response, statusCode: StatusCodes.Status201Created));
+    }
+
+    /// <summary>Manager xem danh sách bằng chứng check-in hiện trường của lần bay.</summary>
+    [HttpGet("{orderId:guid}/capture-attempts/{attemptId:guid}/field-evidences")]
+    [ProducesResponseType<IReadOnlyList<CaptureFieldEvidenceView>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFieldEvidences(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.GetAttemptEvidencesAsync(orderId, attemptId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Manager lấy pre-signed URL tạm thời xem ảnh check-in hiện trường từ MinIO.</summary>
+    [HttpGet("{orderId:guid}/capture-attempts/{attemptId:guid}/field-evidences/{evidenceId:guid}/url")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFieldEvidenceUrl(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromRoute] Guid evidenceId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.GetEvidenceDownloadUriAsync(
+            orderId,
+            attemptId,
+            evidenceId,
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, uri => Results.Ok(new { url = uri.AbsoluteUri }));
     }
 
     private bool TryGetActor(out Guid actorId)

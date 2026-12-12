@@ -406,7 +406,10 @@ public sealed record V3CaptureAttemptApiResponse(
     string? ManifestFingerprint = null,
     Guid? ProcessingJobId = null,
     uint? OrderVersion = null,
-    Guid? MappingSourceAttemptId = null);
+    Guid? MappingSourceAttemptId = null,
+    bool HasValidFieldCheckin = false,
+    DateTimeOffset? LatestFieldCheckinAt = null,
+    string? LatestFieldCheckinStatus = null);
 
 public sealed record V3TenantOwnerInvoiceApiResponse(
     Guid OrderId,
