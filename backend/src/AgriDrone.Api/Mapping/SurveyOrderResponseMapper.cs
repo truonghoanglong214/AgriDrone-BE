@@ -40,7 +40,16 @@ internal static class SurveyOrderResponseMapper
                     response.CurrentAppointmentEndAt,
                     response.PreferredStartAt,
                     response.PreferredEndAt,
-                    response.CurrentAppointmentRescheduleReason))
+                    response.CurrentAppointmentRescheduleReason,
+                    response.AssignmentStatus is { } assignmentStatus
+                        ? MapAssignmentStatus(assignmentStatus)
+                        : null,
+                    response.AcceptedAt,
+                    response.CheckedOutAt,
+                    response.FlightDeadlineDays,
+                    response.CurrentFlightDeadlineAt,
+                    response.IsDeadlineOverdue,
+                    response.CanCheckout))
                 .ToArray(),
             page.PageNumber,
             page.PageSize,
@@ -96,6 +105,22 @@ internal static class SurveyOrderResponseMapper
             MapStatus(response.OrderStatus),
             response.OrderVersion,
             response.VerifiedAt);
+
+    internal static string MapAssignmentStatus(
+        SurveyOrderManagerAssignmentStatus status) =>
+        status switch
+        {
+            SurveyOrderManagerAssignmentStatus.Assigned => "ASSIGNED",
+            SurveyOrderManagerAssignmentStatus.Accepted => "ACCEPTED",
+            SurveyOrderManagerAssignmentStatus.Rejected => "REJECTED",
+            SurveyOrderManagerAssignmentStatus.CheckedOut => "CHECKED_OUT",
+            SurveyOrderManagerAssignmentStatus.Reassigned => "REASSIGNED",
+            SurveyOrderManagerAssignmentStatus.Cancelled => "CANCELLED",
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(status),
+                status,
+                "Unsupported SurveyOrderManagerAssignmentStatus.")
+        };
 
     internal static string MapStatus(SurveyOrderStatus status) =>
         status switch

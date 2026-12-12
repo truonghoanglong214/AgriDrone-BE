@@ -28,4 +28,11 @@ public sealed record AssignedSurveyOrderResponse(
     DateTimeOffset? CurrentAppointmentEndAt = null,
     DateTimeOffset? PreferredStartAt = null,
     DateTimeOffset? PreferredEndAt = null,
-    string? CurrentAppointmentRescheduleReason = null);
+    string? CurrentAppointmentRescheduleReason = null,
+    SurveyOrderManagerAssignmentStatus? AssignmentStatus = null,
+    DateTimeOffset? AcceptedAt = null,
+    DateTimeOffset? CheckedOutAt = null,
+    int? FlightDeadlineDays = null,
+    DateTimeOffset? CurrentFlightDeadlineAt = null,
+    bool IsDeadlineOverdue = false,
+    bool CanCheckout = false);
