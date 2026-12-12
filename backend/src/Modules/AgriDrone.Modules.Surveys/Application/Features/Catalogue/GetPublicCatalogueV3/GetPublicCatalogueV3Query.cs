@@ -30,6 +30,11 @@ public sealed record PublicPolicySummaryResponse(
     int? RawImageRetentionDays = null,
     int? ReflightScheduleWindowDays = null);
 
+/// <summary>
+/// Deprecated cho hiển thị UI V3: DepositPolicyId &amp; VersionNumber phản ánh bảng DepositPolicy cũ;
+/// Amount chỉ là mức cọc sàn MAP tối thiểu chưa gồm phí di chuyển T(d).
+/// FE hiển thị số cọc cuối cùng đã gồm phí di chuyển từ POST /api/v3/catalog/pricing-estimate.
+/// </summary>
 public sealed record PublicSharedDepositResponse(
     Guid DepositPolicyId,
     int VersionNumber,

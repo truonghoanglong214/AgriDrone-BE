@@ -35,6 +35,18 @@ public static class SurveyPricingEstimator
     /// <summary>Tỷ trọng công lái xe trong đơn giá di chuyển/km (30% công lái, 70% hoàn ứng xe).</summary>
     private const decimal DriverShareOfTravelRate = 0.30m;
 
+    /// <summary>
+    /// Helper dùng chung để nhận diện gói COMBO trên toàn bộ luồng V3 (Catalogue, Submit, Snapshot Resolver, Override).
+    /// </summary>
+    public static bool IsComboPackage(bool? screensDisease, string? serviceCode) =>
+        screensDisease == true ||
+        string.Equals(serviceCode?.Trim(), "COMBO", StringComparison.OrdinalIgnoreCase);
+
+    public static SurveyPricingPackageKind ResolvePackageKind(bool? screensDisease, string? serviceCode) =>
+        IsComboPackage(screensDisease, serviceCode)
+            ? SurveyPricingPackageKind.Combo
+            : SurveyPricingPackageKind.Map;
+
     public static SurveyPricingEstimateResult Calculate(
         SurveyPricingPackageKind packageKind,
         decimal distanceKm,

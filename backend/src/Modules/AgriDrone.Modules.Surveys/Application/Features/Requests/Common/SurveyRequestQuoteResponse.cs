@@ -27,9 +27,12 @@ public sealed record SurveyRequestQuoteResponse(
     decimal? EstimatedServiceFee = null,
     string? OverrideReason = null,
     Guid? OverriddenBy = null,
-    DateTimeOffset? OverriddenAt = null)
+    DateTimeOffset? OverriddenAt = null,
+    uint? RequestVersion = null)
 {
-    public static SurveyRequestQuoteResponse FromSnapshot(SurveyRequestQuoteSnapshot snapshot) =>
+    public static SurveyRequestQuoteResponse FromSnapshot(
+        SurveyRequestQuoteSnapshot snapshot,
+        uint? requestVersion = null) =>
         new(
             snapshot.BusinessPolicyVersionId,
             snapshot.PolicyFingerprint,
@@ -55,5 +58,6 @@ public sealed record SurveyRequestQuoteResponse(
             snapshot.EstimatedServiceFee,
             snapshot.OverrideReason,
             snapshot.OverriddenBy,
-            snapshot.OverriddenAt);
+            snapshot.OverriddenAt,
+            requestVersion);
 }

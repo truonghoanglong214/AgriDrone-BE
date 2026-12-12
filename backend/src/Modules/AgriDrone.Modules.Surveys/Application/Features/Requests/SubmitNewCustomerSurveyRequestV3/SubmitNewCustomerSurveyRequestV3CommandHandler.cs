@@ -258,11 +258,8 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                 ? SurveyPricingConfigResponse.ToEstimateOptions(activePricing)
                 : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
 
-            var isCombo = revision.ScreensDisease ||
-                string.Equals(service.Code, "COMBO", StringComparison.OrdinalIgnoreCase);
-            var packageKind = isCombo
-                ? SurveyPricingPackageKind.Combo
-                : SurveyPricingPackageKind.Map;
+            var isCombo = SurveyPricingEstimator.IsComboPackage(revision.ScreensDisease, service.Code);
+            var packageKind = SurveyPricingEstimator.ResolvePackageKind(revision.ScreensDisease, service.Code);
 
             var drivingDistance = await drivingDistanceService.CalculateCarDistanceKmAsync(
                 pricingOptions.HubLatitude,
@@ -306,7 +303,7 @@ internal sealed class SubmitNewCustomerSurveyRequestV3CommandHandler(
                 effectivePricePerPole,
                 "VND",
                 deposit.Id,
-                activePricing?.VersionNumber ?? deposit.VersionNumber,
+                deposit.VersionNumber,
                 estimate.DepositAmount!.Value,
                 submission.EstimatedPoleCount,
                 now,

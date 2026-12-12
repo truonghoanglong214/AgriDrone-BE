@@ -3,10 +3,12 @@ using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
+using AgriDrone.Modules.Surveys.Application.Features.Requests.OverrideSurveyRequestPricing;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using Microsoft.Extensions.Options;
+using NetTopologySuite.Geometries;
 using Xunit;
 
 namespace AgriDrone.UnitTests.Surveys.Pricing;
@@ -396,6 +398,146 @@ public sealed class SurveyPricingConfigTests
         Assert.Equal(55_000m, result.Value.EstimatedTotalInvoice);
     }
 
+    [Fact]
+    public async Task OverridePricingKeepsPinnedConfigPriceBumpsRequestVersionAndBlocksConcurrentOverride()
+    {
+        var pricingRepo = new InMemoryPricingConfigRepository();
+        var v1 = BuildConfig(version: 1, predecessorId: null, pricePerPole: 8_500m, healthDays: 7, mapDays: 7);
+        var v2 = SurveyPricingConfig.Create(
+            id: Guid.CreateVersion7(),
+            versionNumber: 2,
+            predecessorVersionId: v1.Id,
+            hubLatitude: 10.7769,
+            hubLongitude: 106.7009,
+            pricePerPole: 9_500m,
+            minTripFeeMap: 2_500_000m,
+            minTripFeeCombo: 5_000_000m,
+            freeRadiusKm: 20m,
+            travelRatePerKm: 12_000m,
+            longDistanceThresholdKm: 150m,
+            longDistanceSurcharge: 500_000m,
+            maxServiceRadiusKm: 400m,
+            depositRateOnFloor: 0.30m,
+            cancellationCutoffHours: 24,
+            healthClaimWindowDays: 7,
+            mapClaimWindowDays: 7,
+            reflightScheduleWindowDays: 7,
+            managerCommissionRate: 0.10m,
+            localCarFuelAllowance: 150_000m,
+            monthlyFixedCost: 1_940_000m,
+            reflightReservePerFlight: 30_000m,
+            effectiveFrom: BaseTime.AddHours(1),
+            createdBy: Guid.CreateVersion7(),
+            createdAt: BaseTime.AddHours(1),
+            reasonCode: "RAISE_PRICE_FOR_FUTURE_ORDERS");
+        pricingRepo.Add(v1);
+        pricingRepo.Add(v2);
+
+        var service = SurveyService.CreateV3("COMBO", "Trọn gói COMBO", "Mô tả", BaseTime);
+        var surveyRequest = SurveyRequest.CreateNewCustomer(
+            requestNumber: "SR-2026-0001",
+            surveyService: service,
+            idempotency: RequestIdempotency.Create("public", "idem-1"),
+            tenantName: "Nông trại A",
+            applicantName: "Nguyen Van A",
+            applicantEmail: "a@example.com",
+            applicantPhone: "0901234567",
+            farmName: "Vườn A",
+            farmAddress: "Bình Dương",
+            approximateAreaHa: 3.5m,
+            mapLocation: new Point(106.95, 10.95) { SRID = 4326 },
+            estimatedPoleCount: 300,
+            preferredStartAt: null,
+            preferredEndAt: null,
+            notes: null,
+            createdAt: BaseTime);
+
+        var quoteSnapshot = SurveyRequestQuoteSnapshot.Create(
+            id: Guid.CreateVersion7(),
+            surveyRequestId: surveyRequest.Id,
+            businessPolicyVersionId: Guid.CreateVersion7(),
+            policyFingerprint: new string('a', 64),
+            surveyServiceRevisionId: Guid.CreateVersion7(),
+            surveyServiceRevisionVersion: 1,
+            priceVersionId: Guid.CreateVersion7(),
+            priceVersionNumber: 1,
+            pricePerPole: 17_000m,
+            currency: "VND",
+            depositPolicyId: Guid.CreateVersion7(),
+            depositVersionNumber: 1,
+            depositAmount: 1_756_000m,
+            estimatedPoleCount: 300,
+            evaluatedAt: BaseTime,
+            createdAt: BaseTime,
+            pricingConfigId: v1.Id,
+            pricingConfigVersion: v1.VersionNumber,
+            distanceKm: 60m,
+            distanceSource: "FALLBACK_HAVERSINE",
+            minimumTripFee: 4_520_000m,
+            travelFee: 400_000m,
+            depositServicePart: 1_356_000m,
+            estimatedServiceFee: 5_100_000m,
+            indicativeTotalAmountOverride: 5_500_000m);
+
+        var requestRepo = new InMemorySurveyRequestRepository(surveyRequest, quoteSnapshot);
+        var handler = new OverrideSurveyRequestPricingCommandHandler(
+            requestRepo,
+            pricingRepo,
+            new StubSurveysUnitOfWork(),
+            new StubAuditWriter(),
+            new StubExecutionContext(Guid.CreateVersion7()),
+            Options.Create(new SurveyPricingEstimateOptions()),
+            new FixedTimeProvider(BaseTime.AddHours(2)));
+
+        var initialVersion = surveyRequest.Version;
+        // Admin 1 overrides distance from 60 km -> 50 km AFTER v2 raised prices to 9,500 / 5,000,000 / 12,000 per km.
+        var first = await handler.Handle(
+            new OverrideSurveyRequestPricingCommand(
+                surveyRequest.Id,
+                OverrideDistanceKm: 50m,
+                OverrideLongDistanceSurcharge: null,
+                ExpectedVersion: initialVersion,
+                Reason: "Chỉnh km theo Google Maps",
+                EvidenceReference: "gmaps-link"),
+            CancellationToken.None);
+
+        Assert.True(first.IsSuccess);
+        // Must preserve v1 unit price (17,000) & floor (4,520,000) & v1 travel rate (10,000/km -> 30 * 10,000 = 300,000)
+        Assert.Equal(v1.Id, first.Value.PricingConfigId);
+        Assert.Equal(1, first.Value.PricingConfigVersion);
+        Assert.Equal(17_000m, first.Value.PricePerPole);
+        Assert.Equal(4_520_000m, first.Value.MinimumTripFee);
+        Assert.Equal(300_000m, first.Value.TravelFee);
+        Assert.Equal(1_656_000m, first.Value.DepositAmount);
+        // Must bump request version and return the new RequestVersion
+        Assert.Equal(initialVersion + 1, surveyRequest.Version);
+        Assert.Equal(initialVersion + 1, first.Value.RequestVersion);
+
+        // Admin 2 tries to override concurrently with stale ExpectedVersion -> must be rejected with VersionConflict
+        var secondStale = await handler.Handle(
+            new OverrideSurveyRequestPricingCommand(
+                surveyRequest.Id,
+                OverrideDistanceKm: 70m,
+                OverrideLongDistanceSurcharge: null,
+                ExpectedVersion: initialVersion,
+                Reason: "Ghi đè đồng thời",
+                EvidenceReference: null),
+            CancellationToken.None);
+
+        Assert.True(secondStale.IsFailure);
+        Assert.Equal("SurveyRequest.VersionConflict", secondStale.Error.Code);
+    }
+
+    [Fact]
+    public void IsComboPackageHelperMatchesBothScreensDiseaseAndComboCode()
+    {
+        Assert.True(SurveyPricingEstimator.IsComboPackage(true, "CUSTOM_HEALTH"));
+        Assert.True(SurveyPricingEstimator.IsComboPackage(false, "COMBO"));
+        Assert.True(SurveyPricingEstimator.IsComboPackage(null, " combo "));
+        Assert.False(SurveyPricingEstimator.IsComboPackage(false, "MAP"));
+        Assert.False(SurveyPricingEstimator.IsComboPackage(null, "MAP"));
+    }
+
     private static SurveyPricingConfig BuildConfig(
         int version,
         Guid? predecessorId,
@@ -433,6 +575,9 @@ public sealed class SurveyPricingConfigTests
     private sealed class InMemoryPricingConfigRepository : ISurveyPricingConfigRepository
     {
         private readonly List<SurveyPricingConfig> _items = [];
+
+        public Task<SurveyPricingConfig?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items.SingleOrDefault(x => x.Id == id));
 
         public Task<SurveyPricingConfig?> GetLatestAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(_items.OrderByDescending(x => x.VersionNumber).FirstOrDefault());
@@ -541,5 +686,37 @@ public sealed class SurveyPricingConfigTests
                 : new Dictionary<Guid, string>();
             return Task.FromResult(dict);
         }
+    }
+
+    private sealed class InMemorySurveyRequestRepository(
+        SurveyRequest request,
+        SurveyRequestQuoteSnapshot snapshot) : ISurveyRequestRepository
+    {
+        public Task<SurveyRequest?> GetByIdAsync(Guid surveyRequestId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(request.Id == surveyRequestId ? request : null);
+
+        public Task<SurveyRequest?> GetByCallerScopeAndIdempotencyKeyAsync(RequestIdempotency idempotency, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyRequest?>(null);
+
+        public Task<bool> HasOpenNewCustomerByEmailAsync(string normalizedEmail, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public void Add(SurveyRequest surveyRequest) { }
+
+        public Task<SurveyRequestQuoteSnapshot?> GetQuoteSnapshotByRequestIdAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(snapshot.SurveyRequestId == requestId ? snapshot : null);
+
+        public Task<SurveyRequestQuoteSnapshot?> GetQuoteSnapshotForUpdateByRequestIdAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(snapshot.SurveyRequestId == requestId ? snapshot : null);
+
+        public Task<SurveyRequestTracking?> GetTrackingByRequestIdAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyRequestTracking?>(null);
+
+        public Task<SurveyRequestTracking?> GetTrackingByHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SurveyRequestTracking?>(null);
+
+        public void AddQuoteSnapshot(SurveyRequestQuoteSnapshot quoteSnapshot) { }
+
+        public void AddTracking(SurveyRequestTracking tracking) { }
     }
 }

@@ -220,8 +220,7 @@ public sealed class SurveyCommercialSnapshotResolver(
             ? SurveyPricingConfigResponse.ToEstimateOptions(pricingConfig)
             : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
 
-        var isCombo = revision.ScreensDisease ||
-            string.Equals(service.Code, "COMBO", StringComparison.OrdinalIgnoreCase);
+        var isCombo = SurveyPricingEstimator.IsComboPackage(revision.ScreensDisease, service.Code);
 
         var effectivePricePerPole = requestQuote?.PricePerPole
             ?? (isCombo ? pricingOptions.PricePerPole * 2m : pricingOptions.PricePerPole);
@@ -251,7 +250,7 @@ public sealed class SurveyCommercialSnapshotResolver(
             effectivePricePerPole,
             bundle.PricingCurrency,
             deposit.Id,
-            requestQuote?.PricingConfigVersion ?? pricingConfig?.VersionNumber ?? deposit.VersionNumber,
+            deposit.VersionNumber,
             effectiveDepositAmount,
             claim.Id,
             claim.VersionNumber,

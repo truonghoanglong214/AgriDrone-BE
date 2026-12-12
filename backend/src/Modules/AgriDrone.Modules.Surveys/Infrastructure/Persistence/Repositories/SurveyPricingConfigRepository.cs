@@ -7,6 +7,11 @@ namespace AgriDrone.Modules.Surveys.Infrastructure.Persistence.Repositories;
 internal sealed class SurveyPricingConfigRepository(SurveysDbContext dbContext)
     : ISurveyPricingConfigRepository
 {
+    public Task<SurveyPricingConfig?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.SurveyPricingConfigs
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+
     public Task<SurveyPricingConfig?> GetLatestAsync(CancellationToken cancellationToken = default) =>
         dbContext.SurveyPricingConfigs
             .OrderByDescending(x => x.VersionNumber)

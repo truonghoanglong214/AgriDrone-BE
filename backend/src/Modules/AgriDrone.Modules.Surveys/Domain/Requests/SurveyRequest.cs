@@ -391,6 +391,19 @@ public sealed class SurveyRequest : AggregateRoot
     public void StartReview(DateTimeOffset reviewedAt) =>
         TransitionTo(SurveyRequestStatus.UnderReview, reviewedAt);
 
+    public void RecordPricingOverride(DateTimeOffset overriddenAt)
+    {
+        if (Status is not (SurveyRequestStatus.Submitted or SurveyRequestStatus.UnderReview))
+        {
+            throw new InvalidOperationException(
+                "Pricing override is only allowed while the survey request is Submitted or UnderReview.");
+        }
+
+        SurveyTransitionGuard.EnsureTimestamp(overriddenAt, UpdatedAt);
+        UpdatedAt = overriddenAt;
+        Version++;
+    }
+
     public SurveyRequestReview Approve(
         JsonDocument checklistSnapshot,
         string reason,

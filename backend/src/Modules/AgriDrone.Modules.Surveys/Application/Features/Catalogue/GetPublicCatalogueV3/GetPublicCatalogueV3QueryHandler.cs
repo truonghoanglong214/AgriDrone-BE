@@ -100,12 +100,12 @@ internal sealed class GetPublicCatalogueV3QueryHandler(
                 ReflightScheduleWindowDays: opts.ReflightScheduleWindowDays),
             SharedDeposit: new PublicSharedDepositResponse(
                 result.SharedDeposit.DepositPolicyId,
-                activePricing?.VersionNumber ?? result.SharedDeposit.VersionNumber,
+                result.SharedDeposit.VersionNumber,
                 Amount: mapDepositFloor,
                 result.SharedDeposit.Currency),
             Services: result.Services.Select(s =>
             {
-                var isCombo = s.ScreensDisease || string.Equals(s.Code, "COMBO", StringComparison.OrdinalIgnoreCase);
+                var isCombo = SurveyPricingEstimator.IsComboPackage(s.ScreensDisease, s.Code);
                 var effectivePricePerPole = isCombo ? opts.PricePerPole * 2m : opts.PricePerPole;
                 var minTripFee = isCombo ? opts.MinTripFeeCombo : opts.MinTripFeeMap;
                 var depositFloorPart = isCombo ? comboDepositFloor : mapDepositFloor;

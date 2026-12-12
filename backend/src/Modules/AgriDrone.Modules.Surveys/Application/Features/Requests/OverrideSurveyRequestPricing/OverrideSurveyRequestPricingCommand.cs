@@ -48,7 +48,8 @@ internal sealed class OverrideSurveyRequestPricingCommandHandler(
     IAuditWriter auditWriter,
     IExecutionContext executionContext,
     IOptions<SurveyPricingEstimateOptions> fallbackPricingOptions,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IBusinessPolicyRepository? businessPolicyRepository = null)
     : IRequestHandler<OverrideSurveyRequestPricingCommand, Result<SurveyRequestQuoteResponse>>
 {
     public async Task<Result<SurveyRequestQuoteResponse>> Handle(
@@ -111,18 +112,24 @@ internal sealed class OverrideSurveyRequestPricingCommandHandler(
                 SurveyRequestError.InvalidInput("Survey request does not have a quote snapshot to override."));
         }
 
-        var activePricing = await pricingConfigRepository.GetLatestAsync(cancellationToken);
-        var pricingOptions = activePricing is not null
-            ? SurveyPricingConfigResponse.ToEstimateOptions(activePricing)
-            : fallbackPricingOptions.Value;
+        var revision = businessPolicyRepository is not null
+            ? await businessPolicyRepository.GetRevisionByIdAsync(
+                quoteSnapshot.SurveyServiceRevisionId,
+                cancellationToken)
+            : null;
 
-        var isCombo = string.Equals(
-            surveyRequest.SurveyService?.Code,
-            "COMBO",
-            StringComparison.OrdinalIgnoreCase);
-        var packageKind = isCombo
-            ? SurveyPricingPackageKind.Combo
-            : SurveyPricingPackageKind.Map;
+        var isCombo = SurveyPricingEstimator.IsComboPackage(
+            revision?.ScreensDisease,
+            surveyRequest.SurveyService?.Code);
+        var packageKind = SurveyPricingEstimator.ResolvePackageKind(
+            revision?.ScreensDisease,
+            surveyRequest.SurveyService?.Code);
+
+        // Giữ nguyên bảng giá đã chốt tại thời điểm khách gửi yêu cầu (không lấy bảng giá mới nhất của các đơn sau).
+        var pinnedPricing = quoteSnapshot.PricingConfigId is Guid pinnedConfigId
+            ? await pricingConfigRepository.GetByIdAsync(pinnedConfigId, cancellationToken)
+            : null;
+        var pricingOptions = BuildPinnedPricingOptions(pinnedPricing, quoteSnapshot, isCombo, fallbackPricingOptions.Value);
 
         var estimate = SurveyPricingEstimator.Calculate(
             packageKind,
@@ -148,11 +155,11 @@ internal sealed class OverrideSurveyRequestPricingCommandHandler(
 
         var now = timeProvider.GetUtcNow();
         using var oldData = JsonSerializer.SerializeToDocument(
-            SurveyRequestQuoteResponse.FromSnapshot(quoteSnapshot));
+            SurveyRequestQuoteResponse.FromSnapshot(quoteSnapshot, surveyRequest.Version));
 
         quoteSnapshot.ApplyAdminPricingOverride(
-            pricingConfigId: activePricing?.Id,
-            pricingConfigVersion: activePricing?.VersionNumber ?? 0,
+            pricingConfigId: pinnedPricing?.Id ?? quoteSnapshot.PricingConfigId,
+            pricingConfigVersion: pinnedPricing?.VersionNumber ?? quoteSnapshot.PricingConfigVersion ?? 0,
             pricePerPole: effectivePricePerPole,
             distanceKm: estimate.DistanceKm,
             minimumTripFee: estimate.MinimumTripFee,
@@ -165,10 +172,11 @@ internal sealed class OverrideSurveyRequestPricingCommandHandler(
             overriddenBy: actorId,
             overriddenAt: now);
 
-        var updatedResponse = SurveyRequestQuoteResponse.FromSnapshot(quoteSnapshot);
+        surveyRequest.RecordPricingOverride(now);
+
         using var newData = JsonSerializer.SerializeToDocument(new
         {
-            Quote = updatedResponse,
+            Quote = SurveyRequestQuoteResponse.FromSnapshot(quoteSnapshot, surveyRequest.Version),
             request.EvidenceReference
         });
 
@@ -185,7 +193,51 @@ internal sealed class OverrideSurveyRequestPricingCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return Result.Success(updatedResponse);
+        // Đọc lại surveyRequest.Version SAU SaveChangesAsync để nhận đúng xmin PostgreSQL cập nhật mới nhất.
+        return Result.Success(SurveyRequestQuoteResponse.FromSnapshot(quoteSnapshot, surveyRequest.Version));
+    }
+
+    private static SurveyPricingEstimateOptions BuildPinnedPricingOptions(
+        SurveyPricingConfig? pinnedPricing,
+        SurveyRequestQuoteSnapshot quoteSnapshot,
+        bool isCombo,
+        SurveyPricingEstimateOptions fallback)
+    {
+        if (pinnedPricing is not null)
+        {
+            return SurveyPricingConfigResponse.ToEstimateOptions(pinnedPricing);
+        }
+
+        var pinnedUnitPricePerService = quoteSnapshot.PricePerPole > 0m
+            ? (isCombo ? Math.Round(quoteSnapshot.PricePerPole / 2m, 0, MidpointRounding.AwayFromZero) : quoteSnapshot.PricePerPole)
+            : fallback.PricePerPole;
+
+        return new SurveyPricingEstimateOptions
+        {
+            HubLatitude = fallback.HubLatitude,
+            HubLongitude = fallback.HubLongitude,
+            PricePerPole = pinnedUnitPricePerService,
+            MinTripFeeMap = !isCombo && quoteSnapshot.MinimumTripFee is > 0m
+                ? quoteSnapshot.MinimumTripFee.Value
+                : fallback.MinTripFeeMap,
+            MinTripFeeCombo = isCombo && quoteSnapshot.MinimumTripFee is > 0m
+                ? quoteSnapshot.MinimumTripFee.Value
+                : fallback.MinTripFeeCombo,
+            FreeRadiusKm = fallback.FreeRadiusKm,
+            TravelRatePerKm = fallback.TravelRatePerKm,
+            LongDistanceThresholdKm = fallback.LongDistanceThresholdKm,
+            LongDistanceSurcharge = fallback.LongDistanceSurcharge,
+            MaxServiceRadiusKm = fallback.MaxServiceRadiusKm,
+            DepositRateOnFloor = fallback.DepositRateOnFloor,
+            ManagerCommissionRate = fallback.ManagerCommissionRate,
+            LocalCarFuelAllowance = fallback.LocalCarFuelAllowance,
+            CancellationCutoffHours = fallback.CancellationCutoffHours,
+            HealthClaimWindowDays = fallback.HealthClaimWindowDays,
+            MapClaimWindowDays = fallback.MapClaimWindowDays,
+            ReflightScheduleWindowDays = fallback.ReflightScheduleWindowDays,
+            MonthlyFixedCost = fallback.MonthlyFixedCost,
+            ReflightReservePerFlight = fallback.ReflightReservePerFlight
+        };
     }
 }
 

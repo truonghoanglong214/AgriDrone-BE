@@ -4,6 +4,7 @@ namespace AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 
 public interface ISurveyPricingConfigRepository
 {
+    Task<SurveyPricingConfig?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<SurveyPricingConfig?> GetLatestAsync(CancellationToken cancellationToken = default);
     Task<SurveyPricingConfig?> GetLatestBySectionAsync(string changedSection, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<SurveyPricingConfig>> GetHistoryAsync(int limit = 20, CancellationToken cancellationToken = default);
