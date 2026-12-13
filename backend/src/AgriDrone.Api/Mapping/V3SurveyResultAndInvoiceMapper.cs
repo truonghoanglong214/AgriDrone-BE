@@ -457,6 +457,9 @@ internal static class V3SurveyResultAndInvoiceMapper
                 ManifestFingerprint: attempt.ManifestFingerprint,
                 ProcessingJobId: attempt.ProcessingJobId,
                 OrderVersion: attempt.OrderVersion,
-                MappingSourceAttemptId: attempt.MappingSourceAttemptId))
+                MappingSourceAttemptId: attempt.MappingSourceAttemptId,
+                HasValidFieldCheckin: attempt.HasValidFieldCheckin,
+                LatestFieldCheckinAt: attempt.LatestFieldCheckinAt,
+                LatestFieldCheckinStatus: attempt.LatestFieldCheckinStatus))
             .ToArray();
 }

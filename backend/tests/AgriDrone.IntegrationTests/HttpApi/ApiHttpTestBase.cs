@@ -357,6 +357,17 @@ public abstract class ApiHttpTestBase(AgriDroneApiWebFactory factory)
                   (id, version_number, default_deadline_days, min_allowed_deadline_days, max_allowed_deadline_days, allow_per_order_override, time_zone_id, effective_from, created_by, created_at, reason_code)
                 SELECT gen_random_uuid(), 1, 7, 1, 30, TRUE, 'Asia/Ho_Chi_Minh', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT'
                 WHERE NOT EXISTS (SELECT 1 FROM survey.manager_flight_deadline_policies WHERE effective_to IS NULL);
+
+                INSERT INTO survey.field_checkin_policies
+                  (id, version_number, require_for_start_flight, challenge_ttl_seconds,
+                   challenge_reuse_min_remaining_seconds, enforce_captured_after_challenge,
+                   max_capture_age_seconds, max_future_skew_seconds, max_gps_accuracy_meters,
+                   farm_buffer_meters, out_of_range_mode, max_evidences_per_stage_per_attempt,
+                   max_file_size_bytes, effective_from, created_by, created_at, reason_code)
+                SELECT gen_random_uuid(), 1, FALSE, 300, 60, TRUE, 300, 60, 150, 300,
+                       'STRICT_REJECT'::system.field_checkin_out_of_range_mode, 3, 5242880,
+                       '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT'
+                WHERE NOT EXISTS (SELECT 1 FROM survey.field_checkin_policies WHERE effective_to IS NULL);
                 """);
             revisionId = await ScalarSqlAsync<Guid>($"SELECT id FROM survey.survey_service_revisions WHERE survey_service_id = '{serviceId}' ORDER BY version_number ASC LIMIT 1;");
             priceVersionId = await ScalarSqlAsync<Guid>($"SELECT id FROM survey.survey_service_prices WHERE survey_service_id = '{serviceId}' ORDER BY version_number ASC LIMIT 1;");
@@ -733,6 +744,17 @@ public abstract class ApiHttpTestBase(AgriDroneApiWebFactory factory)
               (id, version_number, default_deadline_days, min_allowed_deadline_days, max_allowed_deadline_days, allow_per_order_override, time_zone_id, effective_from, created_by, created_at, reason_code)
             SELECT gen_random_uuid(), 1, 7, 1, 30, TRUE, 'Asia/Ho_Chi_Minh', NOW() - INTERVAL '1 hour', '{{adminUserId}}', NOW() - INTERVAL '1 hour', 'INIT'
             WHERE NOT EXISTS (SELECT 1 FROM survey.manager_flight_deadline_policies WHERE effective_to IS NULL);
+
+            INSERT INTO survey.field_checkin_policies
+              (id, version_number, require_for_start_flight, challenge_ttl_seconds,
+               challenge_reuse_min_remaining_seconds, enforce_captured_after_challenge,
+               max_capture_age_seconds, max_future_skew_seconds, max_gps_accuracy_meters,
+               farm_buffer_meters, out_of_range_mode, max_evidences_per_stage_per_attempt,
+               max_file_size_bytes, effective_from, created_by, created_at, reason_code)
+            SELECT gen_random_uuid(), 1, FALSE, 300, 60, TRUE, 300, 60, 150, 300,
+                   'STRICT_REJECT'::system.field_checkin_out_of_range_mode, 3, 5242880,
+                   NOW() - INTERVAL '1 hour', '{{adminUserId}}', NOW() - INTERVAL '1 hour', 'INIT'
+            WHERE NOT EXISTS (SELECT 1 FROM survey.field_checkin_policies WHERE effective_to IS NULL);
             """);
 
         var singletonId = BusinessPolicyActivation.SingletonId;

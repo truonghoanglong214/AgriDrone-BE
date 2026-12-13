@@ -768,6 +768,23 @@ internal sealed class SurveyCaptureExecutionCoordinator(
         CancellationToken cancellationToken = default) => ExecuteAsync(
         async token =>
         {
+            // ADR 0020 Rank 0: Lock active FieldCheckinPolicy BEFORE Rank 2 order/attempt locks
+            var fieldCheckinPolicy = await db.Set<FieldCheckinPolicy>()
+                .FromSqlInterpolated($"""
+                    SELECT p.* FROM survey.field_checkin_policies p
+                    WHERE p.effective_to IS NULL
+                    ORDER BY p.version_number DESC
+                    LIMIT 1
+                    FOR SHARE OF p
+                    """)
+                .SingleOrDefaultAsync(token);
+            if (fieldCheckinPolicy is null)
+            {
+                return StartFailure(
+                    FieldCheckinErrors.PolicyNotConfiguredCode,
+                    "Chưa có chính sách xác minh hiện trường (FieldCheckinPolicy) đang hiệu lực.");
+            }
+
             await LockOrderAsync(request.OrderId, token);
             var now = clock.GetUtcNow();
             var order = await db.Set<SurveyOrder>()
@@ -848,6 +865,25 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 mission.PreflightOperationId is null)
             {
                 return StartFailure("PREFLIGHT_OR_DRONE_NOT_READY", "Current drone and immutable preflight evidence are required.");
+            }
+
+            if (fieldCheckinPolicy.RequireForStartFlight)
+            {
+                var hasValidCheckin = await db.Set<CaptureFieldEvidence>()
+                    .AsNoTracking()
+                    .AnyAsync(e =>
+                        e.CaptureAttemptId == attempt.Id &&
+                        e.Stage == CaptureFieldEvidenceStage.PreFlightCheckin &&
+                        (e.VerificationStatus == CaptureFieldEvidenceVerificationStatus.Verified ||
+                         e.VerificationStatus == CaptureFieldEvidenceVerificationStatus.FlaggedOutOfRange),
+                        token);
+
+                if (!hasValidCheckin)
+                {
+                    return StartFailure(
+                        FieldCheckinErrors.FieldCheckinRequiredCode,
+                        "Cần hoàn tất check-in chụp ảnh hiện trường kèm vị trí GPS trên ứng dụng Mobile trước khi bắt đầu bay.");
+                }
             }
 
             attempt.BindMission(mission.Id);

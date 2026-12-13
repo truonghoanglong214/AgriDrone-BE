@@ -1,4 +1,5 @@
 using AgriDrone.Modules.Surveys.Application.Errors;
+using AgriDrone.Modules.Surveys.Application.Features.Policies.FieldCheckinPolicies;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.ManagerFlightDeadlinePolicies;
 using AgriDrone.Modules.Surveys.Application.Features.Policies.ReadCommercialPolicies;
 using AgriDrone.Modules.Surveys.Domain;
@@ -18,7 +19,9 @@ internal sealed class CommercialPolicyQueries(SurveysDbContext context)
       IRequestHandler<GetCommercialBundleVersionsQuery, CommercialBundleVersionItem[]>,
       IRequestHandler<GetCommercialActivationQuery, CommercialActivationItem?>,
       IRequestHandler<GetManagerFlightDeadlinePoliciesQuery, ManagerFlightDeadlinePolicyItem[]>,
-      IRequestHandler<GetActiveManagerFlightDeadlinePolicyQuery, Result<ManagerFlightDeadlinePolicyItem>>
+      IRequestHandler<GetActiveManagerFlightDeadlinePolicyQuery, Result<ManagerFlightDeadlinePolicyItem>>,
+      IRequestHandler<GetFieldCheckinPoliciesQuery, FieldCheckinPolicyItem[]>,
+      IRequestHandler<GetActiveFieldCheckinPolicyQuery, Result<FieldCheckinPolicyItem>>
 {
     public Task<CommercialServiceItem[]> Handle(
         GetCommercialServicesQuery request,
@@ -263,6 +266,76 @@ internal sealed class CommercialPolicyQueries(SurveysDbContext context)
         return item is null
             ? Result.Failure<ManagerFlightDeadlinePolicyItem>(
                 ManagerFlightDeadlineErrors.PolicyNotConfigured())
+            : Result.Success(item);
+    }
+
+    public Task<FieldCheckinPolicyItem[]> Handle(
+        GetFieldCheckinPoliciesQuery request,
+        CancellationToken cancellationToken)
+    {
+        return context.FieldCheckinPolicies
+            .AsNoTracking()
+            .OrderByDescending(x => x.VersionNumber).ThenBy(x => x.Id)
+            .Skip(request.Offset)
+            .Take(request.Limit)
+            .Select(x => new FieldCheckinPolicyItem(
+                x.Id,
+                x.VersionNumber,
+                x.PredecessorVersionId,
+                x.RequireForStartFlight,
+                x.ChallengeTtlSeconds,
+                x.ChallengeReuseMinRemainingSeconds,
+                x.EnforceCapturedAfterChallenge,
+                x.MaxCaptureAgeSeconds,
+                x.MaxFutureSkewSeconds,
+                x.MaxGpsAccuracyMeters,
+                x.FarmBufferMeters,
+                x.OutOfRangeMode,
+                x.MaxEvidencesPerStagePerAttempt,
+                x.MaxFileSizeBytes,
+                x.EffectiveFrom,
+                x.EffectiveTo,
+                x.CreatedBy,
+                x.CreatedAt,
+                x.ReasonCode,
+                x.EvidenceReference))
+            .ToArrayAsync(cancellationToken);
+    }
+
+    public async Task<Result<FieldCheckinPolicyItem>> Handle(
+        GetActiveFieldCheckinPolicyQuery request,
+        CancellationToken cancellationToken)
+    {
+        var item = await context.FieldCheckinPolicies
+            .AsNoTracking()
+            .Where(x => !x.EffectiveTo.HasValue)
+            .OrderByDescending(x => x.VersionNumber)
+            .Select(x => new FieldCheckinPolicyItem(
+                x.Id,
+                x.VersionNumber,
+                x.PredecessorVersionId,
+                x.RequireForStartFlight,
+                x.ChallengeTtlSeconds,
+                x.ChallengeReuseMinRemainingSeconds,
+                x.EnforceCapturedAfterChallenge,
+                x.MaxCaptureAgeSeconds,
+                x.MaxFutureSkewSeconds,
+                x.MaxGpsAccuracyMeters,
+                x.FarmBufferMeters,
+                x.OutOfRangeMode,
+                x.MaxEvidencesPerStagePerAttempt,
+                x.MaxFileSizeBytes,
+                x.EffectiveFrom,
+                x.EffectiveTo,
+                x.CreatedBy,
+                x.CreatedAt,
+                x.ReasonCode,
+                x.EvidenceReference))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return item is null
+            ? Result.Failure<FieldCheckinPolicyItem>(
+                FieldCheckinErrors.PolicyNotConfigured())
             : Result.Success(item);
     }
 }

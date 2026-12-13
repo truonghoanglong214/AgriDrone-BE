@@ -57,6 +57,8 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "boundary_exception_state", new[] { "OUT_OF_BOUNDARY", "NEEDS_REVIEW", "RESOLVED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "cancellation_decision_kind", new[] { "CUSTOMER_BEFORE_CAPTURE", "CUSTOMER_AFTER_ACCEPTABLE_CAPTURE", "OPERATIONAL_POSTPONEMENT", "SERVICE_FAILURE", "CUSTOMER_VIOLATION" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_attempt_status", new[] { "PLANNED", "PREFLIGHT_READY", "IN_FLIGHT", "AWAITING_UPLOAD", "UPLOADED", "PROCESSING", "ACCEPTED", "REFLIGHT_REQUIRED", "FLIGHT_FAILED", "CANCELLED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_field_evidence_stage", new[] { "PRE_FLIGHT_CHECKIN", "POST_FLIGHT", "INCIDENT" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_field_evidence_verification_status", new[] { "VERIFIED", "FLAGGED_OUT_OF_RANGE", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_input_manifest_status", new[] { "UPLOADED", "SUPERSEDED", "APPROVED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "condition_review_decision", new[] { "CONFIRMED", "CORRECTED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "condition_type", new[] { "DISEASE", "ABIOTIC_DAMAGE", "MECHANICAL_DAMAGE", "OTHER" });
@@ -69,6 +71,7 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_boundary_source", new[] { "APPLICANT", "TENANT_OWNER", "SYSTEM_MANAGER", "LEGACY_IMPORT" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_boundary_status", new[] { "DRAFT", "APPROVED", "REJECTED", "SUPERSEDED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_member_role", new[] { "MANAGER", "WORKER" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "field_checkin_out_of_range_mode", new[] { "STRICT_REJECT", "FLAG_FOR_REVIEW" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "finding_source", new[] { "AI", "MANUAL" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "general_status", new[] { "ACTIVE", "INACTIVE" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "manager_deadline_overrun_kind", new[] { "EXTENSION_REQUEST", "OVERRUN_EXPLANATION" });
@@ -7804,6 +7807,260 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldCheckinChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<Guid?>("ConsumedEvidenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consumed_evidence_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<string>("Nonce")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("nonce");
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("policy_version_id");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_capture_field_checkin_challenges");
+
+                    b.HasIndex("Nonce")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_checkin_challenges_nonce");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("SurveyOrderId");
+
+                    b.HasIndex("SystemManagerProfileId");
+
+                    b.HasIndex("CaptureAttemptId", "SystemManagerProfileId", "ExpiresAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_field_checkin_challenges_attempt");
+
+                    b.ToTable("capture_field_checkin_challenges", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_field_checkin_challenges_window", "expires_at > issued_at");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<double>("AllowedRadiusMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("allowed_radius_meters");
+
+                    b.Property<Guid>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<Guid?>("ChallengeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("challenge_id");
+
+                    b.Property<string>("ClientPlatform")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("client_platform");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("DeviceCapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("device_captured_at");
+
+                    b.Property<string>("DeviceModel")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("device_model");
+
+                    b.Property<string>("DistanceReferenceSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("distance_reference_source");
+
+                    b.Property<double>("DistanceToFarmMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("distance_to_farm_meters");
+
+                    b.Property<DateTimeOffset?>("ExifCapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("exif_captured_at");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_size_bytes");
+
+                    b.Property<double>("HorizontalAccuracyMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("horizontal_accuracy_meters");
+
+                    b.Property<bool>("IsMockLocationDetected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_mock_location_detected");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
+                    b.Property<Point>("Location")
+                        .IsRequired()
+                        .HasColumnType("geography(Point,4326)")
+                        .HasColumnName("location");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
+
+                    b.Property<string>("MinioObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("minio_object_key");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("policy_version_id");
+
+                    b.Property<DateTimeOffset>("ServerReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("server_received_at");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<CaptureFieldEvidenceStage>("Stage")
+                        .HasColumnType("system.capture_field_evidence_stage")
+                        .HasColumnName("stage");
+
+                    b.Property<Guid>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("VerificationNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("verification_note");
+
+                    b.Property<CaptureFieldEvidenceVerificationStatus>("VerificationStatus")
+                        .HasColumnType("system.capture_field_evidence_verification_status")
+                        .HasColumnName("verification_status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_capture_field_evidences");
+
+                    b.HasIndex("ChallengeId");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("SubmittedBy");
+
+                    b.HasIndex("SystemManagerProfileId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("CaptureAttemptId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_capture_field_evidences_operation");
+
+                    b.HasIndex("FarmId", "TenantId");
+
+                    b.HasIndex("SurveyOrderId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_capture_field_evidences_order");
+
+                    b.HasIndex("CaptureAttemptId", "Stage", "CreatedAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_capture_field_evidences_attempt_stage");
+
+                    b.ToTable("capture_field_evidences", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_capture_field_evidences_coordinates", "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_distance_source", "distance_reference_source IN ('APPROVED_BOUNDARY', 'FARM_POLYGON', 'FARM_CENTER_AREA')");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_file_size", "file_size_bytes > 0 AND file_size_bytes <= 10485760");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_metrics", "horizontal_accuracy_meters >= 0 AND distance_to_farm_meters >= 0 AND allowed_radius_meters > 0");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_platform", "client_platform IN ('ANDROID', 'IOS')");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_preflight_challenge", "stage <> 'PRE_FLIGHT_CHECKIN'::system.capture_field_evidence_stage OR challenge_id IS NOT NULL");
+                        });
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureInputApproval", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8088,6 +8345,122 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_claim_policies_version", "version_number >= 1");
 
                             t.HasCheckConstraint("ck_claim_policies_window", "effective_to IS NULL OR effective_to > effective_from");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("ChallengeReuseMinRemainingSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("challenge_reuse_min_remaining_seconds");
+
+                    b.Property<int>("ChallengeTtlSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("challenge_ttl_seconds");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_to");
+
+                    b.Property<bool>("EnforceCapturedAfterChallenge")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enforce_captured_after_challenge");
+
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<double>("FarmBufferMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("farm_buffer_meters");
+
+                    b.Property<int>("MaxCaptureAgeSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_capture_age_seconds");
+
+                    b.Property<int>("MaxEvidencesPerStagePerAttempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_evidences_per_stage_per_attempt");
+
+                    b.Property<int>("MaxFileSizeBytes")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_file_size_bytes");
+
+                    b.Property<int>("MaxFutureSkewSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_future_skew_seconds");
+
+                    b.Property<double>("MaxGpsAccuracyMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("max_gps_accuracy_meters");
+
+                    b.Property<FieldCheckinOutOfRangeMode>("OutOfRangeMode")
+                        .HasColumnType("system.field_checkin_out_of_range_mode")
+                        .HasColumnName("out_of_range_mode");
+
+                    b.Property<Guid?>("PredecessorVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("predecessor_version_id");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<bool>("RequireForStartFlight")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_for_start_flight");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_field_checkin_policies");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("EffectiveFrom")
+                        .IsDescending()
+                        .HasDatabaseName("ix_field_checkin_policies_effective");
+
+                    b.HasIndex("EffectiveTo")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_checkin_policies_one_active")
+                        .HasFilter("effective_to IS NULL")
+                        .HasAnnotation("Npgsql:NullsDistinct", false);
+
+                    b.HasIndex("PredecessorVersionId");
+
+                    b.HasIndex("VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_checkin_policies_version");
+
+                    b.ToTable("field_checkin_policies", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_field_checkin_policies_bounds", "challenge_ttl_seconds BETWEEN 60 AND 1800 AND challenge_reuse_min_remaining_seconds >= 0 AND challenge_reuse_min_remaining_seconds <= challenge_ttl_seconds AND max_capture_age_seconds BETWEEN 30 AND 1800 AND max_future_skew_seconds BETWEEN 0 AND 300 AND max_gps_accuracy_meters >= 5 AND max_gps_accuracy_meters <= 1000 AND farm_buffer_meters >= 10 AND farm_buffer_meters <= 5000 AND max_evidences_per_stage_per_attempt BETWEEN 1 AND 20 AND max_file_size_bytes BETWEEN 524288 AND 10485760");
+
+                            t.HasCheckConstraint("ck_field_checkin_policies_version", "version_number >= 1");
+
+                            t.HasCheckConstraint("ck_field_checkin_policies_window", "effective_to IS NULL OR effective_to > effective_from");
                         });
                 });
 
@@ -15556,6 +15929,96 @@ namespace AgriDrone.Database.Migrations
                         .HasConstraintName("fk_capture_input_manifest_files_manifest");
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldCheckinChallenge", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_policy");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_manager_profile");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldEvidence", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureFieldCheckinChallenge", null)
+                        .WithMany()
+                        .HasForeignKey("ChallengeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_capture_field_evidences_challenge");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_policy");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_submitted_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_manager_profile");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_tenant");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Farms.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_farm");
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ClaimPolicy", b =>
                 {
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.ClaimPolicy", null)
@@ -16453,6 +16916,22 @@ namespace AgriDrone.Database.Migrations
                         .HasForeignKey("FlightDeadlinePolicyVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_order_mgr_assignments_deadline_policy");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_policies_created_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_field_checkin_policies_predecessor");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlineOverrun", b =>

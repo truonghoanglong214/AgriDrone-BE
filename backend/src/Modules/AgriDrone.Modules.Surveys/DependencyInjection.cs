@@ -189,6 +189,9 @@ public static class DependencyInjection
         npgsql.MapEnum<SurveyOrderManagerAssignmentStatus>("survey_order_manager_assignment_status", "system", translator);
         npgsql.MapEnum<ManagerDeadlineOverrunKind>("manager_deadline_overrun_kind", "system", translator);
         npgsql.MapEnum<ManagerDeadlineOverrunReviewStatus>("manager_deadline_overrun_review_status", "system", translator);
+        npgsql.MapEnum<FieldCheckinOutOfRangeMode>("field_checkin_out_of_range_mode", "system", translator);
+        npgsql.MapEnum<CaptureFieldEvidenceStage>("capture_field_evidence_stage", "system", translator);
+        npgsql.MapEnum<CaptureFieldEvidenceVerificationStatus>("capture_field_evidence_verification_status", "system", translator);
         npgsql.MapEnum<CaptureAttemptStatus>("capture_attempt_status", "system", translator);
         npgsql.MapEnum<CaptureInputManifestStatus>("capture_input_manifest_status", "system", translator);
         npgsql.MapEnum<SurveyDepositObligationStatus>("survey_deposit_obligation_status", "system", translator);
