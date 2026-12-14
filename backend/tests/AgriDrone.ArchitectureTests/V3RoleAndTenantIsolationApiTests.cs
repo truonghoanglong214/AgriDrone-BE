@@ -90,8 +90,8 @@ public sealed class V3RoleAndTenantIsolationApiTests
             new UninitializedContext(),
             snapshots);
 
-        var getResult = await controller.Get(2026, 11, null, CancellationToken.None);
-        var exportResult = await controller.Export(2026, 11, null, null, CancellationToken.None);
+        var getResult = await controller.Get(2026, 11, null, cancellationToken: CancellationToken.None);
+        var exportResult = await controller.Export(2026, 11, null, null, cancellationToken: CancellationToken.None);
 
         Assert.IsType<ForbidResult>(getResult);
         Assert.IsType<ForbidResult>(exportResult);
@@ -155,7 +155,7 @@ public sealed class V3RoleAndTenantIsolationApiTests
             new InitializedAdminContext(),
             snapshots);
 
-        var exportActionResult = await controller.Export(2026, 11, null, null, CancellationToken.None);
+        var exportActionResult = await controller.Export(2026, 11, null, null, cancellationToken: CancellationToken.None);
         var fileResult = Assert.IsType<FileContentResult>(exportActionResult);
         using var zip = new ZipArchive(new MemoryStream(fileResult.FileContents), ZipArchiveMode.Read);
         XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -201,6 +201,67 @@ public sealed class V3RoleAndTenantIsolationApiTests
         Assert.Equal("Chỉ bay bản đồ", appendixOrder[5]);
         Assert.Equal("50", appendixOrder[6]);
         Assert.Equal("3000", appendixOrder[7]);
+    }
+
+    [Fact]
+    public async Task QuarterAndYearExcelExportsIncludeMonthlyBreakdownSheetAndPeriodFilenames()
+    {
+        var quarterPeriod = FinancialReportPeriod.CreateQuarter(2026, 4);
+        var breakdown = new[]
+        {
+            new FinancialReportMonthlyBreakdownItem(2026, 10, 1, 2_550_000m, 0m, 2_550_000m, 2_550_000m, 0m, 2_550_000m, 0m, 1_940_000m, 255_000m, 150_000m, 30_000m, 2_375_000m, 175_000m, 6.9m),
+            new FinancialReportMonthlyBreakdownItem(2026, 11, 1, 5_500_000m, 0m, 5_500_000m, 5_500_000m, 0m, 5_500_000m, 0m, 1_940_000m, 510_000m, 400_000m, 60_000m, 2_910_000m, 2_590_000m, 47.1m),
+            new FinancialReportMonthlyBreakdownItem(2026, 12, 0, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 1_940_000m, 0m, 0m, 0m, 1_940_000m, -1_940_000m, null)
+        };
+        var quarterReport = new MonthlyFinancialReport(
+            Year: 2026,
+            Month: 0,
+            Service: null,
+            FormulaVersion: "BR-FIN-v3.2",
+            StartUtc: quarterPeriod.StartUtc,
+            EndUtc: quarterPeriod.EndUtc,
+            GeneratedAt: quarterPeriod.EndUtc,
+            HistoryAvailableFrom: quarterPeriod.StartUtc,
+            HistoricalBalancesComplete: true,
+            Lines: [])
+        {
+            PeriodType = FinancialReportPeriod.TypeQuarter,
+            Quarter = 4,
+            MonthCount = 3,
+            OperatingCosts = new MonthlyOperatingCostSummary(
+                PricingConfigVersion: 1,
+                PricingConfigSource: "DATABASE",
+                MonthlyFixedCost: 5_820_000m,
+                ManagerCommissionRate: 0.10m,
+                LocalCarFuelAllowance: 150_000m,
+                ReflightReservePerFlight: 30_000m,
+                PublishedFlightCount: 3,
+                LocalPublishedOrderCount: 1,
+                PublishedTravelFees: 400_000m,
+                PureServiceNetRevenue: 7_650_000m,
+                EstimatedManagerCommission: 765_000m,
+                EstimatedTravelAndLocalAllowance: 550_000m,
+                EstimatedReflightReserve: 90_000m,
+                TotalOperatingCosts: 7_225_000m,
+                EstimatedNetProfit: 825_000m,
+                EstimatedNetProfitMarginPercent: 10.2m,
+                PeriodMonthCount: 3,
+                FixedCostPerMonth: 1_940_000m),
+            MonthlyBreakdown = breakdown
+        };
+
+        using var snapshots = new RevenueReportSnapshots(TimeProvider.System);
+        var controller = new V3SystemAdminRevenueReportsController(
+            new StubReportQuery(quarterReport),
+            new InitializedAdminContext(),
+            snapshots);
+
+        var exportResult = await controller.Export(2026, month: null, service: null, snapshotId: null, quarter: 4, periodType: "QUARTER", cancellationToken: CancellationToken.None);
+        var fileResult = Assert.IsType<FileContentResult>(exportResult);
+        Assert.Equal("revenue-2026-Q4.xlsx", fileResult.FileDownloadName);
+
+        using var zip = new ZipArchive(new MemoryStream(fileResult.FileContents), ZipArchiveMode.Read);
+        Assert.NotNull(zip.GetEntry("xl/worksheets/sheet4.xml"));
     }
 
     [Fact]

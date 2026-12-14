@@ -508,6 +508,88 @@ public sealed class FinancialReportTests
         Assert.Equal(-331_200m, summary.EstimatedNetProfit);
     }
 
+    [Fact]
+    public void QuarterAndYearPeriodsResolveVietnamBoundariesAndScaleFixedCost()
+    {
+        Assert.True(FinancialReportPeriod.TryResolve(2026, month: null, quarter: 4, periodType: null, out var q4));
+        Assert.NotNull(q4);
+        Assert.Equal(FinancialReportPeriod.TypeQuarter, q4.PeriodType);
+        Assert.Equal(4, q4.Quarter);
+        Assert.Equal(3, q4.MonthCount);
+        Assert.Equal(new DateTimeOffset(2026, 9, 30, 17, 0, 0, TimeSpan.Zero), q4.StartUtc);
+        Assert.Equal(new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero), q4.EndUtc);
+        Assert.Equal(3, q4.GetMonthSubPeriods().Count);
+
+        Assert.True(FinancialReportPeriod.TryResolve(2026, month: null, quarter: null, periodType: "YEAR", out var y2026));
+        Assert.NotNull(y2026);
+        Assert.Equal(FinancialReportPeriod.TypeYear, y2026.PeriodType);
+        Assert.Equal(12, y2026.MonthCount);
+        Assert.Equal(new DateTimeOffset(2025, 12, 31, 17, 0, 0, TimeSpan.Zero), y2026.StartUtc);
+        Assert.Equal(new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero), y2026.EndUtc);
+        Assert.Equal(12, y2026.GetMonthSubPeriods().Count);
+
+        // Reject conflicting month + quarter
+        Assert.False(FinancialReportPeriod.TryResolve(2026, month: 10, quarter: 4, periodType: null, out _));
+
+        // Year fixed cost = 12 * 1,940,000 = 23,280,000
+        var yearlyCosts = FinancialReportCalculator.CalculateOperatingCosts(
+            [],
+            netRevenue: 0m,
+            cancellationRetention: 0m,
+            pricingConfigVersion: 1,
+            pricingConfigSource: "DATABASE",
+            config: new SurveyPricingEstimateOptions(),
+            monthCount: 12);
+        Assert.Equal(23_280_000m, yearlyCosts.MonthlyFixedCost);
+        Assert.Equal(12, yearlyCosts.PeriodMonthCount);
+        Assert.Equal(1_940_000m, yearlyCosts.FixedCostPerMonth);
+    }
+
+    [Fact]
+    public void MonthlyBreakdownSumsMatchQuarterTotalsAcrossMultipleMonths()
+    {
+        var orderOct = Guid.CreateVersion7();
+        var orderNov = Guid.CreateVersion7();
+        var octRows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { order_number = "SO-OCT", scope = "V3", final_price = 2_550_000, status = "COMPLETED", created_at = "2026-10-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 2_550_000, published_at = "2026-10-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(4, "survey_funding_receipts", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 2_550_000, received_at = "2026-10-10T03:00:00Z" }), false)
+        };
+        var novRows = new[]
+        {
+            new FinancialHistoryRow(5, "survey_orders", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-NOV", scope = "V3", final_price = 5_500_000, status = "COMPLETED", created_at = "2026-11-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(6, "order_commercial_snapshots", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 400_000, distance_km = 60 }), false),
+            new FinancialHistoryRow(7, "original_service_publication", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 5_500_000, published_at = "2026-11-12T03:00:00Z" }), false),
+            new FinancialHistoryRow(8, "survey_funding_receipts", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 5_500_000, received_at = "2026-11-12T03:00:00Z" }), false)
+        };
+
+        var q4 = FinancialReportPeriod.CreateQuarter(2026, 4);
+        var config = new SurveyPricingEstimateOptions();
+        var grouped = new[] { octRows, novRows };
+
+        var breakdown = FinancialReportCalculator.CalculateMonthlyBreakdown(
+            grouped, q4, q4.EndUtc, Coverage, service: null, pricingConfigVersion: 1, pricingConfigSource: "DATABASE", config);
+
+        Assert.Equal(3, breakdown.Count);
+        Assert.Equal(10, breakdown[0].Month);
+        Assert.Equal(2_550_000m, breakdown[0].NetRevenue);
+        Assert.Equal(11, breakdown[1].Month);
+        Assert.Equal(5_500_000m, breakdown[1].NetRevenue);
+        Assert.Equal(12, breakdown[2].Month);
+        Assert.Equal(0m, breakdown[2].NetRevenue);
+
+        Assert.Equal(8_050_000m, breakdown.Sum(x => x.NetRevenue));
+        Assert.Equal(8_050_000m, breakdown.Sum(x => x.NetCash));
+        Assert.Equal(5_820_000m, breakdown.Sum(x => x.MonthlyFixedCost));
+        Assert.Equal(765_000m, breakdown.Sum(x => x.EstimatedManagerCommission));
+        Assert.Equal(550_000m, breakdown.Sum(x => x.EstimatedTravelAndLocalAllowance));
+        Assert.Equal(90_000m, breakdown.Sum(x => x.EstimatedReflightReserve));
+        Assert.Equal(7_225_000m, breakdown.Sum(x => x.TotalOperatingCosts));
+        Assert.Equal(825_000m, breakdown.Sum(x => x.EstimatedNetProfit));
+    }
+
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>
         FinancialReportCalculator.Calculate(rows.ToArray(), FinancialReportPeriod.Create(2026, 11), Coverage)!;
     private static List<FinancialHistoryRow> BaseRows() =>

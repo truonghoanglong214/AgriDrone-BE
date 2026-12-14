@@ -28,7 +28,7 @@ public sealed class V3SystemAdminSurveyOrdersController(
     IManagerFlightDeadlineOverrunCoordinator overrunCoordinator,
     ICaptureFieldCheckinCoordinator fieldCheckinCoordinator) : ControllerBase
 {
-    /// <summary>Lấy danh sách đơn khảo sát V3 toàn hệ thống (hỗ trợ lọc theo orderId, orderNumber, status, tenantId, farmId, serviceCode).</summary>
+    /// <summary>Lấy danh sách đơn khảo sát V3 toàn hệ thống (hỗ trợ lọc theo orderId, orderNumber, status, tenantId, farmId, serviceCode, và thời gian year/month/quarter theo múi giờ VN).</summary>
     [HttpGet]
     [ProducesResponseType<PagedResult<V3SystemAdminSurveyOrderItem>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -43,6 +43,9 @@ public sealed class V3SystemAdminSurveyOrdersController(
         [FromQuery] Guid? tenantId = null,
         [FromQuery] Guid? farmId = null,
         [FromQuery] string? serviceCode = null,
+        [FromQuery] int? year = null,
+        [FromQuery] int? month = null,
+        [FromQuery] int? quarter = null,
         CancellationToken cancellationToken = default)
     {
         var result = await sender.Send(
@@ -54,7 +57,10 @@ public sealed class V3SystemAdminSurveyOrdersController(
                 status,
                 tenantId,
                 farmId,
-                serviceCode),
+                serviceCode,
+                year,
+                month,
+                quarter),
             cancellationToken);
         return result.ToHttpResult(HttpContext, page => Results.Ok(page));
     }

@@ -175,6 +175,10 @@ internal sealed class V3SystemAdminSurveyOrderQueries(
             scopedOrders = scopedOrders.Where(order => order.TenantId == filter.TenantId.Value);
         if (filter.FarmId.HasValue)
             scopedOrders = scopedOrders.Where(order => order.FarmId == filter.FarmId.Value);
+        if (filter.CreatedFromUtc.HasValue)
+            scopedOrders = scopedOrders.Where(order => order.CreatedAt >= filter.CreatedFromUtc.Value);
+        if (filter.CreatedToExclusiveUtc.HasValue)
+            scopedOrders = scopedOrders.Where(order => order.CreatedAt < filter.CreatedToExclusiveUtc.Value);
 
         var tenants = context.Set<Tenant>().AsNoTracking();
         var farms = context.Set<Farm>().AsNoTracking();

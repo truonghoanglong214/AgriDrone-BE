@@ -153,8 +153,10 @@ internal static class FinancialReportCalculator
         decimal cancellationRetention,
         int pricingConfigVersion,
         string pricingConfigSource,
-        SurveyPricingEstimateOptions config)
+        SurveyPricingEstimateOptions config,
+        int monthCount = 1)
     {
+        var normalizedMonthCount = Math.Max(1, monthCount);
         var publishedLines = lines.Where(x => x.PublishedInPeriod).ToArray();
         var publishedFlightCount = publishedLines.Sum(x =>
             string.Equals(x.Service, "COMBO", StringComparison.OrdinalIgnoreCase) ? 2 : 1);
@@ -170,9 +172,10 @@ internal static class FinancialReportCalculator
         var estimatedTravelAndLocalAllowance = publishedTravelFees +
             (localPublishedOrderCount * config.LocalCarFuelAllowance);
         var estimatedReflightReserve = publishedFlightCount * config.ReflightReservePerFlight;
-        var monthlyFixedCost = config.MonthlyFixedCost;
+        var fixedCostPerMonth = config.MonthlyFixedCost;
+        var periodFixedCost = fixedCostPerMonth * normalizedMonthCount;
 
-        var totalOperatingCosts = monthlyFixedCost +
+        var totalOperatingCosts = periodFixedCost +
             estimatedManagerCommission +
             estimatedTravelAndLocalAllowance +
             estimatedReflightReserve;
@@ -185,7 +188,7 @@ internal static class FinancialReportCalculator
         return new MonthlyOperatingCostSummary(
             PricingConfigVersion: pricingConfigVersion,
             PricingConfigSource: pricingConfigSource,
-            MonthlyFixedCost: monthlyFixedCost,
+            MonthlyFixedCost: periodFixedCost,
             ManagerCommissionRate: config.ManagerCommissionRate,
             LocalCarFuelAllowance: config.LocalCarFuelAllowance,
             ReflightReservePerFlight: config.ReflightReservePerFlight,
@@ -198,7 +201,74 @@ internal static class FinancialReportCalculator
             EstimatedReflightReserve: estimatedReflightReserve,
             TotalOperatingCosts: totalOperatingCosts,
             EstimatedNetProfit: estimatedNetProfit,
-            EstimatedNetProfitMarginPercent: marginPercent);
+            EstimatedNetProfitMarginPercent: marginPercent,
+            PeriodMonthCount: normalizedMonthCount,
+            FixedCostPerMonth: fixedCostPerMonth);
+    }
+
+    public static IReadOnlyList<FinancialReportMonthlyBreakdownItem> CalculateMonthlyBreakdown(
+        IReadOnlyList<FinancialHistoryRow[]> groupedOrderRows,
+        FinancialReportPeriod period,
+        DateTimeOffset now,
+        DateTimeOffset coverage,
+        string? service,
+        int pricingConfigVersion,
+        string pricingConfigSource,
+        SurveyPricingEstimateOptions config)
+    {
+        var subPeriods = period.GetMonthSubPeriods();
+        var items = new List<FinancialReportMonthlyBreakdownItem>(subPeriods.Count);
+
+        foreach (var monthPeriod in subPeriods)
+        {
+            var monthCutoff = monthPeriod.EndUtc < now ? monthPeriod.EndUtc : now;
+            var monthActivity = monthPeriod with { EndUtc = monthCutoff };
+            var monthLines = groupedOrderRows
+                .Select(orderRows => Calculate(orderRows, monthActivity, coverage))
+                .Where(x => x is not null)
+                .Select(x => x!)
+                .Where(x => service is null || x.Service == service)
+                .ToArray();
+
+            var publishedServiceValue = monthLines.Sum(x => x.PublishedServiceValue);
+            var completedRefunds = monthLines.Sum(x => x.CompletedRefunds);
+            var netRevenue = publishedServiceValue - completedRefunds;
+            var cashReceipts = monthLines.Sum(x => x.CashReceipts);
+            var cashRefunds = monthLines.Sum(x => x.CashRefunds);
+            var netCash = cashReceipts - cashRefunds;
+            var cancellationRetention = monthLines.Sum(x => x.CancellationRetention);
+            var publishedOrders = monthLines.Count(x => x.PublishedInPeriod);
+
+            var costs = CalculateOperatingCosts(
+                monthLines,
+                netRevenue,
+                cancellationRetention,
+                pricingConfigVersion,
+                pricingConfigSource,
+                config,
+                monthCount: 1);
+
+            items.Add(new FinancialReportMonthlyBreakdownItem(
+                Year: monthPeriod.Year,
+                Month: monthPeriod.Month ?? 1,
+                PublishedOrders: publishedOrders,
+                PublishedServiceValue: publishedServiceValue,
+                CompletedRefunds: completedRefunds,
+                NetRevenue: netRevenue,
+                CashReceipts: cashReceipts,
+                CashRefunds: cashRefunds,
+                NetCash: netCash,
+                CancellationRetention: cancellationRetention,
+                MonthlyFixedCost: costs.MonthlyFixedCost,
+                EstimatedManagerCommission: costs.EstimatedManagerCommission,
+                EstimatedTravelAndLocalAllowance: costs.EstimatedTravelAndLocalAllowance,
+                EstimatedReflightReserve: costs.EstimatedReflightReserve,
+                TotalOperatingCosts: costs.TotalOperatingCosts,
+                EstimatedNetProfit: costs.EstimatedNetProfit,
+                EstimatedNetProfitMarginPercent: costs.EstimatedNetProfitMarginPercent));
+        }
+
+        return items;
     }
 
     private static decimal ReconciledReversalCash(FinancialHistoryRow reversal) =>

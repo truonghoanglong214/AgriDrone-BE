@@ -15,9 +15,15 @@ internal sealed class MonthlyFinancialReportQuery(
     IAuditWriter audit,
     IOptions<SurveyPricingEstimateOptions>? fallbackPricingOptions = null) : IMonthlyFinancialReportQuery
 {
-    public async Task<MonthlyFinancialReport> GetAsync(int year, int month, string? service, CancellationToken cancellationToken)
+    public Task<MonthlyFinancialReport> GetAsync(int year, int month, string? service, CancellationToken cancellationToken) =>
+        GetByPeriodAsync(FinancialReportPeriod.Create(year, month), service, cancellationToken);
+
+    public async Task<MonthlyFinancialReport> GetByPeriodAsync(
+        FinancialReportPeriod period,
+        string? service,
+        CancellationToken cancellationToken)
     {
-        var period = FinancialReportPeriod.Create(year, month);
+        ArgumentNullException.ThrowIfNull(period);
         var now = DateTimeOffset.UtcNow;
         var cutoff = period.EndUtc < now ? period.EndUtc : now;
         var activityPeriod = period with { EndUtc = cutoff };
@@ -109,20 +115,40 @@ internal sealed class MonthlyFinancialReportQuery(
                 }
             }
             var available = coverage ?? throw new InvalidOperationException("Financial report coverage is not initialized.");
-            var lines = rows.GroupBy(x => x.OrderId)
-                .Select(group => FinancialReportCalculator.Calculate(group.ToArray(), activityPeriod, available))
+            var groupedRows = rows.GroupBy(x => x.OrderId).Select(g => g.ToArray()).ToArray();
+            var lines = groupedRows
+                .Select(group => FinancialReportCalculator.Calculate(group, activityPeriod, available))
                 .Where(x => x is not null).Select(x => x!)
                 .Where(x => service is null || x.Service == service)
                 .OrderBy(x => x.OrderNumber, StringComparer.Ordinal).ThenBy(x => x.OrderId).ToArray();
-            var report = new MonthlyFinancialReport(year, month, service, "BR-FIN-v3.2", period.StartUtc, period.EndUtc, now,
-                available, period.StartUtc >= available && lines.All(x => !x.NeedsReconciliation), lines);
-            return await AttachOperatingCostsAsync(report, cancellationToken);
+            var report = new MonthlyFinancialReport(
+                period.Year,
+                period.Month ?? 0,
+                service,
+                "BR-FIN-v3.2",
+                period.StartUtc,
+                period.EndUtc,
+                now,
+                available,
+                period.StartUtc >= available && lines.All(x => !x.NeedsReconciliation),
+                lines)
+            {
+                PeriodType = period.PeriodType,
+                Quarter = period.Quarter,
+                MonthCount = period.MonthCount
+            };
+            return await AttachOperatingCostsAndBreakdownAsync(report, groupedRows, period, now, available, service, cancellationToken);
         }
         finally { if (close) await connection.CloseAsync(); }
     }
 
-    private async Task<MonthlyFinancialReport> AttachOperatingCostsAsync(
+    private async Task<MonthlyFinancialReport> AttachOperatingCostsAndBreakdownAsync(
         MonthlyFinancialReport report,
+        IReadOnlyList<FinancialHistoryRow[]> groupedRows,
+        FinancialReportPeriod period,
+        DateTimeOffset now,
+        DateTimeOffset coverage,
+        string? service,
         CancellationToken cancellationToken)
     {
         var activePricingConfig = await db.SurveyPricingConfigs
@@ -134,20 +160,39 @@ internal sealed class MonthlyFinancialReportQuery(
             ? SurveyPricingConfigResponse.ToEstimateOptions(activePricingConfig)
             : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
 
+        var configVersion = activePricingConfig?.VersionNumber ?? 0;
+        var configSource = activePricingConfig is not null ? "DATABASE" : "DEFAULT_CONFIG";
+
         var operatingCosts = FinancialReportCalculator.CalculateOperatingCosts(
             report.Lines,
             report.NetRevenue,
             report.CancellationRetention,
-            pricingConfigVersion: activePricingConfig?.VersionNumber ?? 0,
-            pricingConfigSource: activePricingConfig is not null ? "DATABASE" : "DEFAULT_CONFIG",
-            config: effectiveOptions);
+            pricingConfigVersion: configVersion,
+            pricingConfigSource: configSource,
+            config: effectiveOptions,
+            monthCount: period.MonthCount);
 
-        return report with { OperatingCosts = operatingCosts };
+        var monthlyBreakdown = FinancialReportCalculator.CalculateMonthlyBreakdown(
+            groupedRows,
+            period,
+            now,
+            coverage,
+            service,
+            configVersion,
+            configSource,
+            effectiveOptions);
+
+        return report with
+        {
+            OperatingCosts = operatingCosts,
+            MonthlyBreakdown = monthlyBreakdown
+        };
     }
 
     public async Task AuditExportAsync(MonthlyFinancialReport report, Guid actorId, Guid correlationId, CancellationToken cancellationToken)
     {
-        using var data = JsonSerializer.SerializeToDocument(new { report.Year, report.Month, report.Service, report.SnapshotId,
+        using var data = JsonSerializer.SerializeToDocument(new { report.Year, report.Month, report.PeriodType, report.Quarter,
+            report.Service, report.SnapshotId,
             report.FormulaVersion, report.ReportFingerprint, report.AsOfUtc, report.GeneratedAt,
             report.HistoricalBalancesComplete, report.PublishedServiceValue, report.NetRevenue,
             report.NetServiceRevenue, report.NetCash,

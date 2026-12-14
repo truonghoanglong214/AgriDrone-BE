@@ -21,7 +21,9 @@ public sealed record V3SystemAdminSurveyOrderFilter(
     SurveyOrderStatus? Status = null,
     Guid? TenantId = null,
     Guid? FarmId = null,
-    string? ServiceCode = null);
+    string? ServiceCode = null,
+    DateTimeOffset? CreatedFromUtc = null,
+    DateTimeOffset? CreatedToExclusiveUtc = null);
 
 public sealed record V3SystemAdminSurveyOrderItem(
     Guid SurveyOrderId,

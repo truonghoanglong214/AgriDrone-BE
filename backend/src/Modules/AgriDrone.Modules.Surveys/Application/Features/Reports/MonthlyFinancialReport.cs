@@ -10,11 +10,15 @@ public sealed record MonthlyFinancialReport(
 {
     public Guid? SnapshotId { get; init; }
     public DateTimeOffset? SnapshotExpiresAt { get; init; }
+    public string PeriodType { get; init; } = FinancialReportPeriod.TypeMonth;
+    public int? Quarter { get; init; }
+    public int MonthCount { get; init; } = 1;
     public MonthlyOperatingCostSummary? OperatingCosts { get; init; }
+    public IReadOnlyList<FinancialReportMonthlyBreakdownItem>? MonthlyBreakdown { get; init; }
     public DateTimeOffset AsOfUtc => GeneratedAt < EndUtc ? GeneratedAt : EndUtc;
     public string ReportFingerprint => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
-        Year, Month, Service, FormulaVersion, StartUtc, EndUtc, AsOfUtc, HistoryAvailableFrom,
+        Year, Month, PeriodType, Quarter, Service, FormulaVersion, StartUtc, EndUtc, AsOfUtc, HistoryAvailableFrom,
         HistoricalBalancesComplete, Lines
     })));
     public decimal PendingPayments => Lines.Sum(x => x.PendingPayments);
@@ -53,6 +57,27 @@ public sealed record MonthlyOperatingCostSummary(
     int LocalPublishedOrderCount,
     decimal PublishedTravelFees,
     decimal PureServiceNetRevenue,
+    decimal EstimatedManagerCommission,
+    decimal EstimatedTravelAndLocalAllowance,
+    decimal EstimatedReflightReserve,
+    decimal TotalOperatingCosts,
+    decimal EstimatedNetProfit,
+    decimal? EstimatedNetProfitMarginPercent,
+    int PeriodMonthCount = 1,
+    decimal FixedCostPerMonth = 0m);
+
+public sealed record FinancialReportMonthlyBreakdownItem(
+    int Year,
+    int Month,
+    int PublishedOrders,
+    decimal PublishedServiceValue,
+    decimal CompletedRefunds,
+    decimal NetRevenue,
+    decimal CashReceipts,
+    decimal CashRefunds,
+    decimal NetCash,
+    decimal CancellationRetention,
+    decimal MonthlyFixedCost,
     decimal EstimatedManagerCommission,
     decimal EstimatedTravelAndLocalAllowance,
     decimal EstimatedReflightReserve,

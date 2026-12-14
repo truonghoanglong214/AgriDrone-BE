@@ -2,6 +2,7 @@ using AgriDrone.Modules.Surveys.Application.Abstractions.Invoices;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Invoices.GetTenantOwnerSurveyOrderInvoice;
+using AgriDrone.Modules.Surveys.Application.Features.Reports;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Pagination;
@@ -18,7 +19,10 @@ public sealed record GetV3SystemAdminOrdersQuery(
     SurveyOrderStatus? Status,
     Guid? TenantId,
     Guid? FarmId,
-    string? ServiceCode)
+    string? ServiceCode,
+    int? Year = null,
+    int? Month = null,
+    int? Quarter = null)
     : IRequest<Result<PagedResult<V3SystemAdminSurveyOrderItem>>>;
 
 public sealed record GetV3SystemAdminOrderQuery(Guid SurveyOrderId)
@@ -50,6 +54,15 @@ internal sealed class GetV3SystemAdminOrdersQueryValidator : AbstractValidator<G
                 return normalized is "MAP" or "COMBO";
             })
             .WithMessage("ServiceCode must be MAP or COMBO.");
+        RuleFor(query => query)
+            .Must(query =>
+            {
+                if (!query.Year.HasValue && !query.Month.HasValue && !query.Quarter.HasValue)
+                    return true;
+                return query.Year.HasValue &&
+                    FinancialReportPeriod.TryResolve(query.Year.Value, query.Month, query.Quarter, periodType: null, out _);
+            })
+            .WithMessage("Invalid year/month/quarter filter. Provide year (2000-9998) with optional month (1-12) or quarter (1-4), not both.");
     }
 }
 
@@ -87,6 +100,12 @@ internal sealed class GetV3SystemAdminOrdersQueryHandler(
             ? null
             : request.OrderNumber.Trim();
 
+        FinancialReportPeriod? period = null;
+        if (request.Year.HasValue)
+        {
+            FinancialReportPeriod.TryResolve(request.Year.Value, request.Month, request.Quarter, periodType: null, out period);
+        }
+
         var page = await queries.GetPageAsync(
             new V3SystemAdminSurveyOrderFilter(
                 OrderId: request.OrderId,
@@ -94,7 +113,9 @@ internal sealed class GetV3SystemAdminOrdersQueryHandler(
                 Status: request.Status,
                 TenantId: request.TenantId,
                 FarmId: request.FarmId,
-                ServiceCode: normalizedServiceCode),
+                ServiceCode: normalizedServiceCode,
+                CreatedFromUtc: period?.StartUtc,
+                CreatedToExclusiveUtc: period?.EndUtc),
             new PagedRequest(request.PageNumber, request.PageSize),
             cancellationToken);
         return Result.Success(page);
