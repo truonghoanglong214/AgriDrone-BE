@@ -164,58 +164,80 @@ internal static class RevenueWorkbook
 
         if (report.OperatingCosts is { } costs)
         {
+            var isServiceFiltered = !string.IsNullOrWhiteSpace(report.Service);
+            var usesMultiConfig = costs.UsesMultipleConfigVersions;
             var commissionPercent = (costs.ManagerCommissionRate * 100m).ToString("0.##", CultureInfo.InvariantCulture);
-            var configLabel = costs.PricingConfigVersion > 0
-                ? $"cấu hình v{costs.PricingConfigVersion}"
-                : "cấu hình mặc định";
+            var configLabel = usesMultiConfig
+                ? "cấu hình từng tháng"
+                : costs.PricingConfigVersion > 0
+                    ? $"cấu hình v{costs.PricingConfigVersion}"
+                    : "cấu hình mặc định";
             var marginNote = costs.EstimatedNetProfitMarginPercent is decimal margin
                 ? $" (Biên lợi nhuận ước tính: {margin.ToString("0.#", CultureInfo.InvariantCulture)}%)"
                 : string.Empty;
 
-            var fixedMetricTitle = costs.PeriodMonthCount > 1
-                ? $"Định phí cố định ({costs.PeriodMonthCount} tháng)"
-                : "Định phí cố định tháng";
-            var fixedPerMonth = costs.FixedCostPerMonth > 0m
-                ? costs.FixedCostPerMonth
-                : costs.MonthlyFixedCost / Math.Max(1, costs.PeriodMonthCount);
-            var fixedDescription = costs.PeriodMonthCount > 1
-                ? $"Hạ tầng, khấu hao thiết bị & phần mềm ({costs.PeriodMonthCount} tháng × {FormatMoney(fixedPerMonth)}đ theo {configLabel})"
-                : $"Hạ tầng, khấu hao thiết bị & phần mềm theo {configLabel}";
+            if (!isServiceFiltered)
+            {
+                var fixedMetricTitle = costs.PeriodMonthCount > 1
+                    ? $"Định phí cố định ({costs.PeriodMonthCount} tháng)"
+                    : "Định phí cố định tháng";
+                var fixedPerMonth = costs.FixedCostPerMonth > 0m
+                    ? costs.FixedCostPerMonth
+                    : costs.MonthlyFixedCost / Math.Max(1, costs.PeriodMonthCount);
+                var fixedDescription = usesMultiConfig
+                    ? $"Hạ tầng, khấu hao thiết bị & phần mềm ({costs.PeriodMonthCount} tháng hoạt động, theo cấu hình từng tháng)"
+                    : costs.PeriodMonthCount > 1
+                        ? $"Hạ tầng, khấu hao thiết bị & phần mềm ({costs.PeriodMonthCount} tháng × {FormatMoney(fixedPerMonth)}đ theo {configLabel})"
+                        : costs.PeriodMonthCount == 0
+                            ? "Chưa phát sinh tháng hoạt động trong kỳ báo cáo"
+                            : $"Hạ tầng, khấu hao thiết bị & phần mềm theo {configLabel}";
+
+                summaryRows.Add((
+                    "5. Chi phí & Lãi/lỗ",
+                    fixedMetricTitle,
+                    fixedDescription,
+                    NegateIfPositive(costs.MonthlyFixedCost),
+                    false));
+            }
 
             summaryRows.Add((
                 "5. Chi phí & Lãi/lỗ",
-                fixedMetricTitle,
-                fixedDescription,
-                NegateIfPositive(costs.MonthlyFixedCost),
-                false));
-            summaryRows.Add((
-                "5. Chi phí & Lãi/lỗ",
-                $"Tiền công Manager ước tính ({commissionPercent}%)",
-                $"Tính {commissionPercent}% trên doanh thu dịch vụ thuần {FormatMoney(costs.PureServiceNetRevenue)}đ (không gồm phí di chuyển)",
+                usesMultiConfig ? "Tiền công Manager ước tính" : $"Tiền công Manager ước tính ({commissionPercent}%)",
+                usesMultiConfig
+                    ? $"Tính theo cấu hình từng tháng trên doanh thu dịch vụ thuần {FormatMoney(costs.PureServiceNetRevenue)}đ (không gồm phí di chuyển)"
+                    : $"Tính {commissionPercent}% trên doanh thu dịch vụ thuần {FormatMoney(costs.PureServiceNetRevenue)}đ (không gồm phí di chuyển)",
                 NegateIfPositive(costs.EstimatedManagerCommission),
                 false));
             summaryRows.Add((
                 "5. Chi phí & Lãi/lỗ",
                 "Chi phí di chuyển & xăng nội khu",
-                $"Phí di chuyển T(d) ({FormatMoney(costs.PublishedTravelFees)}đ) + xăng nội khu ({costs.LocalPublishedOrderCount} đơn × {FormatMoney(costs.LocalCarFuelAllowance)}đ)",
+                usesMultiConfig
+                    ? $"Phí di chuyển T(d) ({FormatMoney(costs.PublishedTravelFees)}đ) + xăng nội khu ({costs.LocalPublishedOrderCount} đơn, theo cấu hình từng tháng)"
+                    : $"Phí di chuyển T(d) ({FormatMoney(costs.PublishedTravelFees)}đ) + xăng nội khu ({costs.LocalPublishedOrderCount} đơn × {FormatMoney(costs.LocalCarFuelAllowance)}đ)",
                 NegateIfPositive(costs.EstimatedTravelAndLocalAllowance),
                 false));
             summaryRows.Add((
                 "5. Chi phí & Lãi/lỗ",
                 $"Dự phòng bay lại ({costs.PublishedFlightCount} lượt)",
-                $"Tính {FormatMoney(costs.ReflightReservePerFlight)}đ / lượt bay (MAP = 1 lượt, COMBO = 2 lượt)",
+                usesMultiConfig
+                    ? "Tính theo cấu hình từng tháng (MAP = 1 lượt, COMBO = 2 lượt)"
+                    : $"Tính {FormatMoney(costs.ReflightReservePerFlight)}đ / lượt bay (MAP = 1 lượt, COMBO = 2 lượt)",
                 NegateIfPositive(costs.EstimatedReflightReserve),
                 false));
             summaryRows.Add((
                 "5. Chi phí & Lãi/lỗ",
-                "Tổng chi phí vận hành ước tính",
-                "Tổng định phí, tiền công Manager, chi phí di chuyển và dự phòng bay lại",
+                isServiceFiltered ? "Tổng chi phí trực tiếp ước tính" : "Tổng chi phí vận hành ước tính",
+                isServiceFiltered
+                    ? "Tổng tiền công Manager, chi phí di chuyển và dự phòng bay lại (chưa gồm định phí chung)"
+                    : "Tổng định phí, tiền công Manager, chi phí di chuyển và dự phòng bay lại",
                 NegateIfPositive(costs.TotalOperatingCosts),
                 true));
             summaryRows.Add((
                 "5. Chi phí & Lãi/lỗ",
-                "Lợi nhuận ròng ước tính",
-                $"Tính bằng: Doanh thu thuần + Phí giữ lại hủy đơn − Tổng chi phí vận hành{marginNote}",
+                isServiceFiltered ? "Lãi trước định phí" : "Lợi nhuận ròng ước tính",
+                isServiceFiltered
+                    ? $"Tính bằng: Doanh thu thuần + Phí giữ lại hủy đơn − Tổng chi phí trực tiếp{marginNote}"
+                    : $"Tính bằng: Doanh thu thuần + Phí giữ lại hủy đơn − Tổng chi phí vận hành{marginNote}",
                 costs.EstimatedNetProfit,
                 true));
         }
@@ -390,19 +412,23 @@ internal static class RevenueWorkbook
     private static void WriteMonthlyBreakdownSheet(ZipArchive zip, MonthlyFinancialReport report)
     {
         var items = report.MonthlyBreakdown ?? [];
+        var isServiceFiltered = !string.IsNullOrWhiteSpace(report.Service);
         using var output = zip.CreateEntry("xl/worksheets/sheet4.xml").Open();
         using var xml = CreateXmlWriter(output);
 
         xml.WriteStartElement("worksheet", Ns);
         WriteFrozenPane(xml, xSplit: 1, ySplit: 4, topLeftCell: "B5");
-        WriteColumns(xml, [13d, 11d, 17d, 15d, 17d, 16d, 15d, 16d, 15d, 16d, 16d, 17d, 15d, 17d, 18d]);
+        WriteColumns(xml, isServiceFiltered
+            ? [13d, 11d, 17d, 15d, 17d, 16d, 15d, 16d, 15d, 16d, 17d, 15d, 17d, 18d]
+            : [13d, 11d, 17d, 15d, 17d, 16d, 15d, 16d, 15d, 16d, 16d, 17d, 15d, 17d, 18d]);
         xml.WriteStartElement("sheetData");
 
         var (periodTitleUpper, _) = FormatPeriodLabels(report);
         WriteRow(xml, 1, 24, [new($"TỔNG HỢP DOANH THU, DÒNG TIỀN, CHI PHÍ & LÃI/LỖ THEO TỪNG THÁNG ({periodTitleUpper})", StyleTitle)]);
         WriteRow(xml, 2, 18, [new("Đơn vị tính: VNĐ (Múi giờ UTC+7)", StyleNotePlain)]);
 
-        WriteRow(xml, 4, 26, [
+        var headerCells = new List<CellSpec>
+        {
             new("Tháng", StyleHeaderCenter),
             new("Đơn công bố", StyleHeaderCenter),
             new("Giá trị DV công bố", StyleHeaderCenter),
@@ -411,19 +437,25 @@ internal static class RevenueWorkbook
             new("Tiền thực thu", StyleHeaderCenter),
             new("Tiền thực hoàn", StyleHeaderCenter),
             new("Dòng tiền thuần", StyleHeaderCenter),
-            new("Giữ phí hủy", StyleHeaderCenter),
-            new("Định phí tháng", StyleHeaderCenter),
-            new("Công Manager", StyleHeaderCenter),
-            new("Di chuyển & xăng", StyleHeaderCenter),
-            new("Dự phòng bay lại", StyleHeaderCenter),
-            new("Tổng chi phí", StyleHeaderCenter),
-            new("Lợi nhuận ròng", StyleHeaderCenter)
-        ]);
+            new("Giữ phí hủy", StyleHeaderCenter)
+        };
+        if (!isServiceFiltered)
+        {
+            headerCells.Add(new("Định phí tháng", StyleHeaderCenter));
+        }
+
+        headerCells.Add(new("Công Manager", StyleHeaderCenter));
+        headerCells.Add(new("Di chuyển & xăng", StyleHeaderCenter));
+        headerCells.Add(new("Dự phòng bay lại", StyleHeaderCenter));
+        headerCells.Add(new(isServiceFiltered ? "Tổng chi phí trực tiếp" : "Tổng chi phí", StyleHeaderCenter));
+        headerCells.Add(new(isServiceFiltered ? "Lãi trước định phí" : "Lợi nhuận ròng", StyleHeaderCenter));
+        WriteRow(xml, 4, 26, headerCells.ToArray());
 
         var rowIndex = 5;
         foreach (var item in items)
         {
-            WriteRow(xml, rowIndex++, 21, [
+            var rowCells = new List<CellSpec>
+            {
                 new($"{item.Month:D2}/{item.Year:D4}", StyleTextCenter),
                 new(item.PublishedOrders, StyleNumber),
                 new(item.PublishedServiceValue, StyleNumber),
@@ -432,18 +464,24 @@ internal static class RevenueWorkbook
                 new(item.CashReceipts, StyleNumber),
                 new(NegateIfPositive(item.CashRefunds), StyleNumber),
                 new(item.NetCash, StyleNumberBold),
-                new(item.CancellationRetention, StyleNumber),
-                new(NegateIfPositive(item.MonthlyFixedCost), StyleNumber),
-                new(NegateIfPositive(item.EstimatedManagerCommission), StyleNumber),
-                new(NegateIfPositive(item.EstimatedTravelAndLocalAllowance), StyleNumber),
-                new(NegateIfPositive(item.EstimatedReflightReserve), StyleNumber),
-                new(NegateIfPositive(item.TotalOperatingCosts), StyleNumberBold),
-                new(item.EstimatedNetProfit, StyleNumberBold)
-            ]);
+                new(item.CancellationRetention, StyleNumber)
+            };
+            if (!isServiceFiltered)
+            {
+                rowCells.Add(new(NegateIfPositive(item.MonthlyFixedCost), StyleNumber));
+            }
+
+            rowCells.Add(new(NegateIfPositive(item.EstimatedManagerCommission), StyleNumber));
+            rowCells.Add(new(NegateIfPositive(item.EstimatedTravelAndLocalAllowance), StyleNumber));
+            rowCells.Add(new(NegateIfPositive(item.EstimatedReflightReserve), StyleNumber));
+            rowCells.Add(new(NegateIfPositive(item.TotalOperatingCosts), StyleNumberBold));
+            rowCells.Add(new(item.EstimatedNetProfit, StyleNumberBold));
+            WriteRow(xml, rowIndex++, 21, rowCells.ToArray());
         }
 
         var lastFilterRow = Math.Max(4, rowIndex - 1);
-        WriteRow(xml, rowIndex, 24, [
+        var totalCells = new List<CellSpec>
+        {
             new("TỔNG CỘNG", StyleTotalLabel),
             new(items.Sum(x => x.PublishedOrders), StyleTotalNumber),
             new(items.Sum(x => x.PublishedServiceValue), StyleTotalNumber),
@@ -452,17 +490,22 @@ internal static class RevenueWorkbook
             new(items.Sum(x => x.CashReceipts), StyleTotalNumber),
             new(NegateIfPositive(items.Sum(x => x.CashRefunds)), StyleTotalNumber),
             new(items.Sum(x => x.NetCash), StyleTotalNumber),
-            new(items.Sum(x => x.CancellationRetention), StyleTotalNumber),
-            new(NegateIfPositive(items.Sum(x => x.MonthlyFixedCost)), StyleTotalNumber),
-            new(NegateIfPositive(items.Sum(x => x.EstimatedManagerCommission)), StyleTotalNumber),
-            new(NegateIfPositive(items.Sum(x => x.EstimatedTravelAndLocalAllowance)), StyleTotalNumber),
-            new(NegateIfPositive(items.Sum(x => x.EstimatedReflightReserve)), StyleTotalNumber),
-            new(NegateIfPositive(items.Sum(x => x.TotalOperatingCosts)), StyleTotalNumber),
-            new(items.Sum(x => x.EstimatedNetProfit), StyleTotalNumber)
-        ]);
+            new(items.Sum(x => x.CancellationRetention), StyleTotalNumber)
+        };
+        if (!isServiceFiltered)
+        {
+            totalCells.Add(new(NegateIfPositive(items.Sum(x => x.MonthlyFixedCost)), StyleTotalNumber));
+        }
+
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.EstimatedManagerCommission)), StyleTotalNumber));
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.EstimatedTravelAndLocalAllowance)), StyleTotalNumber));
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.EstimatedReflightReserve)), StyleTotalNumber));
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.TotalOperatingCosts)), StyleTotalNumber));
+        totalCells.Add(new(items.Sum(x => x.EstimatedNetProfit), StyleTotalNumber));
+        WriteRow(xml, rowIndex, 24, totalCells.ToArray());
 
         xml.WriteEndElement();
-        WriteAutoFilter(xml, $"A4:O{lastFilterRow}");
+        WriteAutoFilter(xml, isServiceFiltered ? $"A4:N{lastFilterRow}" : $"A4:O{lastFilterRow}");
         xml.WriteEndElement();
     }
 

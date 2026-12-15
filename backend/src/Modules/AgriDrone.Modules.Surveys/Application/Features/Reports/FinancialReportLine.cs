@@ -27,8 +27,9 @@ public sealed record FinancialReportLine(
     public decimal ServiceFailureRefunds { get; init; }
     public decimal ComplaintRefunds { get; init; }
     public decimal UnclassifiedRefunds { get; init; }
-    public decimal CompletedRefunds =>
-        OverpaymentRefunds + CancellationRefunds + ServiceFailureRefunds + ComplaintRefunds + UnclassifiedRefunds;
-    public decimal FundingReversals => CashRefunds - CompletedRefunds;
+    /// <summary>Các khoản hoàn làm giảm doanh thu dịch vụ (khiếu nại chất lượng &amp; khoản hoàn chưa phân loại).</summary>
+    public decimal CompletedRefunds => ComplaintRefunds + UnclassifiedRefunds;
+    public decimal FundingReversals =>
+        CashRefunds - CompletedRefunds - OverpaymentRefunds - CancellationRefunds - ServiceFailureRefunds;
     public decimal NetRevenue => PublishedServiceValue - CompletedRefunds;
 }

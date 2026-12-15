@@ -51,9 +51,25 @@ internal sealed class MonthlyFinancialReportQuery(
                                 'farm_name', f.name,
                                 'farm_code', f.code,
                                 'service_name', ss.name,
+                                'verified_billable_pole_count', o.verified_billable_pole_count,
+                                'current_invoice_revision_id', COALESCE(rel.invoice_id, o.current_invoice_revision_id),
                                 'invoice_verified_billable_pole_count', inv.verified_billable_pole_count,
                                 'invoice_plant_health_pole_count', inv.plant_health_pole_count,
                                 'invoice_travel_fee', inv.travel_fee))
+                        WHEN h.source = 'order_commercial_snapshots' THEN
+                            h.data || jsonb_strip_nulls(jsonb_build_object(
+                                'price_per_pole', cs.price_per_pole,
+                                'mapping_price_per_pole', cs.mapping_price_per_pole,
+                                'plant_health_price_per_pole', cs.plant_health_price_per_pole,
+                                'travel_fee', cs.travel_fee,
+                                'distance_km', cs.distance_km))
+                        WHEN h.source = 'survey_funding_reversals' THEN
+                            h.data || jsonb_strip_nulls(jsonb_build_object(
+                                'cash_amount', rv.cash_amount,
+                                'funding_receipt_id', rv.funding_receipt_id))
+                        WHEN h.source = 'survey_funding_receipts' THEN
+                            h.data || jsonb_strip_nulls(jsonb_build_object(
+                                'requires_reconciliation', rc.requires_reconciliation))
                         ELSE h.data
                     END)::text,
                     h.is_deleted, c.started_at
@@ -76,10 +92,17 @@ internal sealed class MonthlyFinancialReportQuery(
                 LEFT JOIN farm.farms f ON f.id = o.farm_id AND f.tenant_id = o.tenant_id
                 LEFT JOIN survey.survey_requests sr ON h.source = 'survey_orders' AND sr.id = o.survey_request_id
                 LEFT JOIN survey.survey_services ss ON h.source = 'survey_orders' AND ss.id = o.survey_service_id
+                LEFT JOIN survey.order_commercial_snapshots cs
+                    ON h.source = 'order_commercial_snapshots' AND cs.survey_order_id = h.order_id
+                LEFT JOIN survey.survey_funding_reversals rv
+                    ON h.source = 'survey_funding_reversals' AND rv.id = h.source_id
+                LEFT JOIN survey.survey_funding_receipts rc
+                    ON h.source = 'survey_funding_receipts' AND rc.id = h.source_id
+                LEFT JOIN survey.v3_survey_releases rel
+                    ON h.source = 'survey_orders' AND rel.survey_order_id = h.order_id
                 LEFT JOIN survey.survey_invoice_revisions inv
                     ON h.source = 'survey_orders'
-                    AND (h.data->>'current_invoice_revision_id') IS NOT NULL
-                    AND inv.id = (h.data->>'current_invoice_revision_id')::uuid
+                    AND inv.id = COALESCE(rel.invoice_id, o.current_invoice_revision_id)
                 WHERE c.id = 1
 
                 UNION ALL
@@ -125,7 +148,7 @@ internal sealed class MonthlyFinancialReportQuery(
                 period.Year,
                 period.Month ?? 0,
                 service,
-                "BR-FIN-v3.2",
+                "BR-FIN-v3.3",
                 period.StartUtc,
                 period.EndUtc,
                 now,
@@ -151,36 +174,28 @@ internal sealed class MonthlyFinancialReportQuery(
         string? service,
         CancellationToken cancellationToken)
     {
-        var activePricingConfig = await db.SurveyPricingConfigs
+        var fallbackOptions = fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
+        var allConfigs = await db.SurveyPricingConfigs
             .AsNoTracking()
-            .OrderByDescending(x => x.VersionNumber)
-            .FirstOrDefaultAsync(cancellationToken);
+            .OrderBy(x => x.VersionNumber)
+            .ToListAsync(cancellationToken);
 
-        var effectiveOptions = activePricingConfig is not null
-            ? SurveyPricingConfigResponse.ToEstimateOptions(activePricingConfig)
-            : fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
+        var configHistory = allConfigs
+            .Select(c => new FinancialReportCalculator.PricingConfigHistoryEntry(
+                c.VersionNumber,
+                "DATABASE",
+                c.EffectiveFrom,
+                SurveyPricingConfigResponse.ToEstimateOptions(c)))
+            .ToArray();
 
-        var configVersion = activePricingConfig?.VersionNumber ?? 0;
-        var configSource = activePricingConfig is not null ? "DATABASE" : "DEFAULT_CONFIG";
-
-        var operatingCosts = FinancialReportCalculator.CalculateOperatingCosts(
-            report.Lines,
-            report.NetRevenue,
-            report.CancellationRetention,
-            pricingConfigVersion: configVersion,
-            pricingConfigSource: configSource,
-            config: effectiveOptions,
-            monthCount: period.MonthCount);
-
-        var monthlyBreakdown = FinancialReportCalculator.CalculateMonthlyBreakdown(
+        var (operatingCosts, monthlyBreakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
             groupedRows,
             period,
             now,
             coverage,
             service,
-            configVersion,
-            configSource,
-            effectiveOptions);
+            configHistory,
+            fallbackOptions);
 
         return report with
         {

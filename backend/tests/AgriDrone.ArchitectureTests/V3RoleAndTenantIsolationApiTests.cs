@@ -262,6 +262,33 @@ public sealed class V3RoleAndTenantIsolationApiTests
 
         using var zip = new ZipArchive(new MemoryStream(fileResult.FileContents), ZipArchiveMode.Read);
         Assert.NotNull(zip.GetEntry("xl/worksheets/sheet4.xml"));
+
+        // Verify service-filtered export omits fixed cost and uses "Lãi trước định phí"
+        var mapReport = quarterReport with
+        {
+            Service = "MAP",
+            OperatingCosts = quarterReport.OperatingCosts! with
+            {
+                MonthlyFixedCost = 0m,
+                PeriodMonthCount = 0,
+                UsesMultipleConfigVersions = true
+            }
+        };
+        var mapController = new V3SystemAdminRevenueReportsController(
+            new StubReportQuery(mapReport),
+            new InitializedAdminContext(),
+            snapshots);
+        var mapExportResult = await mapController.Export(2026, month: null, service: "MAP", snapshotId: null, quarter: 4, periodType: "QUARTER", cancellationToken: CancellationToken.None);
+        var mapFile = Assert.IsType<FileContentResult>(mapExportResult);
+        using var mapZip = new ZipArchive(new MemoryStream(mapFile.FileContents), ZipArchiveMode.Read);
+        using var s1 = mapZip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+        var s1Text = XDocument.Load(s1).ToString();
+        Assert.Contains("Lãi trước định phí", s1Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Định phí cố định", s1Text, StringComparison.Ordinal);
+        using var s4 = mapZip.GetEntry("xl/worksheets/sheet4.xml")!.Open();
+        var s4Text = XDocument.Load(s4).ToString();
+        Assert.Contains("Lãi trước định phí", s4Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Định phí tháng", s4Text, StringComparison.Ordinal);
     }
 
     [Fact]

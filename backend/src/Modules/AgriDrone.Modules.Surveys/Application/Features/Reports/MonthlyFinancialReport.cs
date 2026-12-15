@@ -19,7 +19,7 @@ public sealed record MonthlyFinancialReport(
     public string ReportFingerprint => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
     {
         Year, Month, PeriodType, Quarter, Service, FormulaVersion, StartUtc, EndUtc, AsOfUtc, HistoryAvailableFrom,
-        HistoricalBalancesComplete, Lines
+        HistoricalBalancesComplete, Lines, OperatingCosts, MonthlyBreakdown
     })));
     public decimal PendingPayments => Lines.Sum(x => x.PendingPayments);
     public decimal PublishedServiceValue => Lines.Sum(x => x.PublishedServiceValue);
@@ -34,7 +34,8 @@ public sealed record MonthlyFinancialReport(
     public decimal NetRevenue => PublishedServiceValue - CompletedRefunds;
     public decimal CashReceipts => Lines.Sum(x => x.CashReceipts);
     public decimal CashRefunds => Lines.Sum(x => x.CashRefunds);
-    public decimal FundingReversals => CashRefunds - CompletedRefunds;
+    public decimal FundingReversals =>
+        CashRefunds - CompletedRefunds - OverpaymentRefunds - CancellationRefunds - ServiceFailureRefunds;
     public decimal NetCash => CashReceipts - CashRefunds;
     public decimal DepositsHeld => Lines.Sum(x => x.DepositsHeld);
     public decimal RefundableExcess => Lines.Sum(x => x.RefundableExcess);
@@ -64,7 +65,8 @@ public sealed record MonthlyOperatingCostSummary(
     decimal EstimatedNetProfit,
     decimal? EstimatedNetProfitMarginPercent,
     int PeriodMonthCount = 1,
-    decimal FixedCostPerMonth = 0m);
+    decimal FixedCostPerMonth = 0m,
+    bool UsesMultipleConfigVersions = false);
 
 public sealed record FinancialReportMonthlyBreakdownItem(
     int Year,
