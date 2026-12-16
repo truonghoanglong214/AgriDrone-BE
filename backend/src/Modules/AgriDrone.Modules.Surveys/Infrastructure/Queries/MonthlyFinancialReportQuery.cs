@@ -142,7 +142,7 @@ internal sealed class MonthlyFinancialReportQuery(
             var lines = groupedRows
                 .Select(group => FinancialReportCalculator.Calculate(group, activityPeriod, available))
                 .Where(x => x is not null).Select(x => x!)
-                .Where(x => service is null || x.Service == service)
+                .Where(x => (service is null || x.Service == service) && x.IsRelevantToPeriod)
                 .OrderBy(x => x.OrderNumber, StringComparer.Ordinal).ThenBy(x => x.OrderId).ToArray();
             var report = new MonthlyFinancialReport(
                 period.Year,

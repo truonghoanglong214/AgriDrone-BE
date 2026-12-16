@@ -138,6 +138,7 @@ internal static class FinancialReportCalculator
             FarmName = order.Text("farm_name") ?? string.Empty,
             FarmCode = order.Text("farm_code"),
             OrderCreatedAt = order.Time("created_at")?.ToUniversalTime(),
+            PublishedAt = saleAt?.ToUniversalTime(),
             IsLegacy = isLegacy,
             ServiceName = serviceName,
             PricePerPole = pricePerPole,
@@ -313,9 +314,8 @@ internal static class FinancialReportCalculator
                 var monthActivity = monthPeriod with { EndUtc = monthCutoff };
                 monthLines = groupedOrderRows
                     .Select(orderRows => Calculate(orderRows, monthActivity, coverage))
-                    .Where(x => x is not null)
-                    .Select(x => x!)
-                    .Where(x => service is null || x.Service == service)
+                    .Where(x => x is not null).Select(x => x!)
+                    .Where(x => (service is null || x.Service == service) && x.IsRelevantToPeriod)
                     .ToArray();
             }
             else

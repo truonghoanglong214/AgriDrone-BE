@@ -745,6 +745,64 @@ public sealed class FinancialReportTests
         Assert.NotEqual(reportA.ReportFingerprint, reportB.ReportFingerprint);
     }
 
+    [Fact]
+    public void PriorPeriodClosedOrdersAreNotRelevantWhileOpenBalancesAndPeriodActivityStayRelevant()
+    {
+        var dec = FinancialReportPeriod.Create(2026, 12);
+
+        // Order A: completed & fully paid in Nov -> closed with 0 activity and 0 balance in Dec
+        var orderAId = Guid.CreateVersion7();
+        var orderARows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-A", scope = "V3", final_price = 4_800_000, status = "COMPLETED", created_at = "2026-11-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO" }), false),
+            new FinancialHistoryRow(3, "survey_funding_receipts", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 4_800_000, received_at = "2026-11-18T03:00:00Z" }), false),
+            new FinancialHistoryRow(4, "original_service_publication", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 4_800_000, published_at = "2026-11-18T04:00:00Z" }), false)
+        };
+
+        // Order B: deposit received in Nov, idle in Dec -> no Dec activity, still holds deposit
+        var orderBId = Guid.CreateVersion7();
+        var orderBRows = new[]
+        {
+            new FinancialHistoryRow(5, "survey_orders", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-B", scope = "V3", status = "AWAITING_PRICING", created_at = "2026-11-25T03:00:00Z" }), false),
+            new FinancialHistoryRow(6, "order_commercial_snapshots", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "MAP" }), false),
+            new FinancialHistoryRow(7, "survey_funding_receipts", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 1_000_000, deposit_obligation_id = orderBId, received_at = "2026-11-25T04:00:00Z" }), false)
+        };
+
+        // Order C: created & deposit in Nov, published & final balance paid in Dec -> Dec activity + PublishedAt in Dec
+        var orderCId = Guid.CreateVersion7();
+        var orderCRows = new[]
+        {
+            new FinancialHistoryRow(8, "survey_orders", orderCId, orderCId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-C", scope = "V3", final_price = 3_000_000, status = "COMPLETED", created_at = "2026-11-28T03:00:00Z" }), false),
+            new FinancialHistoryRow(9, "order_commercial_snapshots", orderCId, orderCId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO" }), false),
+            new FinancialHistoryRow(10, "survey_funding_receipts", Guid.CreateVersion7(), orderCId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 1_000_000, deposit_obligation_id = orderCId, received_at = "2026-11-28T04:00:00Z" }), false),
+            new FinancialHistoryRow(11, "survey_funding_receipts", Guid.CreateVersion7(), orderCId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 2_000_000, received_at = "2026-12-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(12, "original_service_publication", orderCId, orderCId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 3_000_000, published_at = "2026-12-05T04:00:00Z" }), false)
+        };
+
+        var lineA = FinancialReportCalculator.Calculate(orderARows, dec, Coverage)!;
+        var lineB = FinancialReportCalculator.Calculate(orderBRows, dec, Coverage)!;
+        var lineC = FinancialReportCalculator.Calculate(orderCRows, dec, Coverage)!;
+
+        Assert.False(lineA.HasPeriodActivity);
+        Assert.False(lineA.HasOpenBalanceOrFlags);
+        Assert.False(lineA.IsRelevantToPeriod);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-18T04:00:00Z", System.Globalization.CultureInfo.InvariantCulture), lineA.PublishedAt);
+
+        Assert.False(lineB.HasPeriodActivity);
+        Assert.True(lineB.HasOpenBalanceOrFlags);
+        Assert.True(lineB.IsRelevantToPeriod);
+        Assert.Equal(1_000_000m, lineB.DepositsHeld);
+        Assert.Null(lineB.PublishedAt);
+
+        Assert.True(lineC.HasPeriodActivity);
+        Assert.False(lineC.HasOpenBalanceOrFlags);
+        Assert.True(lineC.IsRelevantToPeriod);
+        Assert.Equal(3_000_000m, lineC.NetRevenue);
+        Assert.Equal(2_000_000m, lineC.CashReceipts);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-05T04:00:00Z", System.Globalization.CultureInfo.InvariantCulture), lineC.PublishedAt);
+    }
+
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>
         FinancialReportCalculator.Calculate(rows.ToArray(), FinancialReportPeriod.Create(2026, 11), Coverage)!;
     private static List<FinancialHistoryRow> BaseRows() =>
