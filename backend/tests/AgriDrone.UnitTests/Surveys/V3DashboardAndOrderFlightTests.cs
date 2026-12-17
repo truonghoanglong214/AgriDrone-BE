@@ -384,8 +384,6 @@ public sealed class V3DashboardAndOrderFlightTests
 
         public Task<Result<SurveyPaymentOwnerState>> GetForOwnerInitiationAsync(Guid surveyOrderId, Guid actorUserId, DateTimeOffset evaluatedAt, PaymentPurpose purpose = PaymentPurpose.FinalBalance, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<SurveyPaymentEventState>> GetForProviderEventAsync(string provider, string providerReference, string deduplicationKey, string? providerTransactionId = null, (decimal Amount, string Currency)? receivedMoney = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<Result<SurveyPriceAdjustmentRequestState>> GetForPriceAdjustmentRequestAsync(Guid surveyOrderId, Guid actorUserId, DateTimeOffset evaluatedAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<Result<SurveyPriceAdjustmentReviewState>> GetForPriceAdjustmentReviewAsync(Guid surveyOrderId, Guid adjustmentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Result<SurveyPaymentReconciliationState>> GetForReconciliationAsync(Guid paymentId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public void AddPayment(SurveyPayment payment) => throw new NotSupportedException();
         public void AddEvent(PaymentEvent paymentEvent) => throw new NotSupportedException();
@@ -393,7 +391,6 @@ public sealed class V3DashboardAndOrderFlightTests
         public void AddFundingAllocation(SurveyFundingAllocation allocation) => throw new NotSupportedException();
         public void AddFundingReversal(SurveyFundingReversal reversal) => throw new NotSupportedException();
         public void AddRefundObligation(SurveyRefundObligation obligation) => throw new NotSupportedException();
-        public void AddPriceAdjustment(PriceAdjustment adjustment) => throw new NotSupportedException();
     }
 }
 

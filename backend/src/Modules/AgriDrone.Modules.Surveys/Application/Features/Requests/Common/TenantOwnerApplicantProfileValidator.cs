@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using AgriDrone.IntegrationContracts.Identity;
+using AgriDrone.SharedKernel.Domain;
 
 namespace AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 
@@ -17,33 +18,11 @@ internal static class TenantOwnerApplicantProfileValidator
             !string.Equals(
                 address.Address,
                 owner.Email.Trim(),
-                StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrWhiteSpace(owner.Phone) ||
-            owner.Phone.Trim().Length > 30)
+                StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        var phone = owner.Phone.Trim();
-        var digits = 0;
-        for (var index = 0; index < phone.Length; index++)
-        {
-            var character = phone[index];
-            if (character is >= '0' and <= '9')
-            {
-                digits++;
-                continue;
-            }
-
-            if (character == '+' && index == 0 ||
-                character is ' ' or '-' or '(' or ')' or '.')
-            {
-                continue;
-            }
-
-            return false;
-        }
-
-        return digits is >= 7 and <= 15;
+        return PhoneNumberNormalizer.IsValid(owner.Phone);
     }
 }

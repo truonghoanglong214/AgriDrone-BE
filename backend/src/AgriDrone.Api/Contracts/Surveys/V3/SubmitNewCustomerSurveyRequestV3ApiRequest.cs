@@ -5,15 +5,13 @@ namespace AgriDrone.Api.Contracts.Surveys.V3;
 public sealed record SubmitNewCustomerSurveyRequestV3ApiRequest(
     [param: Required]
     Guid SurveyServiceId,
-    [param: Required, StringLength(100, MinimumLength = 1)]
-    string TenantCode,
     [param: Required, StringLength(200, MinimumLength = 1)]
     string TenantName,
     [param: Required, StringLength(200, MinimumLength = 1)]
     string ApplicantName,
     [param: Required, EmailAddress, StringLength(320, MinimumLength = 3)]
     string ApplicantEmail,
-    [param: Required, Phone, StringLength(50, MinimumLength = 1)]
+    [param: Required, Phone, StringLength(15, MinimumLength = 10)]
     string ApplicantPhone,
     [param: Required, StringLength(200, MinimumLength = 1)]
     string FarmName,

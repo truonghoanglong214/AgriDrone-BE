@@ -13,14 +13,18 @@ internal sealed class SurveysDbContext(DbContextOptions<SurveysDbContext> option
 {
     public DbSet<SurveyService> SurveyServices => Set<SurveyService>();
     public DbSet<SurveyServicePrice> SurveyServicePrices => Set<SurveyServicePrice>();
-    public DbSet<LegacySurveyDepositPolicy> LegacySurveyDepositPolicies => Set<LegacySurveyDepositPolicy>();
-    public DbSet<SurveyComboDiscountPolicy> SurveyComboDiscountPolicies => Set<SurveyComboDiscountPolicy>();
     public DbSet<SurveyRequest> SurveyRequests => Set<SurveyRequest>();
     public DbSet<SurveyRequestReview> SurveyRequestReviews => Set<SurveyRequestReview>();
     public DbSet<SurveyApprovalIdempotencyRecord>
         SurveyApprovalIdempotencyRecords =>
         Set<SurveyApprovalIdempotencyRecord>();
     public DbSet<SurveyOrder> SurveyOrders => Set<SurveyOrder>();
+    public DbSet<SurveyOrderManagerAssignment> SurveyOrderManagerAssignments => Set<SurveyOrderManagerAssignment>();
+    public DbSet<ManagerFlightDeadlinePolicy> ManagerFlightDeadlinePolicies => Set<ManagerFlightDeadlinePolicy>();
+    public DbSet<ManagerFlightDeadlineOverrun> ManagerFlightDeadlineOverruns => Set<ManagerFlightDeadlineOverrun>();
+    public DbSet<FieldCheckinPolicy> FieldCheckinPolicies => Set<FieldCheckinPolicy>();
+    public DbSet<CaptureFieldCheckinChallenge> CaptureFieldCheckinChallenges => Set<CaptureFieldCheckinChallenge>();
+    public DbSet<CaptureFieldEvidence> CaptureFieldEvidences => Set<CaptureFieldEvidence>();
     public DbSet<SurveyOrderZoneScope> SurveyOrderZoneScopes =>
         Set<SurveyOrderZoneScope>();
     public DbSet<SurveyAppointment> SurveyAppointments => Set<SurveyAppointment>();
@@ -28,22 +32,13 @@ internal sealed class SurveysDbContext(DbContextOptions<SurveysDbContext> option
         Set<BoundaryCaptureSession>();
     public DbSet<BoundaryCaptureSample> BoundaryCaptureSamples =>
         Set<BoundaryCaptureSample>();
-    public DbSet<BaselineRoutePlanReference> BaselineRoutePlanReferences =>
-        Set<BaselineRoutePlanReference>();
     public DbSet<SurveyPayment> SurveyPayments => Set<SurveyPayment>();
     public DbSet<PaymentEvent> PaymentEvents => Set<PaymentEvent>();
-    public DbSet<PriceAdjustment> PriceAdjustments => Set<PriceAdjustment>();
-    public DbSet<ScopeAdjustment> ScopeAdjustments => Set<ScopeAdjustment>();
-    public DbSet<AdjustmentSettlement> AdjustmentSettlements =>
-        Set<AdjustmentSettlement>();
-    public DbSet<ExtraFlightRequest> ExtraFlightRequests =>
-        Set<ExtraFlightRequest>();
     public DbSet<SurveyResult> SurveyResults => Set<SurveyResult>();
     public DbSet<QualityRefundCase> QualityRefundCases => Set<QualityRefundCase>();
-    public DbSet<HarvestReadinessAssessment> HarvestReadinessAssessments => Set<HarvestReadinessAssessment>();
-    public DbSet<HarvestReadinessCriterion> HarvestReadinessCriteria => Set<HarvestReadinessCriterion>();
     public DbSet<SurveyServiceRevision> SurveyServiceRevisions => Set<SurveyServiceRevision>();
     public DbSet<SurveyDepositPolicy> SurveyDepositPolicies => Set<SurveyDepositPolicy>();
+    public DbSet<SurveyPricingConfig> SurveyPricingConfigs => Set<SurveyPricingConfig>();
     public DbSet<ClaimPolicy> ClaimPolicies => Set<ClaimPolicy>();
     public DbSet<CancellationPolicy> CancellationPolicies => Set<CancellationPolicy>();
     public DbSet<BusinessPolicyVersion> BusinessPolicyVersions => Set<BusinessPolicyVersion>();

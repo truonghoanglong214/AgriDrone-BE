@@ -6,7 +6,7 @@ namespace AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitNewCusto
 public sealed record SubmitNewCustomerSurveyRequestV3Response(
     Guid Id,
     string RequestNumber,
-    string TenantCode,
+    string? TenantCode,
     string TenantName,
     SurveyRequestKind Kind,
     SurveyRequestStatus Status,

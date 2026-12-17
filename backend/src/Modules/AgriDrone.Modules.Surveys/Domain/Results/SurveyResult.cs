@@ -101,7 +101,6 @@ public sealed class SurveyResult : AggregateRoot
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public SurveyOrder SurveyOrder { get; private set; } = null!;
-    public ICollection<HarvestReadinessAssessment> HarvestReadinessAssessments { get; private set; } = [];
 
     public static bool CanTransition(SurveyResultStatus from, SurveyResultStatus to) =>
         AllowedTransitions.TryGetValue(from, out var allowed) && allowed.Contains(to);

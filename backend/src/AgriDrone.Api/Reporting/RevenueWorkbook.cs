@@ -33,11 +33,15 @@ internal static class RevenueWorkbook
 
     public static byte[] Create(MonthlyFinancialReport report)
     {
+        var includeMonthlySheet = report.MonthlyBreakdown is { Count: > 1 };
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
         {
+            var sheet4ContentType = includeMonthlySheet
+                ? "\n                  <Override PartName=\"/xl/worksheets/sheet4.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
+                : string.Empty;
             Add(zip, "[Content_Types].xml",
-                """
+                $"""
                 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
                   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
                   <Default Extension="xml" ContentType="application/xml"/>
@@ -45,7 +49,7 @@ internal static class RevenueWorkbook
                   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
                   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
                   <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-                  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+                  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>{sheet4ContentType}
                 </Types>
                 """);
 
@@ -56,24 +60,30 @@ internal static class RevenueWorkbook
                 </Relationships>
                 """);
 
+            var sheet4Entry = includeMonthlySheet
+                ? "\n                    <sheet name=\"Chi tiết theo tháng\" sheetId=\"4\" r:id=\"rId5\"/>"
+                : string.Empty;
             Add(zip, "xl/workbook.xml",
-                """
+                $"""
                 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
                   <sheets>
                     <sheet name="Tổng quan" sheetId="1" r:id="rId1"/>
                     <sheet name="Chi tiết đơn hàng" sheetId="2" r:id="rId2"/>
-                    <sheet name="Phụ lục định giá" sheetId="3" r:id="rId3"/>
+                    <sheet name="Phụ lục định giá" sheetId="3" r:id="rId3"/>{sheet4Entry}
                   </sheets>
                 </workbook>
                 """);
 
+            var sheet4Rel = includeMonthlySheet
+                ? "\n                  <Relationship Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet4.xml\"/>"
+                : string.Empty;
             Add(zip, "xl/_rels/workbook.xml.rels",
-                """
+                $"""
                 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
                   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
                   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
                   <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
-                  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+                  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>{sheet4Rel}
                 </Relationships>
                 """);
 
@@ -82,6 +92,10 @@ internal static class RevenueWorkbook
             WriteSummarySheet(zip, report);
             WriteOrderDetailsSheet(zip, report);
             WritePricingAppendixSheet(zip, report);
+            if (includeMonthlySheet)
+            {
+                WriteMonthlyBreakdownSheet(zip, report);
+            }
         }
 
         return stream.ToArray();
@@ -96,7 +110,7 @@ internal static class RevenueWorkbook
         WriteColumns(xml, [22d, 30d, 58d, 20d]);
         xml.WriteStartElement("sheetData");
 
-        var periodLabel = $"{report.Month:D2}/{report.Year:D4}";
+        var (periodTitleUpper, periodMetaLabel) = FormatPeriodLabels(report);
         var serviceLabel = report.Service switch
         {
             "MAP" => "MAP (Chỉ bay bản đồ)",
@@ -105,10 +119,10 @@ internal static class RevenueWorkbook
         };
         var generatedLocal = report.GeneratedAt.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 
-        WriteRow(xml, 1, 24, [new($"BÁO CÁO TÀI CHÍNH & DÒNG TIỀN THÁNG {periodLabel}", StyleTitle)]);
+        WriteRow(xml, 1, 24, [new($"BÁO CÁO TÀI CHÍNH & DÒNG TIỀN {periodTitleUpper}", StyleTitle)]);
         WriteRow(xml, 2, 19, [
             new("Kỳ báo cáo:", StyleMetaLabel),
-            new($"{periodLabel} (Múi giờ UTC+7)", StyleMetaValue),
+            new(periodMetaLabel, StyleMetaValue),
             new("Dịch vụ lọc:", StyleMetaLabelRight),
             new(serviceLabel, StyleMetaValue)
         ]);
@@ -128,7 +142,7 @@ internal static class RevenueWorkbook
 
         var unpricedOrInProgress = report.Lines.Count(x => !x.PublishedInPeriod);
         var refundObligations = report.RefundableExcess + report.RefundPayable;
-        var summaryRows = new (string Group, string Metric, string Description, decimal Value, bool IsTotal)[]
+        var summaryRows = new List<(string Group, string Metric, string Description, decimal Value, bool IsTotal)>
         {
             ("1. Doanh thu", "Giá trị dịch vụ đã công bố", "Tổng hóa đơn các đơn hoàn tất và công bố kết quả trong kỳ", report.PublishedServiceValue, false),
             ("1. Doanh thu", "Hoàn tiền giảm trừ doanh thu", "Hoàn tiền khiếu nại chất lượng / lỗi dịch vụ phát sinh trong kỳ", NegateIfPositive(report.CompletedRefunds), false),
@@ -147,6 +161,86 @@ internal static class RevenueWorkbook
             ("4. Số lượng đơn", "Đơn chưa công bố / đang xử lý", "Đơn đang bay, giữ cọc hoặc chờ chốt giá cuối", unpricedOrInProgress, false),
             ("4. Số lượng đơn", "Đơn cần đối soát", "Đơn có giao dịch thanh toán cần kiểm tra đối soát", report.ReconciliationOrders, false)
         };
+
+        if (report.OperatingCosts is { } costs)
+        {
+            var isServiceFiltered = !string.IsNullOrWhiteSpace(report.Service);
+            var usesMultiConfig = costs.UsesMultipleConfigVersions;
+            var commissionPercent = (costs.ManagerCommissionRate * 100m).ToString("0.##", CultureInfo.InvariantCulture);
+            var configLabel = usesMultiConfig
+                ? "cấu hình từng tháng"
+                : costs.PricingConfigVersion > 0
+                    ? $"cấu hình v{costs.PricingConfigVersion}"
+                    : "cấu hình mặc định";
+            var marginNote = costs.EstimatedNetProfitMarginPercent is decimal margin
+                ? $" (Biên lợi nhuận ước tính: {margin.ToString("0.#", CultureInfo.InvariantCulture)}%)"
+                : string.Empty;
+
+            if (!isServiceFiltered)
+            {
+                var fixedMetricTitle = costs.PeriodMonthCount > 1
+                    ? $"Định phí cố định ({costs.PeriodMonthCount} tháng)"
+                    : "Định phí cố định tháng";
+                var fixedPerMonth = costs.FixedCostPerMonth > 0m
+                    ? costs.FixedCostPerMonth
+                    : costs.MonthlyFixedCost / Math.Max(1, costs.PeriodMonthCount);
+                var fixedDescription = usesMultiConfig
+                    ? $"Hạ tầng, khấu hao thiết bị & phần mềm ({costs.PeriodMonthCount} tháng hoạt động, theo cấu hình từng tháng)"
+                    : costs.PeriodMonthCount > 1
+                        ? $"Hạ tầng, khấu hao thiết bị & phần mềm ({costs.PeriodMonthCount} tháng × {FormatMoney(fixedPerMonth)}đ theo {configLabel})"
+                        : costs.PeriodMonthCount == 0
+                            ? "Chưa phát sinh tháng hoạt động trong kỳ báo cáo"
+                            : $"Hạ tầng, khấu hao thiết bị & phần mềm theo {configLabel}";
+
+                summaryRows.Add((
+                    "5. Chi phí & Lãi/lỗ",
+                    fixedMetricTitle,
+                    fixedDescription,
+                    NegateIfPositive(costs.MonthlyFixedCost),
+                    false));
+            }
+
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                usesMultiConfig ? "Tiền công Manager ước tính" : $"Tiền công Manager ước tính ({commissionPercent}%)",
+                usesMultiConfig
+                    ? $"Tính theo cấu hình từng tháng trên doanh thu dịch vụ thuần {FormatMoney(costs.PureServiceNetRevenue)}đ (không gồm phí di chuyển)"
+                    : $"Tính {commissionPercent}% trên doanh thu dịch vụ thuần {FormatMoney(costs.PureServiceNetRevenue)}đ (không gồm phí di chuyển)",
+                NegateIfPositive(costs.EstimatedManagerCommission),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                "Chi phí di chuyển & xăng nội khu",
+                usesMultiConfig
+                    ? $"Phí di chuyển T(d) ({FormatMoney(costs.PublishedTravelFees)}đ) + xăng nội khu ({costs.LocalPublishedOrderCount} đơn, theo cấu hình từng tháng)"
+                    : $"Phí di chuyển T(d) ({FormatMoney(costs.PublishedTravelFees)}đ) + xăng nội khu ({costs.LocalPublishedOrderCount} đơn × {FormatMoney(costs.LocalCarFuelAllowance)}đ)",
+                NegateIfPositive(costs.EstimatedTravelAndLocalAllowance),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                $"Dự phòng bay lại ({costs.PublishedFlightCount} lượt)",
+                usesMultiConfig
+                    ? "Tính theo cấu hình từng tháng (MAP = 1 lượt, COMBO = 2 lượt)"
+                    : $"Tính {FormatMoney(costs.ReflightReservePerFlight)}đ / lượt bay (MAP = 1 lượt, COMBO = 2 lượt)",
+                NegateIfPositive(costs.EstimatedReflightReserve),
+                false));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                isServiceFiltered ? "Tổng chi phí trực tiếp ước tính" : "Tổng chi phí vận hành ước tính",
+                isServiceFiltered
+                    ? "Tổng tiền công Manager, chi phí di chuyển và dự phòng bay lại (chưa gồm định phí chung)"
+                    : "Tổng định phí, tiền công Manager, chi phí di chuyển và dự phòng bay lại",
+                NegateIfPositive(costs.TotalOperatingCosts),
+                true));
+            summaryRows.Add((
+                "5. Chi phí & Lãi/lỗ",
+                isServiceFiltered ? "Lãi trước định phí" : "Lợi nhuận ròng ước tính",
+                isServiceFiltered
+                    ? $"Tính bằng: Doanh thu thuần + Phí giữ lại hủy đơn − Tổng chi phí trực tiếp{marginNote}"
+                    : $"Tính bằng: Doanh thu thuần + Phí giữ lại hủy đơn − Tổng chi phí vận hành{marginNote}",
+                costs.EstimatedNetProfit,
+                true));
+        }
 
         var rowIndex = 6;
         foreach (var item in summaryRows)
@@ -173,8 +267,8 @@ internal static class RevenueWorkbook
         WriteColumns(xml, [6d, 13d, 16d, 22d, 26d, 17d, 11d, 18d, 17d, 15d, 17d, 16d, 15d, 17d, 15d, 15d, 36d]);
         xml.WriteStartElement("sheetData");
 
-        var periodLabel = $"{report.Month:D2}/{report.Year:D4}";
-        WriteRow(xml, 1, 24, [new($"CHI TIẾT DOANH THU & DÒNG TIỀN THEO ĐƠN HÀNG (THÁNG {periodLabel})", StyleTitle)]);
+        var (periodTitleUpper, _) = FormatPeriodLabels(report);
+        WriteRow(xml, 1, 24, [new($"CHI TIẾT DOANH THU & DÒNG TIỀN THEO ĐƠN HÀNG ({periodTitleUpper})", StyleTitle)]);
         WriteRow(xml, 2, 18, [new("Đơn vị tính: VNĐ", StyleNotePlain)]);
 
         WriteRow(xml, 4, 26, [
@@ -314,6 +408,120 @@ internal static class RevenueWorkbook
         WriteAutoFilter(xml, $"A4:N{lastFilterRow}");
         xml.WriteEndElement();
     }
+
+    private static void WriteMonthlyBreakdownSheet(ZipArchive zip, MonthlyFinancialReport report)
+    {
+        var items = report.MonthlyBreakdown ?? [];
+        var isServiceFiltered = !string.IsNullOrWhiteSpace(report.Service);
+        using var output = zip.CreateEntry("xl/worksheets/sheet4.xml").Open();
+        using var xml = CreateXmlWriter(output);
+
+        xml.WriteStartElement("worksheet", Ns);
+        WriteFrozenPane(xml, xSplit: 1, ySplit: 4, topLeftCell: "B5");
+        WriteColumns(xml, isServiceFiltered
+            ? [13d, 11d, 17d, 15d, 17d, 16d, 15d, 16d, 15d, 16d, 17d, 15d, 17d, 18d]
+            : [13d, 11d, 17d, 15d, 17d, 16d, 15d, 16d, 15d, 16d, 16d, 17d, 15d, 17d, 18d]);
+        xml.WriteStartElement("sheetData");
+
+        var (periodTitleUpper, _) = FormatPeriodLabels(report);
+        WriteRow(xml, 1, 24, [new($"TỔNG HỢP DOANH THU, DÒNG TIỀN, CHI PHÍ & LÃI/LỖ THEO TỪNG THÁNG ({periodTitleUpper})", StyleTitle)]);
+        WriteRow(xml, 2, 18, [new("Đơn vị tính: VNĐ (Múi giờ UTC+7)", StyleNotePlain)]);
+
+        var headerCells = new List<CellSpec>
+        {
+            new("Tháng", StyleHeaderCenter),
+            new("Đơn công bố", StyleHeaderCenter),
+            new("Giá trị DV công bố", StyleHeaderCenter),
+            new("Hoàn giảm trừ", StyleHeaderCenter),
+            new("Doanh thu thuần", StyleHeaderCenter),
+            new("Tiền thực thu", StyleHeaderCenter),
+            new("Tiền thực hoàn", StyleHeaderCenter),
+            new("Dòng tiền thuần", StyleHeaderCenter),
+            new("Giữ phí hủy", StyleHeaderCenter)
+        };
+        if (!isServiceFiltered)
+        {
+            headerCells.Add(new("Định phí tháng", StyleHeaderCenter));
+        }
+
+        headerCells.Add(new("Công Manager", StyleHeaderCenter));
+        headerCells.Add(new("Di chuyển & xăng", StyleHeaderCenter));
+        headerCells.Add(new("Dự phòng bay lại", StyleHeaderCenter));
+        headerCells.Add(new(isServiceFiltered ? "Tổng chi phí trực tiếp" : "Tổng chi phí", StyleHeaderCenter));
+        headerCells.Add(new(isServiceFiltered ? "Lãi trước định phí" : "Lợi nhuận ròng", StyleHeaderCenter));
+        WriteRow(xml, 4, 26, headerCells.ToArray());
+
+        var rowIndex = 5;
+        foreach (var item in items)
+        {
+            var rowCells = new List<CellSpec>
+            {
+                new($"{item.Month:D2}/{item.Year:D4}", StyleTextCenter),
+                new(item.PublishedOrders, StyleNumber),
+                new(item.PublishedServiceValue, StyleNumber),
+                new(NegateIfPositive(item.CompletedRefunds), StyleNumber),
+                new(item.NetRevenue, StyleNumberBold),
+                new(item.CashReceipts, StyleNumber),
+                new(NegateIfPositive(item.CashRefunds), StyleNumber),
+                new(item.NetCash, StyleNumberBold),
+                new(item.CancellationRetention, StyleNumber)
+            };
+            if (!isServiceFiltered)
+            {
+                rowCells.Add(new(NegateIfPositive(item.MonthlyFixedCost), StyleNumber));
+            }
+
+            rowCells.Add(new(NegateIfPositive(item.EstimatedManagerCommission), StyleNumber));
+            rowCells.Add(new(NegateIfPositive(item.EstimatedTravelAndLocalAllowance), StyleNumber));
+            rowCells.Add(new(NegateIfPositive(item.EstimatedReflightReserve), StyleNumber));
+            rowCells.Add(new(NegateIfPositive(item.TotalOperatingCosts), StyleNumberBold));
+            rowCells.Add(new(item.EstimatedNetProfit, StyleNumberBold));
+            WriteRow(xml, rowIndex++, 21, rowCells.ToArray());
+        }
+
+        var lastFilterRow = Math.Max(4, rowIndex - 1);
+        var totalCells = new List<CellSpec>
+        {
+            new("TỔNG CỘNG", StyleTotalLabel),
+            new(items.Sum(x => x.PublishedOrders), StyleTotalNumber),
+            new(items.Sum(x => x.PublishedServiceValue), StyleTotalNumber),
+            new(NegateIfPositive(items.Sum(x => x.CompletedRefunds)), StyleTotalNumber),
+            new(items.Sum(x => x.NetRevenue), StyleTotalNumber),
+            new(items.Sum(x => x.CashReceipts), StyleTotalNumber),
+            new(NegateIfPositive(items.Sum(x => x.CashRefunds)), StyleTotalNumber),
+            new(items.Sum(x => x.NetCash), StyleTotalNumber),
+            new(items.Sum(x => x.CancellationRetention), StyleTotalNumber)
+        };
+        if (!isServiceFiltered)
+        {
+            totalCells.Add(new(NegateIfPositive(items.Sum(x => x.MonthlyFixedCost)), StyleTotalNumber));
+        }
+
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.EstimatedManagerCommission)), StyleTotalNumber));
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.EstimatedTravelAndLocalAllowance)), StyleTotalNumber));
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.EstimatedReflightReserve)), StyleTotalNumber));
+        totalCells.Add(new(NegateIfPositive(items.Sum(x => x.TotalOperatingCosts)), StyleTotalNumber));
+        totalCells.Add(new(items.Sum(x => x.EstimatedNetProfit), StyleTotalNumber));
+        WriteRow(xml, rowIndex, 24, totalCells.ToArray());
+
+        xml.WriteEndElement();
+        WriteAutoFilter(xml, isServiceFiltered ? $"A4:N{lastFilterRow}" : $"A4:O{lastFilterRow}");
+        xml.WriteEndElement();
+    }
+
+    private static (string TitleUpper, string MetaLabel) FormatPeriodLabels(MonthlyFinancialReport report) =>
+        report.PeriodType switch
+        {
+            FinancialReportPeriod.TypeQuarter => (
+                $"QUÝ {report.Quarter ?? 1}/{report.Year:D4}",
+                $"Quý {report.Quarter ?? 1}/{report.Year:D4} (Tháng {((((report.Quarter ?? 1) - 1) * 3) + 1):D2}–{((report.Quarter ?? 1) * 3):D2}, Múi giờ UTC+7)"),
+            FinancialReportPeriod.TypeYear => (
+                $"NĂM {report.Year:D4}",
+                $"Năm {report.Year:D4} (Tháng 01–12, Múi giờ UTC+7)"),
+            _ => (
+                $"THÁNG {report.Month:D2}/{report.Year:D4}",
+                $"{report.Month:D2}/{report.Year:D4} (Múi giờ UTC+7)")
+        };
 
     private static CellSpec NullableIntCell(int? value) =>
         value.HasValue ? new(value.Value, StyleNumber) : new("-", StyleTextCenter);

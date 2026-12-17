@@ -15,6 +15,10 @@ public interface IV3OrderLifecycleActions
         Guid orderId, uint expectedVersion, Guid operationId, Guid managerProfileId, string reason,
         CancellationToken cancellationToken);
 
+    Task<Result<V3OrderManagerChangeView>> AssignManagerAsync(
+        Guid orderId, uint expectedVersion, Guid operationId, Guid managerProfileId, string reason,
+        int? flightDeadlineDays, CancellationToken cancellationToken);
+
     Task<Result<V3CancellationRefundTransferView>> RecordCancellationRefundTransferAsync(
         Guid orderId, Guid obligationId, Guid operationId, string transferReference, decimal amount,
         CancellationToken cancellationToken);
@@ -27,7 +31,8 @@ public sealed record V3CancellationRequestView(
     Guid OrderId, Guid RequestId, Guid RequestedByUserId, string ReasonCode, string? ReasonDescription, DateTimeOffset CreatedAt);
 
 public sealed record V3OrderManagerChangeView(
-    Guid OrderId, Guid OperationId, Guid ManagerProfileId, uint OrderVersion);
+    Guid OrderId, Guid OperationId, Guid ManagerProfileId, uint OrderVersion,
+    DateTimeOffset? FlightDeadlineAt = null, int? FlightDeadlineDays = null);
 
 public sealed record V3CancellationRefundTransferView(
     Guid RefundObligationId, Guid OperationId, decimal Amount, DateTimeOffset RecordedAt);

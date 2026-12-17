@@ -1,3 +1,4 @@
+using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Identity.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.SharedInfrastructure.Auditing;
@@ -13,13 +14,35 @@ internal sealed class UpdateSystemManagerAvailabilityCommandHandler(
     IAuditWriter auditWriter,
     IAuditLogSink auditLogSink,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IActiveManagerAssignmentGuard? activeAssignmentGuard = null)
     : IRequestHandler<UpdateSystemManagerAvailabilityCommand, Result<SystemManagerProfileResponse>>
 {
-    public Task<Result<SystemManagerProfileResponse>> Handle(
+    public async Task<Result<SystemManagerProfileResponse>> Handle(
         UpdateSystemManagerAvailabilityCommand request,
-        CancellationToken cancellationToken) =>
-        SystemManagerProfileMutationExecutor.ExecuteAsync(
+        CancellationToken cancellationToken)
+    {
+        if (request.Availability == SystemManagerAvailabilityStatus.Busy)
+        {
+            return Result.Failure<SystemManagerProfileResponse>(
+                AppError.Validation(
+                    "SystemManager.ManualBusyNotAllowed",
+                    "Trạng thái bận (BUSY) được hệ thống quản lý tự động theo đơn được giao, không thể đặt thủ công."));
+        }
+
+        if (request.Availability == SystemManagerAvailabilityStatus.Available &&
+            activeAssignmentGuard is not null &&
+            await activeAssignmentGuard.HasActiveUncheckedOutOrderAsync(
+                request.ProfileId,
+                cancellationToken))
+        {
+            return Result.Failure<SystemManagerProfileResponse>(
+                AppError.Conflict(
+                    "MANAGER_HAS_ACTIVE_UNCHECKED_OUT_ORDER",
+                    "Manager đang có đơn được giao chưa checkout, không thể chuyển thủ công sang trạng thái rảnh (AVAILABLE)."));
+        }
+
+        return await SystemManagerProfileMutationExecutor.ExecuteAsync(
             repository,
             unitOfWork,
             auditWriter,
@@ -35,4 +58,5 @@ internal sealed class UpdateSystemManagerAvailabilityCommandHandler(
                 now,
                 request.ExpectedVersion),
             cancellationToken);
+    }
 }

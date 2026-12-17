@@ -189,6 +189,8 @@ public sealed class SystemManagersController(ISender sender) : ControllerBase
             null => null,
             SystemManagerAvailabilityValue.AVAILABLE =>
                 SystemManagerAvailabilityStatus.Available,
+            SystemManagerAvailabilityValue.BUSY =>
+                SystemManagerAvailabilityStatus.Busy,
             SystemManagerAvailabilityValue.UNAVAILABLE =>
                 SystemManagerAvailabilityStatus.Unavailable,
             _ => throw new ArgumentOutOfRangeException(

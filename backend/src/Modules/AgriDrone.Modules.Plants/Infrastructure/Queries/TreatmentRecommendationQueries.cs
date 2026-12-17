@@ -20,16 +20,18 @@ internal sealed class TreatmentRecommendationQueries(PlantsDbContext context)
         ArgumentOutOfRangeException.ThrowIfEqual(healthLevelId, Guid.Empty);
         EnsureUtc(evaluatedAt);
 
-        var matches = await BaseQuery()
-            .Where(recommendation =>
-                recommendation.PlantConditionId == plantConditionId &&
-                recommendation.HealthLevelId == healthLevelId &&
-                recommendation.Status == TreatmentRecommendationStatus.Published &&
-                recommendation.EffectiveFrom <= evaluatedAt &&
-                (!recommendation.EffectiveTo.HasValue ||
-                 evaluatedAt < recommendation.EffectiveTo.Value))
-            .OrderByDescending(recommendation => recommendation.VersionNumber)
-            .Take(2)
+        var matches = await Project(
+                context.TreatmentRecommendations
+                    .AsNoTracking()
+                    .Where(recommendation =>
+                        recommendation.PlantConditionId == plantConditionId &&
+                        recommendation.HealthLevelId == healthLevelId &&
+                        recommendation.Status == TreatmentRecommendationStatus.Published &&
+                        recommendation.EffectiveFrom <= evaluatedAt &&
+                        (!recommendation.EffectiveTo.HasValue ||
+                         evaluatedAt < recommendation.EffectiveTo.Value))
+                    .OrderByDescending(recommendation => recommendation.VersionNumber)
+                    .Take(2))
             .ToListAsync(cancellationToken);
 
         if (matches.Count > 1)
@@ -48,16 +50,17 @@ internal sealed class TreatmentRecommendationQueries(PlantsDbContext context)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         var normalizedCode = code.Trim().ToUpperInvariant();
-        return await BaseQuery()
-            .Where(recommendation => recommendation.Code == normalizedCode)
-            .OrderByDescending(recommendation => recommendation.VersionNumber)
+        return await Project(
+                context.TreatmentRecommendations
+                    .AsNoTracking()
+                    .Where(recommendation => recommendation.Code == normalizedCode)
+                    .OrderByDescending(recommendation => recommendation.VersionNumber))
             .ToListAsync(cancellationToken);
     }
 
-    private IQueryable<TreatmentRecommendationVersion> BaseQuery() =>
-        context.TreatmentRecommendations
-            .AsNoTracking()
-            .Select(recommendation => new TreatmentRecommendationVersion(
+    private static IQueryable<TreatmentRecommendationVersion> Project(
+        IQueryable<TreatmentRecommendation> query) =>
+        query.Select(recommendation => new TreatmentRecommendationVersion(
                 recommendation.Id,
                 recommendation.Code,
                 recommendation.VersionNumber,

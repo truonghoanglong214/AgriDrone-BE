@@ -7,6 +7,9 @@ using AgriDrone.Api.Contracts.Surveys.Appointments;
 using AgriDrone.Api.Contracts.Surveys.V3;
 using AgriDrone.Api.Mapping;
 using AgriDrone.IntegrationContracts.Surveys;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
+using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ProposeSurveyAppointment;
 using AgriDrone.Modules.Surveys.Application.Features.Invoices.GetManagerSurveyOrderInvoice;
 using AgriDrone.Modules.Surveys.Application.Features.Orders.GetManagerSurveyOrderCaptureAttempts;
@@ -14,6 +17,8 @@ using AgriDrone.Modules.Surveys.Application.Features.Results.GetSurveyResultRevi
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedInfrastructure.Authorization;
 using AgriDrone.SharedInfrastructure.Http;
+using AgriDrone.SharedKernel.Application;
+using AgriDrone.SharedKernel.Application.Abstractions;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -27,9 +32,23 @@ namespace AgriDrone.Api.Controllers.V3;
 public sealed class V3SystemManagerSurveyOrdersController(
     ISender sender,
     ISurveyCaptureExecutionCoordinator captureCoordinator,
+    IManagerOrderAssignmentCoordinator managerAssignmentCoordinator,
+    IManagerFlightDeadlineOverrunCoordinator overrunCoordinator,
+    ICaptureFieldCheckinCoordinator fieldCheckinCoordinator,
+    ISystemManagerScheduleQueries scheduleQueries,
     IExecutionContext executionContext,
     TimeProvider timeProvider) : ControllerBase
 {
+    /// <summary>Lịch làm việc, trạng thái Rảnh/Bận, hạn hoàn thành đơn hiện tại và điều kiện Checkout của Manager đang đăng nhập.</summary>
+    [HttpGet("my-schedule")]
+    [ProducesResponseType<MyManagerScheduleView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IResult> GetMySchedule(CancellationToken cancellationToken)
+    {
+        var result = await scheduleQueries.GetMyScheduleAsync(cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
     [HttpGet("{orderId:guid}/drones/available")]
     [ProducesResponseType<AvailableDronesForOrderResponse>(StatusCodes.Status200OK)]
     public async Task<IResult> GetAvailableCaptureDrones(
@@ -598,6 +617,7 @@ public sealed class V3SystemManagerSurveyOrdersController(
                     : StatusCodes.Status201Created));
     }
 
+
     /// <summary>Chốt cứng bằng chứng kết quả nội bộ (MAP hoặc COMBO) và chấp nhận capture attempt.</summary>
     [HttpPost("{orderId:guid}/result-review/freeze")]
     [ProducesResponseType<V3FreezeInternalResultApiResponse>(StatusCodes.Status201Created)]
@@ -624,6 +644,7 @@ public sealed class V3SystemManagerSurveyOrdersController(
                     ? StatusCodes.Status200OK
                     : StatusCodes.Status201Created));
     }
+
 
     /// <summary>Đọc hóa đơn V3 hiện hành cùng bộ token phiên bản để chuẩn bị correction hoặc bàn giao settlement.</summary>
     [HttpGet("{orderId:guid}/invoice")]
@@ -672,6 +693,7 @@ public sealed class V3SystemManagerSurveyOrdersController(
                     : StatusCodes.Status201Created));
     }
 
+
     /// <summary>Hiệu chỉnh số trụ và cập nhật nguyên tử revision count/approval/invoice (và COMBO review nếu cần) trước phát hành.</summary>
     [HttpPost("{orderId:guid}/invoice/corrections")]
     [ProducesResponseType<V3CorrectPreReleaseInvoiceApiResponse>(StatusCodes.Status201Created)]
@@ -697,6 +719,246 @@ public sealed class V3SystemManagerSurveyOrdersController(
                 statusCode: response.IsReplay
                     ? StatusCodes.Status200OK
                     : StatusCodes.Status201Created));
+    }
+
+
+
+    [HttpPost("{orderId:guid}/accept")]
+    [ProducesResponseType<ManagerOrderAssignmentActionView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> AcceptOrder(
+        [FromRoute] Guid orderId,
+        [FromBody] AcceptV3OrderAssignmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await managerAssignmentCoordinator.AcceptOrderAsync(
+            orderId,
+            request.ExpectedOrderVersion!.Value,
+            request.OperationId!.Value,
+            request.Note,
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    [HttpPost("{orderId:guid}/decline")]
+    [ProducesResponseType<ManagerOrderAssignmentActionView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> DeclineOrder(
+        [FromRoute] Guid orderId,
+        [FromBody] DeclineV3OrderAssignmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await managerAssignmentCoordinator.DeclineOrderAsync(
+            orderId,
+            request.ExpectedOrderVersion!.Value,
+            request.OperationId!.Value,
+            request.Reason,
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    [HttpPost("{orderId:guid}/checkout")]
+    [ProducesResponseType<ManagerOrderAssignmentActionView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> CheckoutOrder(
+        [FromRoute] Guid orderId,
+        [FromBody] CheckoutV3OrderAssignmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await managerAssignmentCoordinator.CheckoutOrderAsync(
+            orderId,
+            request.ExpectedOrderVersion!.Value,
+            request.OperationId!.Value,
+            request.Note,
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Upload minh chứng quá hạn / xin gia hạn hạn bay (PNG/JPEG/PDF &lt;= 5 MB) lên MinIO.</summary>
+    [HttpPost("{orderId:guid}/deadline-overrun-evidence")]
+    [ProducesResponseType<DeadlineEvidenceUploadResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> UploadDeadlineOverrunEvidence(
+        [FromRoute] Guid orderId,
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        if (file is null || file.Length is <= 0 or > 5 * 1024 * 1024)
+        {
+            return Results.BadRequest(new { detail = "Chọn ảnh PNG/JPEG hoặc PDF không quá 5 MB." });
+        }
+
+        await using var content = file.OpenReadStream();
+        var result = await overrunCoordinator.UploadEvidenceAsync(orderId, content, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Manager gửi yêu cầu gia hạn hạn bay hoặc giải trình quá hạn (kèm minh chứng MinIO).</summary>
+    [HttpPost("{orderId:guid}/deadline-overruns")]
+    [ProducesResponseType<ManagerDeadlineOverrunView>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> SubmitDeadlineOverrun(
+        [FromRoute] Guid orderId,
+        [FromBody] SubmitManagerDeadlineOverrunRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await overrunCoordinator.SubmitOverrunAsync(
+            orderId,
+            request.Kind!.Value,
+            request.ReasonCode,
+            request.ReasonDescription,
+            request.EvidenceReference,
+            request.EvidenceSummary,
+            request.RequestedExtensionDays,
+            request.OperationId!.Value,
+            cancellationToken);
+        return result.ToHttpResult(
+            HttpContext,
+            response => Results.Json(response, statusCode: StatusCodes.Status201Created));
+    }
+
+    /// <summary>Manager xem lịch sử giải trình / xin gia hạn hạn bay của đơn được gán.</summary>
+    [HttpGet("{orderId:guid}/deadline-overruns")]
+    [ProducesResponseType<IReadOnlyList<ManagerDeadlineOverrunView>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetDeadlineOverruns(
+        [FromRoute] Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var result = await overrunCoordinator.GetOrderOverrunsAsync(orderId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Mobile xin Challenge Nonce trước khi chụp ảnh check-in hiện trường.</summary>
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/field-checkin/challenge")]
+    [ProducesResponseType<FieldCheckinChallengeView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IResult> IssueFieldCheckinChallenge(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.IssueChallengeAsync(orderId, attemptId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Mobile gửi ảnh chụp camera trực tiếp kèm GPS để xác minh check-in hiện trường.</summary>
+    [HttpPost("{orderId:guid}/capture-attempts/{attemptId:guid}/field-checkin")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType<CaptureFieldEvidenceView>(StatusCodes.Status201Created)]
+    [ProducesResponseType<CaptureFieldEvidenceView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IResult> SubmitFieldCheckin(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromForm] SubmitCaptureFieldCheckinFormRequest form,
+        CancellationToken cancellationToken)
+    {
+        if (form.File is null || form.File.Length is <= 0 or > CaptureFieldEvidence.PhysicalMaxFileSizeBytes)
+        {
+            return SharedKernel.Application.Result
+                .Failure<CaptureFieldEvidenceView>(FieldCheckinErrors.ImageInvalid())
+                .ToHttpResult(HttpContext, Results.Ok);
+        }
+
+        if (string.IsNullOrWhiteSpace(form.Nonce) ||
+            form.OperationId is not Guid operationId || operationId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(form.Sha256) ||
+            !form.Latitude.HasValue ||
+            !form.Longitude.HasValue ||
+            !form.HorizontalAccuracyMeters.HasValue ||
+            !form.IsMockLocationDetected.HasValue ||
+            !form.DeviceCapturedAt.HasValue ||
+            string.IsNullOrWhiteSpace(form.ClientPlatform))
+        {
+            return SharedKernel.Application.Result
+                .Failure<CaptureFieldEvidenceView>(AppError.Validation(
+                    "FIELD_CHECKIN_INVALID_INPUT",
+                    "Thiếu thông tin bắt buộc khi gửi check-in hiện trường."))
+                .ToHttpResult(HttpContext, Results.Ok);
+        }
+
+        await using var fileStream = form.File.OpenReadStream();
+        var result = await fieldCheckinCoordinator.SubmitFieldCheckinAsync(
+            new SubmitFieldCheckinInput(
+                orderId,
+                attemptId,
+                fileStream,
+                form.Nonce,
+                operationId,
+                form.Sha256,
+                form.Latitude.Value,
+                form.Longitude.Value,
+                form.HorizontalAccuracyMeters.Value,
+                form.IsMockLocationDetected.Value,
+                form.DeviceCapturedAt.Value,
+                form.ClientPlatform,
+                form.DeviceModel,
+                form.Stage,
+                form.Note),
+            cancellationToken);
+
+        return result.ToHttpResult(
+            HttpContext,
+            response => response.IsReplay
+                ? Results.Ok(response)
+                : Results.Json(response, statusCode: StatusCodes.Status201Created));
+    }
+
+    /// <summary>Manager xem danh sách bằng chứng check-in hiện trường của lần bay.</summary>
+    [HttpGet("{orderId:guid}/capture-attempts/{attemptId:guid}/field-evidences")]
+    [ProducesResponseType<IReadOnlyList<CaptureFieldEvidenceView>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFieldEvidences(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.GetAttemptEvidencesAsync(orderId, attemptId, cancellationToken);
+        return result.ToHttpResult(HttpContext, Results.Ok);
+    }
+
+    /// <summary>Manager lấy pre-signed URL tạm thời xem ảnh check-in hiện trường từ MinIO.</summary>
+    [HttpGet("{orderId:guid}/capture-attempts/{attemptId:guid}/field-evidences/{evidenceId:guid}/url")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IResult> GetFieldEvidenceUrl(
+        [FromRoute] Guid orderId,
+        [FromRoute] Guid attemptId,
+        [FromRoute] Guid evidenceId,
+        CancellationToken cancellationToken)
+    {
+        var result = await fieldCheckinCoordinator.GetEvidenceDownloadUriAsync(
+            orderId,
+            attemptId,
+            evidenceId,
+            cancellationToken);
+        return result.ToHttpResult(HttpContext, uri => Results.Ok(new { url = uri.AbsoluteUri }));
     }
 
     private bool TryGetActor(out Guid actorId)

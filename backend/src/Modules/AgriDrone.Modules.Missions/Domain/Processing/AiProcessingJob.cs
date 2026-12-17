@@ -17,10 +17,6 @@ public sealed class AiProcessingJob : Entity
 
     public Guid? ThresholdProfileId { get; private set; }
 
-    public Guid? HarvestReadinessCriterionId { get; private set; }
-
-    public int? HarvestReadinessCriterionVersionNumber { get; private set; }
-
     public AiJobType JobType { get; private set; }
 
     public AiJobStatus Status { get; private set; }
@@ -222,28 +218,4 @@ public sealed class AiProcessingJob : Entity
 
     private static bool IsSha256(string? value) =>
         value is { Length: 64 } && value.All(Uri.IsHexDigit);
-
-    public void SnapshotHarvestReadinessCriterion(
-        Guid criterionId,
-        int criterionVersionNumber)
-    {
-        DomainGuard.NotEmpty(criterionId);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
-            criterionVersionNumber);
-
-        if (Status != AiJobStatus.Queued)
-        {
-            throw new InvalidOperationException(
-                "Harvest-readiness criterion can only be snapshotted while the job is queued.");
-        }
-
-        if (HarvestReadinessCriterionId.HasValue)
-        {
-            throw new InvalidOperationException(
-                "Harvest-readiness criterion snapshot is already assigned.");
-        }
-
-        HarvestReadinessCriterionId = criterionId;
-        HarvestReadinessCriterionVersionNumber = criterionVersionNumber;
-    }
 }

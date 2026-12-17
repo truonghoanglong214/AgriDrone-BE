@@ -92,6 +92,12 @@ internal static class PostgreSqlEnumMappings
         modelBuilder.HasPostgresEnum<SurveyRequestStatus>(DbSchemas.System, "survey_request_status", translator);
         modelBuilder.HasPostgresEnum<SurveyReviewDecision>(DbSchemas.System, "survey_review_decision", translator);
         modelBuilder.HasPostgresEnum<SurveyOrderStatus>(DbSchemas.System, "survey_order_status", translator);
+        modelBuilder.HasPostgresEnum<SurveyOrderManagerAssignmentStatus>(DbSchemas.System, "survey_order_manager_assignment_status", translator);
+        modelBuilder.HasPostgresEnum<ManagerDeadlineOverrunKind>(DbSchemas.System, "manager_deadline_overrun_kind", translator);
+        modelBuilder.HasPostgresEnum<ManagerDeadlineOverrunReviewStatus>(DbSchemas.System, "manager_deadline_overrun_review_status", translator);
+        modelBuilder.HasPostgresEnum<FieldCheckinOutOfRangeMode>(DbSchemas.System, "field_checkin_out_of_range_mode", translator);
+        modelBuilder.HasPostgresEnum<CaptureFieldEvidenceStage>(DbSchemas.System, "capture_field_evidence_stage", translator);
+        modelBuilder.HasPostgresEnum<CaptureFieldEvidenceVerificationStatus>(DbSchemas.System, "capture_field_evidence_verification_status", translator);
         modelBuilder.HasPostgresEnum<CaptureAttemptStatus>(DbSchemas.System, "capture_attempt_status", translator);
         modelBuilder.HasPostgresEnum<CaptureInputManifestStatus>(DbSchemas.System, "capture_input_manifest_status", translator);
         modelBuilder.HasPostgresEnum<SurveyDepositObligationStatus>(DbSchemas.System, "survey_deposit_obligation_status", translator);
@@ -103,11 +109,7 @@ internal static class PostgreSqlEnumMappings
         modelBuilder.HasPostgresEnum<SurveyAppointmentPurpose>(DbSchemas.System, "survey_appointment_purpose", translator);
         modelBuilder.HasPostgresEnum<SurveyAppointmentStatus>(DbSchemas.System, "survey_appointment_status", translator);
         modelBuilder.HasPostgresEnum<SurveyPaymentStatus>(DbSchemas.System, "survey_payment_status", translator);
-        modelBuilder.HasPostgresEnum<PriceAdjustmentStatus>(DbSchemas.System, "price_adjustment_status", translator);
         modelBuilder.HasPostgresEnum<SurveyResultStatus>(DbSchemas.System, "survey_result_status", translator);
-        modelBuilder.HasPostgresEnum<HarvestReadinessReviewStatus>(DbSchemas.System, "harvest_readiness_review_status", translator);
-        modelBuilder.HasPostgresEnum<HarvestReadinessCriterionStatus>(DbSchemas.System, "harvest_readiness_criterion_status", translator);
-        modelBuilder.HasPostgresEnum<HarvestReadinessGranularity>(DbSchemas.System, "harvest_readiness_granularity", translator);
     }
 
     public static void ConfigureDataSource(NpgsqlDataSourceBuilder dataSourceBuilder)
@@ -172,6 +174,12 @@ internal static class PostgreSqlEnumMappings
         dataSourceBuilder.MapEnum<SurveyRequestStatus>("system.survey_request_status", translator);
         dataSourceBuilder.MapEnum<SurveyReviewDecision>("system.survey_review_decision", translator);
         dataSourceBuilder.MapEnum<SurveyOrderStatus>("system.survey_order_status", translator);
+        dataSourceBuilder.MapEnum<SurveyOrderManagerAssignmentStatus>("system.survey_order_manager_assignment_status", translator);
+        dataSourceBuilder.MapEnum<ManagerDeadlineOverrunKind>("system.manager_deadline_overrun_kind", translator);
+        dataSourceBuilder.MapEnum<ManagerDeadlineOverrunReviewStatus>("system.manager_deadline_overrun_review_status", translator);
+        dataSourceBuilder.MapEnum<FieldCheckinOutOfRangeMode>("system.field_checkin_out_of_range_mode", translator);
+        dataSourceBuilder.MapEnum<CaptureFieldEvidenceStage>("system.capture_field_evidence_stage", translator);
+        dataSourceBuilder.MapEnum<CaptureFieldEvidenceVerificationStatus>("system.capture_field_evidence_verification_status", translator);
         dataSourceBuilder.MapEnum<CaptureAttemptStatus>("system.capture_attempt_status", translator);
         dataSourceBuilder.MapEnum<CaptureInputManifestStatus>("system.capture_input_manifest_status", translator);
         dataSourceBuilder.MapEnum<SurveyDepositObligationStatus>("system.survey_deposit_obligation_status", translator);
@@ -183,11 +191,7 @@ internal static class PostgreSqlEnumMappings
         dataSourceBuilder.MapEnum<SurveyAppointmentPurpose>("system.survey_appointment_purpose", translator);
         dataSourceBuilder.MapEnum<SurveyAppointmentStatus>("system.survey_appointment_status", translator);
         dataSourceBuilder.MapEnum<SurveyPaymentStatus>("system.survey_payment_status", translator);
-        dataSourceBuilder.MapEnum<PriceAdjustmentStatus>("system.price_adjustment_status", translator);
         dataSourceBuilder.MapEnum<SurveyResultStatus>("system.survey_result_status", translator);
-        dataSourceBuilder.MapEnum<HarvestReadinessReviewStatus>("system.harvest_readiness_review_status", translator);
-        dataSourceBuilder.MapEnum<HarvestReadinessCriterionStatus>("system.harvest_readiness_criterion_status", translator);
-        dataSourceBuilder.MapEnum<HarvestReadinessGranularity>("system.harvest_readiness_granularity", translator);
     }
 
     public static void ConfigureOptions(
@@ -252,6 +256,12 @@ internal static class PostgreSqlEnumMappings
         optionsBuilder.MapEnum<SurveyRequestStatus>("survey_request_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyReviewDecision>("survey_review_decision", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyOrderStatus>("survey_order_status", DbSchemas.System, translator);
+        optionsBuilder.MapEnum<SurveyOrderManagerAssignmentStatus>("survey_order_manager_assignment_status", DbSchemas.System, translator);
+        optionsBuilder.MapEnum<ManagerDeadlineOverrunKind>("manager_deadline_overrun_kind", DbSchemas.System, translator);
+        optionsBuilder.MapEnum<ManagerDeadlineOverrunReviewStatus>("manager_deadline_overrun_review_status", DbSchemas.System, translator);
+        optionsBuilder.MapEnum<FieldCheckinOutOfRangeMode>("field_checkin_out_of_range_mode", DbSchemas.System, translator);
+        optionsBuilder.MapEnum<CaptureFieldEvidenceStage>("capture_field_evidence_stage", DbSchemas.System, translator);
+        optionsBuilder.MapEnum<CaptureFieldEvidenceVerificationStatus>("capture_field_evidence_verification_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<CaptureAttemptStatus>("capture_attempt_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<CaptureInputManifestStatus>("capture_input_manifest_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyDepositObligationStatus>("survey_deposit_obligation_status", DbSchemas.System, translator);
@@ -263,11 +273,7 @@ internal static class PostgreSqlEnumMappings
         optionsBuilder.MapEnum<SurveyAppointmentPurpose>("survey_appointment_purpose", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyAppointmentStatus>("survey_appointment_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyPaymentStatus>("survey_payment_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<PriceAdjustmentStatus>("price_adjustment_status", DbSchemas.System, translator);
         optionsBuilder.MapEnum<SurveyResultStatus>("survey_result_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<HarvestReadinessReviewStatus>("harvest_readiness_review_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<HarvestReadinessCriterionStatus>("harvest_readiness_criterion_status", DbSchemas.System, translator);
-        optionsBuilder.MapEnum<HarvestReadinessGranularity>("harvest_readiness_granularity", DbSchemas.System, translator);
     }
 
     public static void ConfigureSurveyApprovalOptions(

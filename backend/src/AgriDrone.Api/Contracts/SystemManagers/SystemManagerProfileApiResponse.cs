@@ -7,4 +7,5 @@ public sealed record SystemManagerProfileApiResponse(
     string FullName,
     string Status,
     string Availability,
-    long Version);
+    long Version,
+    string? Phone = null);

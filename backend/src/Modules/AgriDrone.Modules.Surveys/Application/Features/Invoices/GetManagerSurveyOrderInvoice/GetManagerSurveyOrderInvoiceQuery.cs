@@ -48,4 +48,8 @@ public sealed record ManagerSurveyOrderInvoiceResponse(
     IReadOnlyList<string>? ReconciliationReasons = null,
     decimal OrderConfirmedNetCash = 0m,
     decimal OrderAvailableRefundCap = 0m,
-    ComboInvoiceBreakdown? ComboPricing = null);
+    ComboInvoiceBreakdown? ComboPricing = null,
+    decimal MinimumTripFee = 0m,
+    decimal TravelFee = 0m,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null);

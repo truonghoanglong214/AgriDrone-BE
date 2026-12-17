@@ -70,7 +70,6 @@ public sealed class Be1CorePhase0ArchitectureTests
     [InlineData(typeof(SurveyOrder), typeof(SurveyOrderStatus))]
     [InlineData(typeof(SurveyAppointment), typeof(SurveyAppointmentStatus))]
     [InlineData(typeof(SurveyPayment), typeof(SurveyPaymentStatus))]
-    [InlineData(typeof(PriceAdjustment), typeof(PriceAdjustmentStatus))]
     [InlineData(typeof(SurveyResult), typeof(SurveyResultStatus))]
     public void SurveyAggregatesOwnTheirStateTransitionRules(
         Type aggregateType,
@@ -88,10 +87,10 @@ public sealed class Be1CorePhase0ArchitectureTests
     }
 
     [Fact]
-    public void V2QueryContractsArePortsWithoutPersistenceDependency()
+    public void V3QueryContractsArePortsWithoutPersistenceDependency()
     {
-        Assert.True(typeof(ISurveyOrderOperationalContextQuery).IsInterface);
-        var references = typeof(ISurveyOrderOperationalContextQuery).Assembly
+        Assert.True(typeof(ISurveyOrderOperationalContextV3Query).IsInterface);
+        var references = typeof(ISurveyOrderOperationalContextV3Query).Assembly
             .GetReferencedAssemblies()
             .Select(reference => reference.Name ?? string.Empty);
 

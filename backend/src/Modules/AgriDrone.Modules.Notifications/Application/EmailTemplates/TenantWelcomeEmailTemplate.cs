@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 
@@ -23,27 +22,30 @@ internal sealed class TenantWelcomeEmailTemplate : IEmailTemplate
             variables,
             EmailTemplateVariableKeys.RoleName);
 
-        var encodedUserName = HtmlEncoder.Default.Encode(userName);
-        var encodedTenantName = HtmlEncoder.Default.Encode(tenantName);
-        var encodedRoleName = HtmlEncoder.Default.Encode(roleName);
+        var encodedUserName = VietnameseEmailFormatting.EncodeHtml(userName);
+        var encodedTenantName = VietnameseEmailFormatting.EncodeHtml(tenantName);
+        var encodedRoleName = VietnameseEmailFormatting.EncodeHtml(roleName);
         var subjectTenantName = EmailTemplateVariables.ForSubject(tenantName);
+
+        var innerHtml = $"""
+            <p>Xin chào <strong>{encodedUserName}</strong>,</p>
+            <p>
+                Tài khoản của bạn tại doanh nghiệp <strong>{encodedTenantName}</strong>
+                đã được kích hoạt thành công với vai trò <strong>{encodedRoleName}</strong>.
+            </p>
+            <p>Bạn đã có thể đăng nhập vào hệ thống AgriDrone để theo dõi đơn khảo sát, xác nhận lịch bay và quản lý trang trại của mình.</p>
+            """;
 
         return new EmailMessage(
             To: recipients,
-            Subject: $"Welcome to {subjectTenantName}",
-            HtmlBody: $"""
-            <h2>Welcome to AgriDrone</h2>
-            <p>Hello <strong>{encodedUserName}</strong>,</p>
-            <p>
-                Your account is ready in
-                <strong>{encodedTenantName}</strong>
-                with the role <strong>{encodedRoleName}</strong>.
-            </p>
-            """,
+            Subject: $"[AgriDrone] Chào mừng bạn đến với {subjectTenantName}",
+            HtmlBody: VietnameseEmailFormatting.WrapHtmlLayout(
+                "Chào mừng bạn đến với AgriDrone",
+                innerHtml),
             TextBody:
-                $"Hello {userName},{Environment.NewLine}" +
-                $"Your account is ready in {tenantName} " +
-                $"with the role {roleName}.",
+                $"Xin chào {userName},{Environment.NewLine}" +
+                $"Tài khoản của bạn tại doanh nghiệp {tenantName} đã được kích hoạt thành công với vai trò {roleName}.{Environment.NewLine}" +
+                "Bạn đã có thể đăng nhập vào hệ thống AgriDrone để theo dõi đơn khảo sát và quản lý trang trại.",
             MessageId: messageId);
     }
 }

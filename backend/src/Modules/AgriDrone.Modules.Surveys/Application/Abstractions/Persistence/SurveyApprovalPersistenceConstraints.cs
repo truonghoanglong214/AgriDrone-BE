@@ -21,4 +21,10 @@ public static class SurveyApprovalPersistenceConstraints
 
     public const string PendingOwnerInvitation =
         "uq_tenant_invitations_pending_owner_provisioning";
+
+    public const string ActiveOrderManagerAssignmentPerManager =
+        "uq_order_mgr_assignments_one_active_per_manager";
+
+    public const string ActiveOrderManagerAssignmentPerOrder =
+        "uq_order_mgr_assignments_one_active_per_order";
 }

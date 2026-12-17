@@ -9,6 +9,7 @@ using AgriDrone.Modules.Notifications.Application.Web;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
 using AgriDrone.Modules.Surveys.Application.Abstractions.BoundaryCapture;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
@@ -54,16 +55,24 @@ public static class DependencyInjection
             SurveyOrderOperationalContextV3Query>();
         services.AddScoped<ISurveyOrderCommercialSnapshotQuery,
             SurveyOrderCommercialSnapshotQuery>();
-        services.AddScoped<ISurveyOrderOperationalContextV4Query,
-            SurveyOrderOperationalContextV4Query>();
+        services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Requests.INewCustomerDuplicateCheckQuery,
+            NewCustomerDuplicateCheckQuery>();
+        services.AddScoped<ISurveyRequestDuplicateWarningQuery,
+            SurveyRequestDuplicateWarningQuery>();
+        services.AddScoped<ISurveyPricingConfigActorLookup,
+            SurveyPricingConfigActorLookup>();
         services.AddScoped<ISurveyOrderCaptureContextV5Query,
             SurveyOrderCaptureContextV5Query>();
         services.AddScoped<IActiveCaptureAssignmentGuard,
+            ActiveCaptureAssignmentGuard>();
+        services.AddScoped<IActiveManagerAssignmentGuard,
             ActiveCaptureAssignmentGuard>();
         services.TryAddSingleton<ISurveyCaptureExecutionProbe,
             NoopSurveyCaptureExecutionProbe>();
         services.AddScoped<ISurveyCaptureExecutionCoordinator,
             SurveyCaptureExecutionCoordinator>();
+        services.AddScoped<IManagerOrderAssignmentCoordinator,
+            ManagerOrderAssignmentCoordinator>();
         services.AddScoped<SurveyResultReviewTransaction>();
         services.AddScoped<AgriDrone.Modules.Surveys.Application.Abstractions.Results.ISurveyResultReviewTransaction>(
             provider => provider.GetRequiredService<SurveyResultReviewTransaction>());
@@ -74,6 +83,8 @@ public static class DependencyInjection
         services.AddScoped<ISystemManagerOrderAssignmentQuery, SystemManagerOrderAssignmentQuery>();
         services.AddScoped<ISystemManagerSurveyOrderQueries,
             SystemManagerSurveyOrderQueries>();
+        services.AddScoped<ISystemManagerScheduleQueries,
+            SystemManagerScheduleQueries>();
         services.AddScoped<IV3TenantOwnerSurveyOrderQueries, V3TenantOwnerSurveyOrderQueries>();
         services.AddScoped<IV3SystemAdminSurveyOrderQueries, V3SystemAdminSurveyOrderQueries>();
         services.AddScoped<ISurveyCaptureAttemptQueries,
@@ -87,9 +98,13 @@ public static class DependencyInjection
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3QualityRefundFundingReader, V3QualityRefundFundingReader>();
         services.AddScoped<IQualityRefundNotificationWriter, QualityRefundNotificationWriter>();
+        services.AddScoped<IQualityRefundEmailOutboxWriter, QualityRefundEmailOutboxWriter>();
+        services.AddScoped<ISurveyCustomerEmailRecipientResolver, SurveyCustomerEmailRecipientResolver>();
         services.AddScoped<WebNotificationStore>();
         services.AddScoped<IWebNotificationStore>(provider => provider.GetRequiredService<WebNotificationStore>());
         services.AddScoped<IV3OrderLifecycleActions, V3OrderLifecycleActions>();
+        services.AddScoped<IManagerFlightDeadlineOverrunCoordinator, ManagerFlightDeadlineOverrunCoordinator>();
+        services.AddScoped<ICaptureFieldCheckinCoordinator, CaptureFieldCheckinCoordinator>();
         services.TryAddScoped<IV3ResultReleaseProofReader>(
             provider => provider.GetRequiredService<V3SurveyReleaseStore>());
         services.TryAddScoped<IV3FinancialLedgerFactsReader,
@@ -102,6 +117,10 @@ public static class DependencyInjection
         services.AddIntegrationConsumer<SurveyReleaseEvaluationRequestedV1Processor>(
             IntegrationConsumerNames.Be1SurveyReleaseEvaluationRequestedV1);
         services.AddScoped<IFarmBaseMapPreviewReader, FarmBaseMapPreviewReader>();
+        services.AddOptions<RawImageRetentionOptions>()
+            .Bind(configuration.GetSection(RawImageRetentionOptions.SectionName));
+        services.AddScoped<RawImageRetentionCleanupProcessor>();
+        services.AddHostedService<RawImageRetentionCleanupHostedService>();
 
         return services;
     }
@@ -138,12 +157,6 @@ public static class DependencyInjection
 
         services.AddScoped<IMappingPublicationUnitOfWork>(serviceProvider =>
             serviceProvider.GetRequiredService<MappingPublicationDbContext>());
-
-        services.AddScoped<
-            IIntegrationMessageHandler<MappingCandidatesApprovedV1>,
-            MappingCandidatesApprovedHandler>();
-        services.AddIntegrationConsumer<MappingCandidatesApprovedProcessor>(
-            IntegrationConsumerNames.Be1MappingCandidatesApprovedV1);
 
         services.AddScoped<
             IIntegrationMessageHandler<MappingCandidatesReadyV4>,
@@ -320,8 +333,6 @@ public static class DependencyInjection
             SurveyAppointmentSchedulingRepository>();
         services.AddScoped<ISurveyAppointmentSchedulingOutbox,
             SurveyAppointmentSchedulingOutbox>();
-        services.AddScoped<ISurveyOrderReadinessStateQueries,
-            SurveyOrderReadinessStateQueries>();
 
         return services;
     }

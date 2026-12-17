@@ -31,19 +31,6 @@ public interface ISurveyPaymentProcessingRepository
         (decimal Amount, string Currency)? receivedMoney = null,
         CancellationToken cancellationToken = default);
 
-    Task<Result<SurveyPriceAdjustmentRequestState>>
-        GetForPriceAdjustmentRequestAsync(
-            Guid surveyOrderId,
-            Guid actorUserId,
-            DateTimeOffset evaluatedAt,
-            CancellationToken cancellationToken = default);
-
-    Task<Result<SurveyPriceAdjustmentReviewState>>
-        GetForPriceAdjustmentReviewAsync(
-            Guid surveyOrderId,
-            Guid adjustmentId,
-            CancellationToken cancellationToken = default);
-
     Task<Result<SurveyPaymentReconciliationState>>
         GetForReconciliationAsync(
             Guid paymentId,
@@ -55,7 +42,6 @@ public interface ISurveyPaymentProcessingRepository
     void AddFundingAllocation(SurveyFundingAllocation allocation);
     void AddFundingReversal(SurveyFundingReversal reversal);
     void AddRefundObligation(SurveyRefundObligation obligation);
-    void AddPriceAdjustment(PriceAdjustment adjustment);
 }
 
 public sealed record SurveyPaymentOwnerState(
@@ -91,22 +77,6 @@ public sealed record SurveyDepositReversalSource(
 public sealed record SurveyCancellationReceiptDisposition(
     Guid DecisionId,
     CancellationDecisionKind DecisionKind);
-
-public sealed record EffectiveSurveyPrice(
-    Guid SurveyServicePriceId,
-    decimal PricePerPole,
-    string Currency);
-
-public sealed record SurveyPriceAdjustmentRequestState(
-    SurveyOrder Order,
-    EffectiveSurveyPrice EffectivePrice,
-    PriceAdjustment? OpenAdjustment,
-    SurveyPayment? ActivePayment);
-
-public sealed record SurveyPriceAdjustmentReviewState(
-    SurveyOrder Order,
-    PriceAdjustment Adjustment,
-    SurveyPayment? ActivePayment);
 
 public sealed record SurveyPaymentReconciliationState(
     SurveyOrder Order,

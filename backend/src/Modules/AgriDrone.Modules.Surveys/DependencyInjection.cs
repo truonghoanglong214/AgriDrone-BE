@@ -5,14 +5,15 @@ using AgriDrone.IntegrationContracts.Missions;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Messaging;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Approvals;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Orders;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Services;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.Common;
 using AgriDrone.Modules.Surveys.Application.Features.Approvals.ApproveSurveyRequest;
-using AgriDrone.Modules.Surveys.Application.Abstractions.Adjustments;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Approvals;
 using AgriDrone.Modules.Surveys.Infrastructure.Health;
@@ -21,6 +22,7 @@ using AgriDrone.Modules.Surveys.Infrastructure.Messaging.Consumers;
 using AgriDrone.Modules.Surveys.Infrastructure.Payments;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence.Repositories;
+using AgriDrone.Modules.Surveys.Infrastructure.Pricing;
 using AgriDrone.Modules.Surveys.Infrastructure.Queries;
 using AgriDrone.Modules.Surveys.Infrastructure.Requests;
 using AgriDrone.SharedInfrastructure.Auditing;
@@ -70,11 +72,7 @@ public static class DependencyInjection
             serviceProvider.GetRequiredService<SurveysDbContext>());
         services.AddScoped<ISurveyServiceRepository, SurveyServiceRepository>();
         services.AddScoped<IBusinessPolicyRepository, BusinessPolicyRepository>();
-        services.AddScoped<ISurveyDepositPolicyRepository, SurveyDepositPolicyRepository>();
-        services.AddScoped<ISurveyComboDiscountPolicyRepository, SurveyComboDiscountPolicyRepository>();
-        services.AddScoped<IScopeAdjustmentRepository, ScopeAdjustmentRepository>();
-        services.AddScoped<IAdjustmentSettlementRepository, AdjustmentSettlementRepository>();
-        services.AddScoped<IExtraFlightRequestRepository, ExtraFlightRequestRepository>();
+        services.AddScoped<ISurveyPricingConfigRepository, SurveyPricingConfigRepository>();
         services.AddScoped<ISurveyRequestRepository, SurveyRequestRepository>();
         services.AddScoped<ISpatialPolicyRepository, SpatialPolicyRepository>();
         services.AddScoped<ISurveyIntegrationOutbox, SurveyIntegrationOutbox>();
@@ -87,14 +85,29 @@ public static class DependencyInjection
         services.AddOptions<SurveyPaymentProviderOptions>()
             .Bind(configuration.GetSection(SurveyPaymentProviderOptions.SectionName))
             .ValidateOnStart();
+        services.AddMemoryCache();
+        services.AddOptions<GeoapifyOptions>()
+            .Bind(configuration.GetSection(GeoapifyOptions.SectionName));
+        services.AddOptions<SurveyPricingEstimateOptions>()
+            .Bind(configuration.GetSection(SurveyPricingEstimateOptions.SectionName));
+        services.AddHttpClient<IDrivingDistanceService, GeoapifyDrivingDistanceService>(
+            (serviceProvider, client) =>
+            {
+                var geoapifyOptions = serviceProvider
+                    .GetRequiredService<IOptions<GeoapifyOptions>>()
+                    .Value;
+                var baseUrl = string.IsNullOrWhiteSpace(geoapifyOptions.BaseUrl)
+                    ? "https://api.geoapify.com"
+                    : geoapifyOptions.BaseUrl.Trim();
+                client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
+                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geoapifyOptions.TimeoutSeconds, 2, 15));
+            });
         services.AddSingleton<IValidateOptions<SurveyPaymentProviderOptions>,
             SurveyPaymentProviderOptionsValidator>();
         services.AddScoped<ISurveyPaymentGateway, SurveyPaymentGateway>();
         services.AddScoped<IQualityRefundWorkflow, QualityRefundWorkflow>();
         services.AddScoped<ISurveyPaymentCallbackVerifier,
             SurveyPaymentCallbackVerifier>();
-        services.AddScoped<ISurveyOrderReadinessService,
-            SurveyOrderReadinessService>();
         var dataProtectionAppName = configuration["DataProtection:ApplicationName"]?.Trim();
         if (string.IsNullOrWhiteSpace(dataProtectionAppName))
         {
@@ -144,12 +157,6 @@ public static class DependencyInjection
         services.AddIntegrationConsumer<PaidMissionStartedProcessor>(
             IntegrationConsumerNames.Be1PaidMissionStartedV1);
 
-        services.AddScoped<
-            IIntegrationMessageHandler<BaselineOrthophotoCompletedV1>,
-            BaselineOrthophotoCompletedHandler>();
-        services.AddIntegrationConsumer<BaselineOrthophotoCompletedProcessor>(
-            IntegrationConsumerNames.Be1BaselineOrthophotoCompletedV1);
-
         services.TryAddSingleton(TimeProvider.System);
 
         var assembly = typeof(DependencyInjection).Assembly;
@@ -179,6 +186,12 @@ public static class DependencyInjection
         npgsql.MapEnum<SurveyRequestStatus>("survey_request_status", "system", translator);
         npgsql.MapEnum<SurveyReviewDecision>("survey_review_decision", "system", translator);
         npgsql.MapEnum<SurveyOrderStatus>("survey_order_status", "system", translator);
+        npgsql.MapEnum<SurveyOrderManagerAssignmentStatus>("survey_order_manager_assignment_status", "system", translator);
+        npgsql.MapEnum<ManagerDeadlineOverrunKind>("manager_deadline_overrun_kind", "system", translator);
+        npgsql.MapEnum<ManagerDeadlineOverrunReviewStatus>("manager_deadline_overrun_review_status", "system", translator);
+        npgsql.MapEnum<FieldCheckinOutOfRangeMode>("field_checkin_out_of_range_mode", "system", translator);
+        npgsql.MapEnum<CaptureFieldEvidenceStage>("capture_field_evidence_stage", "system", translator);
+        npgsql.MapEnum<CaptureFieldEvidenceVerificationStatus>("capture_field_evidence_verification_status", "system", translator);
         npgsql.MapEnum<CaptureAttemptStatus>("capture_attempt_status", "system", translator);
         npgsql.MapEnum<CaptureInputManifestStatus>("capture_input_manifest_status", "system", translator);
         npgsql.MapEnum<SurveyDepositObligationStatus>("survey_deposit_obligation_status", "system", translator);
@@ -190,11 +203,7 @@ public static class DependencyInjection
         npgsql.MapEnum<SurveyAppointmentPurpose>("survey_appointment_purpose", "system", translator);
         npgsql.MapEnum<SurveyAppointmentStatus>("survey_appointment_status", "system", translator);
         npgsql.MapEnum<SurveyPaymentStatus>("survey_payment_status", "system", translator);
-        npgsql.MapEnum<PriceAdjustmentStatus>("price_adjustment_status", "system", translator);
         npgsql.MapEnum<SurveyResultStatus>("survey_result_status", "system", translator);
-        npgsql.MapEnum<HarvestReadinessReviewStatus>("harvest_readiness_review_status", "system", translator);
-        npgsql.MapEnum<HarvestReadinessCriterionStatus>("harvest_readiness_criterion_status", "system", translator);
-        npgsql.MapEnum<HarvestReadinessGranularity>("harvest_readiness_granularity", "system", translator);
         npgsql.MapEnum<AuditActorType>("audit_actor_type", "system", translator);
     }
 }

@@ -39,6 +39,16 @@ public static class TenantInvitationError
             "TenantInvitation.RegistrationDetailsRequired",
             "Full name and a password of at least 8 characters are required for a new user.");
 
+    public static AppError PhoneNumberRequired() =>
+        AppError.Validation(
+            "TenantInvitation.PhoneNumberRequired",
+            "A Vietnamese phone number (10 to 11 digits) is required to activate your account.");
+
+    public static AppError InvalidPhoneNumber() =>
+        AppError.Validation(
+            "TenantInvitation.InvalidPhoneNumber",
+            "Phone number must be a valid Vietnamese number (10 to 11 digits starting with '0', '+84', or '84').");
+
     public static AppError UserInactive() =>
         AppError.Conflict(
             "TenantInvitation.UserInactive",

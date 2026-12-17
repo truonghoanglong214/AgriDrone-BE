@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\AgriDrone.Api\AgriDrone.Api.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\AgriDrone.Database\AgriDrone.Database.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\AgriDrone.SharedInfrastructure\AgriDrone.SharedInfrastructure.csproj" />
     <ProjectReference Include="..\..\src\Modules\AgriDrone.Modules.Identity\AgriDrone.Modules.Identity.csproj" />
@@ -17,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">

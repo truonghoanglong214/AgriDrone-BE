@@ -401,6 +401,10 @@ public sealed class TenantInvitationServiceTests
         public void Add(Tenant tenantToAdd)
         {
         }
+
+        public void Detach(Tenant tenantToDetach)
+        {
+        }
     }
 
     private sealed class FakeTenantMembershipRepository

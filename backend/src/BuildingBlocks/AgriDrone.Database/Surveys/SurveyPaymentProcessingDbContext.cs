@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Payments;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence.Configurations;
@@ -8,6 +9,7 @@ using AgriDrone.SharedInfrastructure.Messaging.Persistence.Configurations;
 using AgriDrone.SharedInfrastructure.Persistence.Configurations;
 using AgriDrone.SharedKernel.Application;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AgriDrone.Database.Surveys;
 
@@ -16,6 +18,8 @@ public sealed class SurveyPaymentProcessingDbContext(
     : DbContext(options), ISurveyPaymentProcessingUnitOfWork
 {
     private bool _transactionActive;
+
+    public DbTransaction? CurrentTransaction => Database.CurrentTransaction?.GetDbTransaction();
 
     public DbSet<SurveyOrder> SurveyOrders => Set<SurveyOrder>();
     public DbSet<SurveyPayment> SurveyPayments => Set<SurveyPayment>();
@@ -26,7 +30,6 @@ public sealed class SurveyPaymentProcessingDbContext(
     public DbSet<SurveyFundingReconciliationDecision> SurveyFundingReconciliationDecisions => Set<SurveyFundingReconciliationDecision>();
     public DbSet<SurveyRefundObligation> SurveyRefundObligations => Set<SurveyRefundObligation>();
     public DbSet<PaymentEvent> PaymentEvents => Set<PaymentEvent>();
-    public DbSet<PriceAdjustment> PriceAdjustments => Set<PriceAdjustment>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
@@ -115,7 +118,6 @@ public sealed class SurveyPaymentProcessingDbContext(
         modelBuilder.ApplyConfiguration(new SurveyFundingReconciliationDecisionConfiguration());
         modelBuilder.ApplyConfiguration(new SurveyRefundObligationConfiguration());
         modelBuilder.ApplyConfiguration(new PaymentEventConfiguration());
-        modelBuilder.ApplyConfiguration(new PriceAdjustmentConfiguration());
         modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
         modelBuilder.ApplyConfiguration(new OutboxMessageConfiguration());
 

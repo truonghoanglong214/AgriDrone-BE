@@ -57,6 +57,8 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "boundary_exception_state", new[] { "OUT_OF_BOUNDARY", "NEEDS_REVIEW", "RESOLVED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "cancellation_decision_kind", new[] { "CUSTOMER_BEFORE_CAPTURE", "CUSTOMER_AFTER_ACCEPTABLE_CAPTURE", "OPERATIONAL_POSTPONEMENT", "SERVICE_FAILURE", "CUSTOMER_VIOLATION" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_attempt_status", new[] { "PLANNED", "PREFLIGHT_READY", "IN_FLIGHT", "AWAITING_UPLOAD", "UPLOADED", "PROCESSING", "ACCEPTED", "REFLIGHT_REQUIRED", "FLIGHT_FAILED", "CANCELLED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_field_evidence_stage", new[] { "PRE_FLIGHT_CHECKIN", "POST_FLIGHT", "INCIDENT" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_field_evidence_verification_status", new[] { "VERIFIED", "FLAGGED_OUT_OF_RANGE", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "capture_input_manifest_status", new[] { "UPLOADED", "SUPERSEDED", "APPROVED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "condition_review_decision", new[] { "CONFIRMED", "CORRECTED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "condition_type", new[] { "DISEASE", "ABIOTIC_DAMAGE", "MECHANICAL_DAMAGE", "OTHER" });
@@ -69,11 +71,11 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_boundary_source", new[] { "APPLICANT", "TENANT_OWNER", "SYSTEM_MANAGER", "LEGACY_IMPORT" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_boundary_status", new[] { "DRAFT", "APPROVED", "REJECTED", "SUPERSEDED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "farm_member_role", new[] { "MANAGER", "WORKER" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "field_checkin_out_of_range_mode", new[] { "STRICT_REJECT", "FLAG_FOR_REVIEW" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "finding_source", new[] { "AI", "MANUAL" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "general_status", new[] { "ACTIVE", "INACTIVE" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "harvest_readiness_criterion_status", new[] { "EXPERIMENTAL", "VALIDATED", "RETIRED" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "harvest_readiness_granularity", new[] { "PLANT", "FARM" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "harvest_readiness_review_status", new[] { "PENDING", "REVIEWED", "REJECTED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "manager_deadline_overrun_kind", new[] { "EXTENSION_REQUEST", "OVERRUN_EXPLANATION" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "manager_deadline_overrun_review_status", new[] { "PENDING_ADMIN_REVIEW", "APPROVED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "map_version_status", new[] { "DRAFT", "CONFIRMED", "SUPERSEDED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "match_strategy", new[] { "GPS_ONLY", "GRID_ASSISTED", "MANUAL" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "media_storage_status", new[] { "ACTIVE", "ARCHIVED", "DELETE_PENDING", "DELETED", "DELETE_FAILED" });
@@ -91,7 +93,6 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "plant_lifecycle_status", new[] { "ACTIVE", "MISSING", "REMOVED", "DEAD", "INACTIVE" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "position_source", new[] { "MAPPING_AI", "MANUAL", "IMPORT" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "preflight_checklist_definition_status", new[] { "DRAFT", "ACTIVE", "RETIRED" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "price_adjustment_status", new[] { "PENDING", "APPROVED", "REJECTED", "APPLIED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "processing_status", new[] { "NOT_UPLOADED", "UPLOADED", "QUEUED", "PROCESSING", "COMPLETED", "FAILED", "REVIEW_REQUIRED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "review_status", new[] { "PENDING", "CONFIRMED", "REJECTED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "scan_media_role", new[] { "PRIMARY", "CONTEXT", "DETECTION_RESULT" });
@@ -99,6 +100,7 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_appointment_purpose", new[] { "BASELINE_MAPPING", "PAID_SERVICE", "CAPTURE", "DISEASE_CAPTURE" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_appointment_status", new[] { "PROPOSED", "CONFIRMED", "RESCHEDULE_REQUESTED", "CANCELLED", "SUPERSEDED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_deposit_obligation_status", new[] { "PENDING", "SATISFIED", "CANCELLED" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_order_manager_assignment_status", new[] { "ASSIGNED", "ACCEPTED", "REJECTED", "CHECKED_OUT", "REASSIGNED", "CANCELLED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_order_status", new[] { "PENDING_BOUNDARY_VERIFICATION", "AWAITING_BASELINE_APPOINTMENT", "AWAITING_BASELINE_DEPOSIT", "AWAITING_BOUNDARY_CAPTURE", "BASELINE_READY", "BASELINE_IN_PROGRESS", "AWAITING_BASELINE_REVIEW", "AWAITING_PRICING", "AWAITING_PAID_APPOINTMENT", "AWAITING_PAYMENT", "READY_FOR_PAID_SERVICE", "IN_PROGRESS", "PENDING_REVIEW", "COMPLETED", "CANCELLED", "AWAITING_APPOINTMENT", "AWAITING_DEPOSIT", "READY_FOR_CAPTURE", "CAPTURING", "AWAITING_CAPTURE_UPLOAD", "AWAITING_INPUT_REVIEW", "AWAITING_PROCESSING", "PROCESSING", "AWAITING_REFLIGHT_DECISION", "AWAITING_SETTLEMENT" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_payment_status", new[] { "PENDING", "PROCESSING", "PAID", "FAILED", "REFUNDED", "ADJUSTMENT_REQUIRED", "INVALIDATED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_pole_count_source", new[] { "BASELINE_PUBLICATION", "CURRENT_PUBLISHED_INVENTORY" });
@@ -111,7 +113,7 @@ namespace AgriDrone.Database.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_scope_type", new[] { "FARM_WIDE", "ZONES" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_service_status", new[] { "EXPERIMENTAL", "ACTIVE", "RETIRED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "survey_service_type", new[] { "PLANT_HEALTH", "HARVEST_READINESS" });
-            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "system_manager_availability_status", new[] { "AVAILABLE", "UNAVAILABLE" });
+            NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "system_manager_availability_status", new[] { "AVAILABLE", "BUSY", "UNAVAILABLE" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "system_manager_profile_status", new[] { "ACTIVE", "SUSPENDED" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "tenant_invitation_purpose", new[] { "MEMBERSHIP", "OWNER_PROVISIONING" });
             NpgsqlModelBuilderExtensions.HasPostgresEnum(modelBuilder, "system", "tenant_invitation_status", new[] { "PENDING", "ACCEPTED", "REVOKED", "EXPIRED" });
@@ -1640,6 +1642,9 @@ namespace AgriDrone.Database.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_refresh_session_tokens_hash");
 
+                    b.HasIndex("PredecessorTokenId", "SessionId")
+                        .HasDatabaseName("ix_refresh_session_tokens_predecessor_token");
+
                     b.HasIndex("SessionId", "Generation")
                         .IsUnique()
                         .HasDatabaseName("uq_refresh_session_tokens_session_generation");
@@ -1648,9 +1653,6 @@ namespace AgriDrone.Database.Migrations
                         .IsUnique()
                         .HasDatabaseName("uq_refresh_session_tokens_predecessor")
                         .HasFilter("predecessor_token_id IS NOT NULL");
-
-                    b.HasIndex("PredecessorTokenId", "SessionId")
-                        .HasDatabaseName("ix_refresh_session_tokens_predecessor_token");
 
                     b.ToTable("refresh_session_tokens", "identity", t =>
                         {
@@ -1975,6 +1977,16 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnName("purpose")
                         .HasDefaultValueSql("'MEMBERSHIP'::system.tenant_invitation_purpose");
 
+                    b.Property<string>("PresetFullName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("preset_full_name");
+
+                    b.Property<string>("PresetPhone")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("preset_phone");
+
                     b.Property<TenantMemberRole>("Role")
                         .HasColumnType("system.tenant_member_role")
                         .HasColumnName("role");
@@ -2062,6 +2074,12 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("normalized_name");
+
                     b.Property<GeneralStatus>("Status")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("system.general_status")
@@ -2080,6 +2098,10 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("ux_tenants_code_active")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_tenants_normalized_name_active")
                         .HasFilter("deleted_at IS NULL");
 
                     b.ToTable("tenants", "identity", t =>
@@ -2135,11 +2157,11 @@ namespace AgriDrone.Database.Migrations
                     b.HasKey("Id")
                         .HasName("pk_tenant_memberships");
 
-                    b.HasAlternateKey("Id", "TenantId", "UserId")
-                        .HasName("uq_tenant_memberships_id_tenant_user");
-
                     b.HasAlternateKey("TenantId", "UserId")
                         .HasName("uq_tenant_memberships_tenant_user");
+
+                    b.HasAlternateKey("Id", "TenantId", "UserId")
+                        .HasName("uq_tenant_memberships_id_tenant_user");
 
                     b.HasIndex("TenantId")
                         .IsUnique()
@@ -2750,17 +2772,17 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<Guid>("UploadRevisionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValue(new Guid("00000000-0000-0000-0000-000000000000"))
+                        .HasColumnName("upload_revision_id");
+
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("xid")
                         .HasColumnName("xmin");
-
-                    b.Property<Guid>("UploadRevisionId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("upload_revision_id")
-                        .HasDefaultValue(Guid.Empty);
 
                     b.HasKey("Id")
                         .HasName("pk_media_upload_sessions");
@@ -2780,14 +2802,14 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("ix_upload_sessions_cleanup");
 
+                    b.HasIndex("TenantId", "MissionId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_upload_sessions_operation");
+
                     b.HasIndex("TenantId", "MissionId", "UploadRevisionId", "ExpectedChecksum")
                         .IsUnique()
                         .HasDatabaseName("uq_upload_sessions_active_checksum")
                         .HasFilter("status IN ('Pending', 'Verifying', 'Completed')");
-
-                    b.HasIndex("TenantId", "MissionId", "OperationId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_upload_sessions_operation");
 
                     b.ToTable("media_upload_sessions", "mission", t =>
                         {
@@ -3111,6 +3133,12 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("NOW()");
 
+                    b.Property<Guid>("UploadRevisionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValue(new Guid("00000000-0000-0000-0000-000000000000"))
+                        .HasColumnName("upload_revision_id");
+
                     b.Property<uint>("Version")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -3120,12 +3148,6 @@ namespace AgriDrone.Database.Migrations
                     b.Property<Guid?>("ZoneId")
                         .HasColumnType("uuid")
                         .HasColumnName("zone_id");
-
-                    b.Property<Guid>("UploadRevisionId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("upload_revision_id")
-                        .HasDefaultValue(Guid.Empty);
 
                     b.HasKey("Id")
                         .HasName("pk_drone_missions");
@@ -3932,14 +3954,6 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("external_job_id");
 
-                    b.Property<Guid?>("HarvestReadinessCriterionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("harvest_readiness_criterion_id");
-
-                    b.Property<int?>("HarvestReadinessCriterionVersionNumber")
-                        .HasColumnType("integer")
-                        .HasColumnName("harvest_readiness_criterion_version_number");
-
                     b.Property<JsonDocument>("InputManifest")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -4011,9 +4025,6 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_ai_jobs_status");
 
-                    b.HasIndex("HarvestReadinessCriterionId", "HarvestReadinessCriterionVersionNumber")
-                        .HasDatabaseName("ix_ai_jobs_harvest_readiness_criterion");
-
                     b.HasIndex("MissionId", "QueuedAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_ai_jobs_mission");
@@ -4025,8 +4036,6 @@ namespace AgriDrone.Database.Migrations
                             t.HasComment("One AI processing execution for a mission. Keeps retries and failures instead of overwriting mission history.");
 
                             t.HasCheckConstraint("ck_ai_job_attempt", "attempt_number >= 1");
-
-                            t.HasCheckConstraint("ck_ai_job_harvest_criterion_snapshot", "(harvest_readiness_criterion_id IS NULL AND harvest_readiness_criterion_version_number IS NULL) OR (harvest_readiness_criterion_id IS NOT NULL AND harvest_readiness_criterion_version_number IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_ai_job_progress", "progress_percent IS NULL OR progress_percent BETWEEN 0 AND 100");
 
@@ -4166,8 +4175,8 @@ namespace AgriDrone.Database.Migrations
                     b.Property<Guid>("UploadRevisionId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
-                        .HasColumnName("upload_revision_id")
-                        .HasDefaultValue(Guid.Empty);
+                        .HasDefaultValue(new Guid("00000000-0000-0000-0000-000000000000"))
+                        .HasColumnName("upload_revision_id");
 
                     b.HasKey("Id")
                         .HasName("pk_mission_telemetry_imports");
@@ -6958,154 +6967,6 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.AdjustmentSettlement", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("amount");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
-                        .HasColumnName("currency");
-
-                    b.Property<string>("FailureReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("failure_reason");
-
-                    b.Property<string>("IdempotencyKey")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("idempotency_key");
-
-                    b.Property<Guid>("PriceAdjustmentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("price_adjustment_id");
-
-                    b.Property<string>("ProviderReference")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("provider_reference");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("status");
-
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("settlement_type");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<uint>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id")
-                        .HasName("pk_adjustment_settlements");
-
-                    b.HasIndex("IdempotencyKey")
-                        .IsUnique()
-                        .HasDatabaseName("uq_adjustment_settlements_idempotency");
-
-                    b.HasIndex("PriceAdjustmentId");
-
-                    b.ToTable("adjustment_settlements", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_adjustment_settlements_amount", "amount > 0");
-                        });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.BaselineRoutePlanReference", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTimeOffset?>("ApprovedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("approved_at");
-
-                    b.Property<Guid?>("ApprovedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("approved_by");
-
-                    b.Property<Guid>("BoundaryCaptureSessionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("boundary_capture_session_id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("FarmBoundaryVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_boundary_version_id");
-
-                    b.Property<bool>("IsWithinSafetyInset")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_within_safety_inset");
-
-                    b.Property<Guid>("RoutePlanId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("route_plan_id");
-
-                    b.Property<int>("RoutePlanVersion")
-                        .HasColumnType("integer")
-                        .HasColumnName("route_plan_version");
-
-                    b.Property<decimal>("SafetyInsetMeters")
-                        .HasPrecision(8, 2)
-                        .HasColumnType("numeric(8,2)")
-                        .HasColumnName("safety_inset_meters");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_baseline_route_plan_references");
-
-                    b.HasIndex("BoundaryCaptureSessionId");
-
-                    b.HasIndex("RoutePlanId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_baseline_route_plan_references_route");
-
-                    b.HasIndex("SurveyOrderId", "Status")
-                        .HasDatabaseName("ix_baseline_route_plan_references_order_status");
-
-                    b.ToTable("baseline_route_plan_references", "survey");
-                });
-
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.BoundaryCaptureSample", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7826,11 +7687,11 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("OrderId", "TenantId", "FarmId")
                         .HasDatabaseName("ix_capture_attempts_order_owner");
 
-                    b.HasIndex("SupersededAttemptId", "TenantId", "FarmId", "OrderId")
-                        .HasDatabaseName("ix_capture_attempts_parent_owner");
-
                     b.HasIndex("MappingSourceAttemptId", "TenantId", "FarmId", "OrderId")
                         .HasDatabaseName("ix_capture_attempts_mapping_source_owner");
+
+                    b.HasIndex("SupersededAttemptId", "TenantId", "FarmId", "OrderId")
+                        .HasDatabaseName("ix_capture_attempts_parent_owner");
 
                     b.ToTable("capture_attempts", "survey", t =>
                         {
@@ -7943,6 +7804,260 @@ namespace AgriDrone.Database.Migrations
                     b.ToTable("capture_attempt_history", "survey", t =>
                         {
                             t.HasCheckConstraint("ck_capture_attempt_history_sequence", "transition_sequence >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldCheckinChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<Guid?>("ConsumedEvidenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consumed_evidence_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<string>("Nonce")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("nonce");
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("policy_version_id");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_capture_field_checkin_challenges");
+
+                    b.HasIndex("Nonce")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_checkin_challenges_nonce");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("SurveyOrderId");
+
+                    b.HasIndex("SystemManagerProfileId");
+
+                    b.HasIndex("CaptureAttemptId", "SystemManagerProfileId", "ExpiresAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_field_checkin_challenges_attempt");
+
+                    b.ToTable("capture_field_checkin_challenges", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_field_checkin_challenges_window", "expires_at > issued_at");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldEvidence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<double>("AllowedRadiusMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("allowed_radius_meters");
+
+                    b.Property<Guid>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<Guid?>("ChallengeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("challenge_id");
+
+                    b.Property<string>("ClientPlatform")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("client_platform");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("DeviceCapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("device_captured_at");
+
+                    b.Property<string>("DeviceModel")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("device_model");
+
+                    b.Property<string>("DistanceReferenceSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("distance_reference_source");
+
+                    b.Property<double>("DistanceToFarmMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("distance_to_farm_meters");
+
+                    b.Property<DateTimeOffset?>("ExifCapturedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("exif_captured_at");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_size_bytes");
+
+                    b.Property<double>("HorizontalAccuracyMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("horizontal_accuracy_meters");
+
+                    b.Property<bool>("IsMockLocationDetected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_mock_location_detected");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("latitude");
+
+                    b.Property<Point>("Location")
+                        .IsRequired()
+                        .HasColumnType("geography(Point,4326)")
+                        .HasColumnName("location");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("longitude");
+
+                    b.Property<string>("MinioObjectKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("minio_object_key");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid>("PolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("policy_version_id");
+
+                    b.Property<DateTimeOffset>("ServerReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("server_received_at");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<CaptureFieldEvidenceStage>("Stage")
+                        .HasColumnType("system.capture_field_evidence_stage")
+                        .HasColumnName("stage");
+
+                    b.Property<Guid>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("VerificationNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("verification_note");
+
+                    b.Property<CaptureFieldEvidenceVerificationStatus>("VerificationStatus")
+                        .HasColumnType("system.capture_field_evidence_verification_status")
+                        .HasColumnName("verification_status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_capture_field_evidences");
+
+                    b.HasIndex("ChallengeId");
+
+                    b.HasIndex("PolicyVersionId");
+
+                    b.HasIndex("SubmittedBy");
+
+                    b.HasIndex("SystemManagerProfileId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("CaptureAttemptId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_capture_field_evidences_operation");
+
+                    b.HasIndex("FarmId", "TenantId");
+
+                    b.HasIndex("SurveyOrderId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_capture_field_evidences_order");
+
+                    b.HasIndex("CaptureAttemptId", "Stage", "CreatedAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_capture_field_evidences_attempt_stage");
+
+                    b.ToTable("capture_field_evidences", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_capture_field_evidences_coordinates", "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_distance_source", "distance_reference_source IN ('APPROVED_BOUNDARY', 'FARM_POLYGON', 'FARM_CENTER_AREA')");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_file_size", "file_size_bytes > 0 AND file_size_bytes <= 10485760");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_metrics", "horizontal_accuracy_meters >= 0 AND distance_to_farm_meters >= 0 AND allowed_radius_meters > 0");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_platform", "client_platform IN ('ANDROID', 'IOS')");
+
+                            t.HasCheckConstraint("ck_capture_field_evidences_preflight_challenge", "stage <> 'PRE_FLIGHT_CHECKIN'::system.capture_field_evidence_stage OR challenge_id IS NOT NULL");
                         });
                 });
 
@@ -8149,6 +8264,7 @@ namespace AgriDrone.Database.Migrations
                     b.ToTable("capture_input_manifest_files", "survey", t =>
                         {
                             t.HasCheckConstraint("ck_capture_input_manifest_files_sha256", "sha256 ~ '^[0-9a-f]{64}$'");
+
                             t.HasCheckConstraint("ck_capture_input_manifest_files_size", "size_bytes > 0");
                         });
                 });
@@ -8232,260 +8348,19 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ExtraFlightRequest", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<decimal>("CostImpact")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("cost_impact");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
-                        .HasColumnName("currency");
-
-                    b.Property<string>("EvidenceReference")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("evidence_reference");
-
-                    b.Property<Guid?>("ExtraMissionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("extra_mission_id");
-
-                    b.Property<Guid>("FarmId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_id");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("reason");
-
-                    b.Property<Guid>("RequestedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("requested_by");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reviewed_at");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("reviewed_by");
-
-                    b.Property<Guid?>("SourceMissionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("source_mission_id");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<uint>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id")
-                        .HasName("pk_extra_flight_requests");
-
-                    b.HasIndex("ExtraMissionId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_extra_flight_requests_extra_mission");
-
-                    b.HasIndex("SurveyOrderId", "Status")
-                        .HasDatabaseName("ix_extra_flight_requests_order_status");
-
-                    b.ToTable("extra_flight_requests", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_extra_flight_requests_cost", "cost_impact >= 0");
-                        });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.HarvestReadinessAssessment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<string>("AiAssessment")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("ai_assessment");
-
-                    b.Property<decimal?>("AiConfidence")
-                        .HasPrecision(5, 4)
-                        .HasColumnType("numeric(5,4)")
-                        .HasColumnName("ai_confidence");
-
-                    b.Property<Guid?>("AiModelVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("ai_model_version_id");
-
-                    b.Property<Guid?>("AiThresholdProfileId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("ai_threshold_profile_id");
-
-                    b.Property<string>("AssessmentGranularity")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("assessment_granularity");
-
-                    b.Property<string>("CorrectedAssessment")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("corrected_assessment");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("NOW()");
-
-                    b.Property<string>("CriteriaCode")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("criteria_code");
-
-                    b.Property<string>("CriteriaStatusSnapshot")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
-                        .HasColumnName("criteria_status_snapshot");
-
-                    b.Property<string>("CriteriaVersion")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("criteria_version");
-
-                    b.Property<int?>("CriteriaVersionNumber")
+                    b.Property<int>("ChallengeReuseMinRemainingSeconds")
                         .HasColumnType("integer")
-                        .HasColumnName("criteria_version_number");
+                        .HasColumnName("challenge_reuse_min_remaining_seconds");
 
-                    b.Property<JsonDocument>("Evidence")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("evidence")
-                        .HasDefaultValueSql("'{}'::jsonb");
-
-                    b.Property<Guid>("FarmId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_id");
-
-                    b.Property<Guid?>("HarvestReadinessCriterionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("harvest_readiness_criterion_id");
-
-                    b.Property<Guid?>("MissionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("mission_id");
-
-                    b.Property<Guid?>("PlantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("plant_id");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reviewed_at");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("reviewed_by");
-
-                    b.Property<HarvestReadinessReviewStatus>("Status")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("system.harvest_readiness_review_status")
-                        .HasColumnName("status")
-                        .HasDefaultValueSql("'PENDING'::system.harvest_readiness_review_status");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<Guid>("SurveyResultId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_result_id");
-
-                    b.Property<JsonDocument>("VisibleIndicators")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("visible_indicators");
-
-                    b.HasKey("Id")
-                        .HasName("pk_harvest_readiness_assessments");
-
-                    b.HasIndex("AiModelVersionId")
-                        .HasDatabaseName("ix_harvest_readiness_ai_model_version");
-
-                    b.HasIndex("ReviewedBy");
-
-                    b.HasIndex("AiThresholdProfileId", "AiModelVersionId")
-                        .HasDatabaseName("ix_harvest_readiness_ai_threshold_model");
-
-                    b.HasIndex("HarvestReadinessCriterionId", "CriteriaVersionNumber")
-                        .HasDatabaseName("ix_harvest_readiness_criterion_snapshot");
-
-                    b.HasIndex("MissionId", "FarmId");
-
-                    b.HasIndex("PlantId", "FarmId");
-
-                    b.HasIndex("SurveyResultId", "PlantId")
-                        .HasDatabaseName("ix_harvest_readiness_result_plant");
-
-                    b.HasIndex("FarmId", "PlantId", "CreatedAt")
-                        .IsDescending(false, false, true)
-                        .HasDatabaseName("ix_harvest_readiness_profile_timeline");
-
-                    b.HasIndex("SurveyResultId", "SurveyOrderId", "FarmId");
-
-                    b.ToTable("harvest_readiness_assessments", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_harvest_readiness_ai_provenance", "ai_threshold_profile_id IS NULL OR ai_model_version_id IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_harvest_readiness_confidence", "ai_confidence IS NULL OR ai_confidence BETWEEN 0 AND 1");
-
-                            t.HasCheckConstraint("ck_harvest_readiness_criterion_snapshot", "(harvest_readiness_criterion_id IS NULL AND criteria_code IS NULL AND criteria_version_number IS NULL AND criteria_status_snapshot IS NULL) OR (harvest_readiness_criterion_id IS NOT NULL AND criteria_code IS NOT NULL AND criteria_version_number IS NOT NULL AND criteria_status_snapshot IS NOT NULL)");
-
-                            t.HasCheckConstraint("ck_harvest_readiness_review", "(status = 'PENDING'::system.harvest_readiness_review_status AND reviewed_by IS NULL AND reviewed_at IS NULL) OR (status <> 'PENDING'::system.harvest_readiness_review_status AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL)");
-                        });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.HarvestReadinessCriterion", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("code");
+                    b.Property<int>("ChallengeTtlSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("challenge_ttl_seconds");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -8495,17 +8370,6 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
-                    b.Property<string>("DatasetRequirements")
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)")
-                        .HasColumnName("dataset_requirements");
-
-                    b.Property<string>("Description")
-                        .IsRequired()
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)")
-                        .HasColumnName("description");
-
                     b.Property<DateTimeOffset>("EffectiveFrom")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("effective_from");
@@ -8514,125 +8378,255 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("effective_to");
 
-                    b.Property<string>("EvaluationProtocol")
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)")
-                        .HasColumnName("evaluation_protocol");
+                    b.Property<bool>("EnforceCapturedAfterChallenge")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enforce_captured_after_challenge");
 
-                    b.Property<HarvestReadinessGranularity>("Granularity")
-                        .HasColumnType("system.harvest_readiness_granularity")
-                        .HasColumnName("granularity");
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
 
-                    b.Property<string>("GroundTruthProtocol")
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)")
-                        .HasColumnName("ground_truth_protocol");
+                    b.Property<double>("FarmBufferMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("farm_buffer_meters");
 
-                    b.Property<string>("Name")
+                    b.Property<int>("MaxCaptureAgeSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_capture_age_seconds");
+
+                    b.Property<int>("MaxEvidencesPerStagePerAttempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_evidences_per_stage_per_attempt");
+
+                    b.Property<int>("MaxFileSizeBytes")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_file_size_bytes");
+
+                    b.Property<int>("MaxFutureSkewSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_future_skew_seconds");
+
+                    b.Property<double>("MaxGpsAccuracyMeters")
+                        .HasColumnType("double precision")
+                        .HasColumnName("max_gps_accuracy_meters");
+
+                    b.Property<FieldCheckinOutOfRangeMode>("OutOfRangeMode")
+                        .HasColumnType("system.field_checkin_out_of_range_mode")
+                        .HasColumnName("out_of_range_mode");
+
+                    b.Property<Guid?>("PredecessorVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("predecessor_version_id");
+
+                    b.Property<string>("ReasonCode")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("name");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reason_code");
 
-                    b.Property<JsonDocument>("ObservableIndicators")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("observable_indicators");
+                    b.Property<bool>("RequireForStartFlight")
+                        .HasColumnType("boolean")
+                        .HasColumnName("require_for_start_flight");
 
-                    b.Property<DateTimeOffset?>("RetiredAt")
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_field_checkin_policies");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("EffectiveFrom")
+                        .IsDescending()
+                        .HasDatabaseName("ix_field_checkin_policies_effective");
+
+                    b.HasIndex("EffectiveTo")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_checkin_policies_one_active")
+                        .HasFilter("effective_to IS NULL")
+                        .HasAnnotation("Npgsql:NullsDistinct", false);
+
+                    b.HasIndex("PredecessorVersionId");
+
+                    b.HasIndex("VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("uq_field_checkin_policies_version");
+
+                    b.ToTable("field_checkin_policies", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_field_checkin_policies_bounds", "challenge_ttl_seconds BETWEEN 60 AND 1800 AND challenge_reuse_min_remaining_seconds >= 0 AND challenge_reuse_min_remaining_seconds <= challenge_ttl_seconds AND max_capture_age_seconds BETWEEN 30 AND 1800 AND max_future_skew_seconds BETWEEN 0 AND 300 AND max_gps_accuracy_meters >= 5 AND max_gps_accuracy_meters <= 1000 AND farm_buffer_meters >= 10 AND farm_buffer_meters <= 5000 AND max_evidences_per_stage_per_attempt BETWEEN 1 AND 20 AND max_file_size_bytes BETWEEN 524288 AND 10485760");
+
+                            t.HasCheckConstraint("ck_field_checkin_policies_version", "version_number >= 1");
+
+                            t.HasCheckConstraint("ck_field_checkin_policies_window", "effective_to IS NULL OR effective_to > effective_from");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlineOverrun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("ApprovedExtensionDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_extension_days");
+
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignment_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("retired_at");
+                        .HasColumnName("created_at");
 
-                    b.Property<Guid?>("RetiredBy")
+                    b.Property<DateTimeOffset>("DeadlineAtSubmissionUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline_at_submission_utc");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<string>("EvidenceSummary")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("evidence_summary");
+
+                    b.Property<Guid>("FarmId")
                         .HasColumnType("uuid")
-                        .HasColumnName("retired_by");
+                        .HasColumnName("farm_id");
 
-                    b.Property<HarvestReadinessCriterionStatus>("Status")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("system.harvest_readiness_criterion_status")
-                        .HasColumnName("status")
-                        .HasDefaultValueSql("'EXPERIMENTAL'::system.harvest_readiness_criterion_status");
+                    b.Property<ManagerDeadlineOverrunKind>("Kind")
+                        .HasColumnType("system.manager_deadline_overrun_kind")
+                        .HasColumnName("kind");
 
-                    b.Property<Guid?>("SupersedesCriterionId")
+                    b.Property<DateTimeOffset?>("NewFlightDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("new_flight_deadline_at");
+
+                    b.Property<Guid>("OperationId")
                         .HasColumnType("uuid")
-                        .HasColumnName("supersedes_criterion_id");
+                        .HasColumnName("operation_id");
+
+                    b.Property<int>("OverdueDurationMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("overdue_duration_minutes");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<string>("ReasonDescription")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason_description");
+
+                    b.Property<int?>("RequestedExtensionDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_extension_days");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_note");
+
+                    b.Property<ManagerDeadlineOverrunReviewStatus>("ReviewStatus")
+                        .HasColumnType("system.manager_deadline_overrun_review_status")
+                        .HasColumnName("review_status");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
-                    b.Property<DateTimeOffset?>("ValidatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("validated_at");
-
-                    b.Property<Guid?>("ValidatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("validated_by");
-
-                    b.Property<string>("ValidationEvidenceReference")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("validation_evidence_reference");
-
-                    b.Property<uint>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.Property<int>("VersionNumber")
-                        .HasColumnType("integer")
-                        .HasColumnName("version_number");
-
                     b.HasKey("Id")
-                        .HasName("pk_harvest_readiness_criteria");
+                        .HasName("pk_manager_flight_deadline_overruns");
 
-                    b.HasAlternateKey("Id", "VersionNumber")
-                        .HasName("ak_harvest_readiness_criteria_id_version");
+                    b.HasIndex("ReviewedBy");
 
-                    b.HasIndex("CreatedBy");
+                    b.HasIndex("SubmittedBy");
 
-                    b.HasIndex("RetiredBy");
+                    b.HasIndex("SystemManagerProfileId");
 
-                    b.HasIndex("SupersedesCriterionId");
+                    b.HasIndex("TenantId");
 
-                    b.HasIndex("ValidatedBy");
-
-                    b.HasIndex("Code", "VersionNumber")
+                    b.HasIndex("AssignmentId", "OperationId")
                         .IsUnique()
-                        .HasDatabaseName("uq_harvest_readiness_criteria_code_version");
+                        .HasDatabaseName("uq_mgr_deadline_overruns_operation");
 
-                    b.HasIndex("Code", "Status", "EffectiveFrom")
-                        .HasDatabaseName("ix_harvest_readiness_criteria_effective");
+                    b.HasIndex("AssignmentId", "ReviewStatus")
+                        .HasDatabaseName("ix_mgr_deadline_overruns_assignment_status");
 
-                    b.ToTable("harvest_readiness_criteria", "survey", t =>
+                    b.HasIndex("FarmId", "TenantId");
+
+                    b.HasIndex("SurveyOrderId", "ReviewStatus")
+                        .HasDatabaseName("ix_mgr_deadline_overruns_order_status");
+
+                    b.ToTable("manager_flight_deadline_overruns", "survey", t =>
                         {
-                            t.HasCheckConstraint("ck_harvest_readiness_criteria_lineage", "(version_number = 1 AND supersedes_criterion_id IS NULL) OR (version_number > 1 AND supersedes_criterion_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_mgr_deadline_overruns_extension_days", "(requested_extension_days IS NULL OR requested_extension_days BETWEEN 1 AND 90) AND (approved_extension_days IS NULL OR approved_extension_days BETWEEN 1 AND 180)");
 
-                            t.HasCheckConstraint("ck_harvest_readiness_criteria_retirement", "(status = 'RETIRED'::system.harvest_readiness_criterion_status AND retired_by IS NOT NULL AND retired_at IS NOT NULL) OR (status <> 'RETIRED'::system.harvest_readiness_criterion_status AND retired_by IS NULL AND retired_at IS NULL)");
-
-                            t.HasCheckConstraint("ck_harvest_readiness_criteria_validation", "(status = 'VALIDATED'::system.harvest_readiness_criterion_status AND validated_by IS NOT NULL AND validated_at IS NOT NULL AND ground_truth_protocol IS NOT NULL AND dataset_requirements IS NOT NULL AND evaluation_protocol IS NOT NULL AND validation_evidence_reference IS NOT NULL) OR status <> 'VALIDATED'::system.harvest_readiness_criterion_status");
-
-                            t.HasCheckConstraint("ck_harvest_readiness_criteria_version", "version_number >= 1");
-
-                            t.HasCheckConstraint("ck_harvest_readiness_criteria_window", "effective_to IS NULL OR effective_to > effective_from");
+                            t.HasCheckConstraint("ck_mgr_deadline_overruns_overdue_nonnegative", "overdue_duration_minutes >= 0");
                         });
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.LegacySurveyDepositPolicy", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<decimal>("AmountVnd")
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("amount_vnd");
+                    b.Property<bool>("AllowPerOrderOverride")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_per_order_override");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
 
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<int>("DefaultDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_deadline_days");
 
                     b.Property<DateTimeOffset>("EffectiveFrom")
                         .HasColumnType("timestamp with time zone")
@@ -8642,27 +8636,67 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("effective_to");
 
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<int>("MaxAllowedDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_allowed_deadline_days");
+
+                    b.Property<int>("MinAllowedDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_allowed_deadline_days");
+
+                    b.Property<Guid?>("PredecessorVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("predecessor_version_id");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("time_zone_id");
+
                     b.Property<int>("VersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("version_number");
 
                     b.HasKey("Id")
-                        .HasName("pk_survey_deposit_policies");
+                        .HasName("pk_manager_flight_deadline_policies");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("EffectiveFrom")
+                        .IsDescending()
+                        .HasDatabaseName("ix_mgr_deadline_policies_effective");
 
                     b.HasIndex("EffectiveTo")
                         .IsUnique()
-                        .HasDatabaseName("uq_survey_deposit_policies_current")
-                        .HasFilter("effective_to IS NULL");
+                        .HasDatabaseName("uq_mgr_deadline_policies_one_active")
+                        .HasFilter("effective_to IS NULL")
+                        .HasAnnotation("Npgsql:NullsDistinct", false);
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("EffectiveTo"), false);
+                    b.HasIndex("PredecessorVersionId");
 
                     b.HasIndex("VersionNumber")
                         .IsUnique()
-                        .HasDatabaseName("uq_survey_deposit_policies_version");
+                        .HasDatabaseName("uq_mgr_deadline_policies_version");
 
-                    b.ToTable("survey_deposit_policies", "survey", t =>
+                    b.ToTable("manager_flight_deadline_policies", "survey", t =>
                         {
-                            t.HasCheckConstraint("ck_survey_deposit_policies_amount_positive", "amount_vnd >= 0 AND amount_vnd = trunc(amount_vnd)");
+                            t.HasCheckConstraint("ck_mgr_deadline_policies_days_range", "min_allowed_deadline_days BETWEEN 1 AND 90 AND max_allowed_deadline_days BETWEEN min_allowed_deadline_days AND 180 AND default_deadline_days BETWEEN min_allowed_deadline_days AND max_allowed_deadline_days AND default_deadline_days <= 90");
+
+                            t.HasCheckConstraint("ck_mgr_deadline_policies_version", "version_number >= 1");
+
+                            t.HasCheckConstraint("ck_mgr_deadline_policies_window", "effective_to IS NULL OR effective_to > effective_from");
                         });
                 });
 
@@ -9063,180 +9097,6 @@ namespace AgriDrone.Database.Migrations
                     b.ToTable("plant_health_review_operations", "survey");
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.PriceAdjustment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<DateTimeOffset?>("AppliedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("applied_at");
-
-                    b.Property<Guid?>("AppliedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("applied_by");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("NOW()");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character(3)")
-                        .HasColumnName("currency")
-                        .IsFixedLength();
-
-                    b.Property<string>("EvidenceReference")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("evidence_reference");
-
-                    b.Property<DateTimeOffset?>("LegacyApprovedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("approved_at");
-
-                    b.Property<Guid?>("LegacyApprovedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("approved_by");
-
-                    b.Property<decimal?>("LegacyNewAreaHa")
-                        .HasPrecision(12, 4)
-                        .HasColumnType("numeric(12,4)")
-                        .HasColumnName("new_area_ha");
-
-                    b.Property<decimal?>("LegacyNewPrice")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("new_price");
-
-                    b.Property<decimal?>("LegacyOldAreaHa")
-                        .HasPrecision(12, 4)
-                        .HasColumnType("numeric(12,4)")
-                        .HasColumnName("old_area_ha");
-
-                    b.Property<decimal?>("LegacyOldPrice")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("old_price");
-
-                    b.Property<decimal>("NewFinalPrice")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("new_final_price");
-
-                    b.Property<int>("NewPoleCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("new_pole_count");
-
-                    b.Property<decimal>("NewPricePerPole")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("new_price_per_pole");
-
-                    b.Property<Guid>("NewSurveyServicePriceId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("new_survey_service_price_id");
-
-                    b.Property<decimal>("OldFinalPrice")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("old_final_price");
-
-                    b.Property<int>("OldPoleCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("old_pole_count");
-
-                    b.Property<decimal>("OldPricePerPole")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("old_price_per_pole");
-
-                    b.Property<Guid>("OldSurveyServicePriceId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("old_survey_service_price_id");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("reason");
-
-                    b.Property<Guid>("RequestedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("requested_by");
-
-                    b.Property<string>("ReviewEvidenceReference")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("review_evidence_reference");
-
-                    b.Property<string>("ReviewReason")
-                        .HasColumnType("text")
-                        .HasColumnName("review_reason");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reviewed_at");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("reviewed_by");
-
-                    b.Property<PriceAdjustmentStatus>("Status")
-                        .HasColumnType("system.price_adjustment_status")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<uint>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id")
-                        .HasName("pk_price_adjustments");
-
-                    b.HasIndex("AppliedBy");
-
-                    b.HasIndex("RequestedBy");
-
-                    b.HasIndex("ReviewedBy");
-
-                    b.HasIndex("SurveyOrderId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_price_adjustments_one_open_per_order")
-                        .HasFilter("status IN ('PENDING'::system.price_adjustment_status, 'APPROVED'::system.price_adjustment_status)");
-
-                    b.HasIndex("SurveyOrderId", "CreatedAt")
-                        .HasDatabaseName("ix_price_adjustments_order_timeline");
-
-                    b.ToTable("price_adjustments", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_price_adjustments_application", "(status = 'APPLIED'::system.price_adjustment_status AND applied_by IS NOT NULL AND applied_at IS NOT NULL) OR (status <> 'APPLIED'::system.price_adjustment_status AND applied_by IS NULL AND applied_at IS NULL)");
-
-                            t.HasCheckConstraint("ck_price_adjustments_changed", "old_area_ha IS NOT NULL OR old_pole_count <> new_pole_count OR old_survey_service_price_id <> new_survey_service_price_id OR old_price_per_pole <> new_price_per_pole");
-
-                            t.HasCheckConstraint("ck_price_adjustments_currency", "currency ~ '^[A-Z]{3}$'");
-
-                            t.HasCheckConstraint("ck_price_adjustments_final_price", "old_final_price = round(old_pole_count * old_price_per_pole, 2) AND new_final_price = round(new_pole_count * new_price_per_pole, 2)");
-
-                            t.HasCheckConstraint("ck_price_adjustments_pole_count_positive", "old_pole_count > 0 AND new_pole_count > 0");
-
-                            t.HasCheckConstraint("ck_price_adjustments_price_positive", "old_price_per_pole > 0 AND new_price_per_pole > 0 AND old_final_price > 0 AND new_final_price > 0");
-
-                            t.HasCheckConstraint("ck_price_adjustments_review", "(status = 'PENDING'::system.price_adjustment_status AND reviewed_by IS NULL AND reviewed_at IS NULL AND review_reason IS NULL AND review_evidence_reference IS NULL) OR (status IN ('APPROVED'::system.price_adjustment_status, 'REJECTED'::system.price_adjustment_status, 'APPLIED'::system.price_adjustment_status) AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND review_reason IS NOT NULL AND review_evidence_reference IS NOT NULL)");
-                        });
-                });
-
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.QualityRefundCase", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9403,103 +9263,6 @@ namespace AgriDrone.Database.Migrations
 
                             t.HasCheckConstraint("ck_quality_refund_transfer", "(status = 'Refunded' AND bank_transfer_reference IS NOT NULL AND transferred_at IS NOT NULL AND recorded_by IS NOT NULL AND recorded_at IS NOT NULL) OR (status <> 'Refunded' AND bank_transfer_reference IS NULL AND transferred_at IS NULL)");
                         });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ScopeAdjustment", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid?>("AfterBoundaryVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("after_boundary_version_id");
-
-                    b.Property<int>("AfterPoleCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("after_pole_count");
-
-                    b.Property<Guid?>("BeforeBoundaryVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("before_boundary_version_id");
-
-                    b.Property<int>("BeforePoleCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("before_pole_count");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
-                        .HasColumnName("currency");
-
-                    b.Property<string>("EvidenceReference")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("evidence_reference");
-
-                    b.Property<decimal>("FinancialImpact")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("financial_impact");
-
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)")
-                        .HasColumnName("reason");
-
-                    b.Property<Guid>("RequestedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("requested_by");
-
-                    b.Property<string>("ReviewReason")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("review_reason");
-
-                    b.Property<DateTimeOffset?>("ReviewedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reviewed_at");
-
-                    b.Property<Guid?>("ReviewedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("reviewed_by");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)")
-                        .HasColumnName("status");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<uint>("Version")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id")
-                        .HasName("pk_scope_adjustments");
-
-                    b.HasIndex("SurveyOrderId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_scope_adjustments_open_order")
-                        .HasFilter("status IN ('Pending', 'Approved')");
-
-                    b.HasIndex("SurveyOrderId", "CreatedAt")
-                        .HasDatabaseName("ix_scope_adjustments_order_timeline");
-
-                    b.ToTable("scope_adjustments", "survey");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SpatialPolicy", b =>
@@ -10019,50 +9782,382 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboDiscountPolicy", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("CreatedBy")
+                    b.Property<Guid>("BaselineMapVersionId")
                         .HasColumnType("uuid")
-                        .HasColumnName("created_by");
+                        .HasColumnName("baseline_map_version_id");
 
-                    b.Property<decimal>("DiscountPercentage")
-                        .HasColumnType("numeric(5,2)")
-                        .HasColumnName("discount_percentage");
-
-                    b.Property<DateTimeOffset>("EffectiveFrom")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("effective_from");
-
-                    b.Property<DateTimeOffset?>("EffectiveTo")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("effective_to");
-
-                    b.Property<int>("VersionNumber")
+                    b.Property<int>("BlockingCount")
                         .HasColumnType("integer")
-                        .HasColumnName("version_number");
+                        .HasColumnName("blocking_count");
+
+                    b.Property<JsonDocument>("BlockingItems")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("blocking_items");
+
+                    b.Property<Guid>("BusinessPolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("business_policy_version_id");
+
+                    b.Property<string>("CanonicalFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("canonical_fingerprint");
+
+                    b.Property<Guid>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<Guid>("FarmBaseMapVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_base_map_version_id");
+
+                    b.Property<Guid>("FarmBoundaryVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_boundary_version_id");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<Guid>("HandoffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handoff_id");
+
+                    b.Property<DateTimeOffset>("ImportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("imported_at");
+
+                    b.Property<Guid?>("InputApprovalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("input_approval_id");
+
+                    b.Property<string>("InputManifestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("input_manifest_hash");
+
+                    b.Property<Guid?>("InputManifestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("input_manifest_id");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<Guid>("MappingCandidateBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mapping_candidate_batch_id");
+
+                    b.Property<string>("MappingKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mapping_kind");
+
+                    b.Property<Guid>("MissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mission_id");
+
+                    b.Property<Guid?>("PredecessorBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("predecessor_batch_id");
+
+                    b.Property<DateTimeOffset>("ProducedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("produced_at");
+
+                    b.Property<JsonDocument>("RawPayload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("raw_payload");
+
+                    b.Property<int>("SourceRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_revision");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("PENDING_REVIEW")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("SupersedesHandoffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supersedes_handoff_id");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
 
                     b.HasKey("Id")
-                        .HasName("pk_survey_combo_discount_policies");
+                        .HasName("pk_survey_combo_import_batches");
 
-                    b.HasIndex("EffectiveTo")
+                    b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasName("uq_survey_combo_import_batches_id_order_tenant_farm");
+
+                    b.HasIndex("BusinessPolicyVersionId");
+
+                    b.HasIndex("CanonicalFingerprint")
+                        .HasDatabaseName("ix_survey_combo_import_batches_fingerprint");
+
+                    b.HasIndex("MissionId", "FarmId");
+
+                    b.HasIndex("SurveyOrderId", "ImportedAt")
+                        .HasDatabaseName("ix_survey_combo_import_batches_order_imported");
+
+                    b.HasIndex("TenantId", "HandoffId")
                         .IsUnique()
-                        .HasDatabaseName("uq_survey_combo_discount_policies_current")
-                        .HasFilter("effective_to IS NULL");
+                        .HasDatabaseName("uq_survey_combo_import_batches_tenant_handoff");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("EffectiveTo"), false);
+                    b.HasIndex("BaselineMapVersionId", "TenantId", "FarmId");
 
-                    b.HasIndex("VersionNumber")
+                    b.HasIndex("FarmBaseMapVersionId", "TenantId", "FarmId");
+
+                    b.HasIndex("FarmBoundaryVersionId", "TenantId", "FarmId");
+
+                    b.HasIndex("MappingCandidateBatchId", "TenantId", "FarmId");
+
+                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId")
+                        .HasDatabaseName("ix_survey_combo_import_batches_order");
+
+                    b.HasIndex("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId");
+
+                    b.HasIndex("PredecessorBatchId", "SurveyOrderId", "TenantId", "FarmId");
+
+                    b.HasIndex("TenantId", "SurveyOrderId", "CaptureAttemptId", "JobId", "SourceRevision")
                         .IsUnique()
-                        .HasDatabaseName("uq_survey_combo_discount_policies_version");
+                        .HasDatabaseName("uq_survey_combo_import_batches_business_identity");
 
-                    b.ToTable("survey_combo_discount_policies", "survey", t =>
+                    b.ToTable("survey_combo_import_batches", "survey", t =>
                         {
-                            t.HasCheckConstraint("ck_survey_combo_discount_policies_percentage_valid", "discount_percentage >= 0 AND discount_percentage <= 100 AND (effective_to IS NOT NULL OR discount_percentage < 100)");
+                            t.HasCheckConstraint("ck_survey_combo_import_batches_blocking_count", "blocking_count >= 0");
+
+                            t.HasCheckConstraint("ck_survey_combo_import_batches_fingerprint", "canonical_fingerprint ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_survey_combo_import_batches_source_revision", "source_revision >= 1");
+
+                            t.HasCheckConstraint("ck_survey_combo_import_batches_status", "status IN ('PENDING_REVIEW', 'REVIEWED', 'SUPERSEDED')");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AcceptedFindingsCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("accepted_findings_count");
+
+                    b.Property<int>("ApprovedZonesCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_zones_count");
+
+                    b.Property<string>("BatchFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("batch_fingerprint");
+
+                    b.Property<int>("BlockersCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("blockers_count");
+
+                    b.Property<Guid>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<Guid>("ComboBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("combo_batch_id");
+
+                    b.Property<bool>("ConfirmNoDiseaseObserved")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("confirm_no_disease_observed");
+
+                    b.Property<string>("DecisionFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("decision_fingerprint");
+
+                    b.Property<JsonDocument>("DecisionsPayload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("decisions_payload");
+
+                    b.Property<int>("ExcludedFindingsCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("excluded_findings_count");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<int>("FindingsCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("findings_count");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_current");
+
+                    b.Property<string>("NegativeResultConfirmationEvidence")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("negative_result_confirmation_evidence");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid?>("PredecessorReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("predecessor_review_id");
+
+                    b.Property<int>("RejectedZonesCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("rejected_zones_count");
+
+                    b.Property<int>("ResolvedBlockersCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("resolved_blockers_count");
+
+                    b.Property<string>("ReviewReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_reason");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision_number");
+
+                    b.Property<int>("SourceRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_revision");
+
+                    b.Property<Guid?>("SuccessorReviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("successor_review_id");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<Guid?>("SupersededBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("superseded_by");
+
+                    b.Property<string>("SupersededReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("superseded_reason");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("UnresolvedBlockersCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("unresolved_blockers_count");
+
+                    b.Property<int>("ZonesCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("zones_count");
+
+                    b.HasKey("Id")
+                        .HasName("pk_survey_combo_review_revisions");
+
+                    b.HasAlternateKey("ComboBatchId", "RevisionNumber")
+                        .HasName("uq_survey_combo_review_revisions_batch_revision");
+
+                    b.HasAlternateKey("Id", "ComboBatchId")
+                        .HasName("uq_survey_combo_review_revisions_id_batch");
+
+                    b.HasAlternateKey("Id", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasName("uq_survey_combo_review_revisions_id_batch_order_tenant_farm");
+
+                    b.HasIndex("ComboBatchId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_survey_combo_review_revisions_one_current")
+                        .HasFilter("is_current = true");
+
+                    b.HasIndex("DecisionFingerprint")
+                        .HasDatabaseName("ix_survey_combo_review_revisions_decision_fingerprint");
+
+                    b.HasIndex("ReviewedBy");
+
+                    b.HasIndex("ComboBatchId", "PredecessorReviewId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_survey_combo_review_revisions_predecessor_unique")
+                        .HasFilter("predecessor_review_id IS NOT NULL");
+
+                    b.HasIndex("PredecessorReviewId", "ComboBatchId");
+
+                    b.HasIndex("SurveyOrderId", "CaptureAttemptId", "ComboBatchId")
+                        .HasDatabaseName("ix_survey_combo_review_revisions_order_attempt");
+
+                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId");
+
+                    b.HasIndex("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId");
+
+                    b.HasIndex("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId");
+
+                    b.ToTable("survey_combo_review_revisions", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_approved_blockers", "outcome <> 'Approved' OR unresolved_blockers_count = 0");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_batch_fingerprint", "batch_fingerprint ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_counts", "findings_count >= 0 AND accepted_findings_count >= 0 AND excluded_findings_count >= 0 AND accepted_findings_count + excluded_findings_count = findings_count AND zones_count >= 0 AND approved_zones_count >= 0 AND rejected_zones_count >= 0 AND approved_zones_count + rejected_zones_count = zones_count AND blockers_count >= 0 AND resolved_blockers_count >= 0 AND unresolved_blockers_count >= 0 AND resolved_blockers_count + unresolved_blockers_count = blockers_count");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_decision_fingerprint", "decision_fingerprint ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_lineage", "(revision_number = 1 AND predecessor_review_id IS NULL) OR (revision_number > 1 AND predecessor_review_id IS NOT NULL AND predecessor_review_id <> id)");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_outcome", "outcome IN ('Approved', 'Rejected')");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_revision", "revision_number >= 1");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_source_revision", "source_revision >= 1");
+
+                            t.HasCheckConstraint("ck_survey_combo_review_revisions_supersede_audit", "(is_current = true AND superseded_by IS NULL AND superseded_at IS NULL AND superseded_reason IS NULL AND successor_review_id IS NULL) OR (is_current = false AND superseded_by IS NOT NULL AND superseded_at IS NOT NULL AND superseded_reason IS NOT NULL AND successor_review_id IS NOT NULL AND successor_review_id <> id)");
                         });
                 });
 
@@ -10384,18 +10479,18 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasIndex("DepositObligationId", "SurveyOrderId");
 
+                    b.HasIndex("InvoiceRevisionId", "SurveyOrderId")
+                        .HasDatabaseName("ix_survey_funding_receipts_invoice_order");
+
                     b.HasIndex("Provider", "ProviderTransactionId")
                         .IsUnique()
                         .HasDatabaseName("uq_survey_funding_receipts_provider_transaction");
 
-                    b.HasIndex("SurveyOrderId", "ReceivedAt")
-                        .HasDatabaseName("ix_survey_funding_receipts_order_received");
-
-                    b.HasIndex("InvoiceRevisionId", "SurveyOrderId")
-                        .HasDatabaseName("ix_survey_funding_receipts_invoice_order");
-
                     b.HasIndex("RequiresReconciliation", "SurveyOrderId")
                         .HasDatabaseName("ix_survey_funding_receipts_reconciliation");
+
+                    b.HasIndex("SurveyOrderId", "ReceivedAt")
+                        .HasDatabaseName("ix_survey_funding_receipts_order_received");
 
                     b.HasIndex("SurveyPaymentId", "SurveyOrderId")
                         .HasDatabaseName("ix_survey_funding_receipts_payment_order");
@@ -10411,6 +10506,143 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_survey_funding_receipts_received_at", "created_at >= received_at");
 
                             t.HasCheckConstraint("ck_survey_funding_receipts_reconciliation", "(requires_reconciliation = false AND reconciliation_reason IS NULL) OR (requires_reconciliation = true AND reconciliation_reason IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyFundingReconciliationDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<string>("DispositionKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("disposition_kind");
+
+                    b.Property<string>("EvidenceReference")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("evidence_reference");
+
+                    b.Property<long>("ExpectedOrderVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("expected_order_version");
+
+                    b.Property<Guid?>("FundingReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("funding_receipt_id");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("PayloadFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_fingerprint");
+
+                    b.Property<string>("ProviderReference")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("provider_reference");
+
+                    b.Property<string>("ProviderTransactionId")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("provider_transaction_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("ReconciledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconciled_at");
+
+                    b.Property<Guid>("ReconciledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reconciled_by");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid?>("SurveyPaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_payment_id");
+
+                    b.Property<Guid?>("TargetInvoiceRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_invoice_revision_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_survey_funding_reconciliation_decisions");
+
+                    b.HasIndex("FundingReceiptId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_survey_reconciliation_final_receipt")
+                        .HasFilter("funding_receipt_id IS NOT NULL AND disposition_kind IN ('AllocateToCurrentInvoice', 'RouteToRefund')");
+
+                    b.HasIndex("FundingReceiptId", "SurveyOrderId")
+                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_receipt");
+
+                    b.HasIndex("SurveyOrderId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_survey_funding_reconciliation_decisions_order_operation");
+
+                    b.HasIndex("SurveyPaymentId", "SurveyOrderId")
+                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_payment");
+
+                    b.HasIndex("TargetInvoiceRevisionId", "SurveyOrderId")
+                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_invoice");
+
+                    b.HasIndex("SurveyOrderId", "ReconciledAt", "Id")
+                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_order_time");
+
+                    b.ToTable("survey_funding_reconciliation_decisions", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_amount", "amount >= 0 AND amount = FLOOR(amount) AND (disposition_kind = 'KeepExcluded' OR amount > 0)");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_currency", "currency = 'VND'");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_disposition", "disposition_kind IN ('KeepExcluded', 'AllocateToCurrentInvoice', 'RouteToRefund')");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_fingerprint", "payload_fingerprint ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_invoice_target", "disposition_kind <> 'AllocateToCurrentInvoice' OR target_invoice_revision_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_order_version", "expected_order_version >= 1");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_target", "survey_payment_id IS NOT NULL OR funding_receipt_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_time", "created_at >= reconciled_at");
                         });
                 });
 
@@ -10647,14 +10879,14 @@ namespace AgriDrone.Database.Migrations
                     b.HasKey("Id")
                         .HasName("pk_survey_internal_approved_result_revisions");
 
-                    b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasName("uq_survey_internal_approved_result_revisions_composite_scope");
-
                     b.HasAlternateKey("Id", "SurveyOrderId")
                         .HasName("uq_survey_internal_approved_result_revisions_id_order");
 
                     b.HasAlternateKey("SurveyOrderId", "RevisionNumber")
                         .HasName("uq_survey_internal_approved_result_revisions_order_revision");
+
+                    b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasName("uq_survey_internal_approved_result_revisions_composite_scope");
 
                     b.HasIndex("ReviewedBy");
 
@@ -10663,15 +10895,11 @@ namespace AgriDrone.Database.Migrations
                         .HasDatabaseName("uq_survey_internal_approved_result_revisions_one_current")
                         .HasFilter("is_current = true");
 
+                    b.HasIndex("MissionId", "FarmId");
+
+                    b.HasIndex("PredecessorRevisionId", "SurveyOrderId");
+
                     b.HasIndex("BaselineMapVersionId", "TenantId", "FarmId");
-
-                    b.HasIndex("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId");
-
-                    b.HasIndex("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasDatabaseName("ix_survey_internal_approved_result_revisions_combo_batch");
-
-                    b.HasIndex("ComboReviewRevisionId", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasDatabaseName("ix_survey_internal_approved_result_revisions_combo_review");
 
                     b.HasIndex("FarmBaseMapVersionId", "TenantId", "FarmId");
 
@@ -10679,13 +10907,17 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasIndex("MappingCandidateBatchId", "TenantId", "FarmId");
 
-                    b.HasIndex("MissionId", "FarmId");
+                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId");
+
+                    b.HasIndex("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId");
+
+                    b.HasIndex("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasDatabaseName("ix_survey_internal_approved_result_revisions_combo_batch");
 
                     b.HasIndex("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId");
 
-                    b.HasIndex("PredecessorRevisionId", "SurveyOrderId");
-
-                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId");
+                    b.HasIndex("ComboReviewRevisionId", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasDatabaseName("ix_survey_internal_approved_result_revisions_combo_review");
 
                     b.ToTable("survey_internal_approved_result_revisions", "survey", t =>
                         {
@@ -10702,486 +10934,6 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_survey_internal_approved_result_revisions_service_code", "service_code IN ('MAP', 'COMBO')");
 
                             t.HasCheckConstraint("ck_survey_internal_approved_result_revisions_supersede_audit", "(is_current = true AND superseded_by IS NULL AND superseded_at IS NULL AND superseded_reason IS NULL AND successor_revision_id IS NULL) OR (is_current = false AND superseded_by IS NOT NULL AND superseded_at IS NOT NULL AND superseded_reason IS NOT NULL AND successor_revision_id IS NOT NULL AND successor_revision_id <> id)");
-                        });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("BaselineMapVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("baseline_map_version_id");
-
-                    b.Property<int>("BlockingCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("blocking_count");
-
-                    b.Property<JsonDocument>("BlockingItems")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("blocking_items");
-
-                    b.Property<Guid>("BusinessPolicyVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("business_policy_version_id");
-
-                    b.Property<string>("CanonicalFingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("canonical_fingerprint");
-
-                    b.Property<Guid>("CaptureAttemptId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("capture_attempt_id");
-
-                    b.Property<Guid>("FarmBaseMapVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_base_map_version_id");
-
-                    b.Property<Guid>("FarmBoundaryVersionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_boundary_version_id");
-
-                    b.Property<Guid>("FarmId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_id");
-
-                    b.Property<Guid>("HandoffId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("handoff_id");
-
-                    b.Property<DateTimeOffset>("ImportedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("imported_at");
-
-                    b.Property<Guid?>("InputApprovalId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("input_approval_id");
-
-                    b.Property<Guid?>("InputManifestId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("input_manifest_id");
-
-                    b.Property<string>("InputManifestHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("input_manifest_hash");
-
-                    b.Property<Guid>("JobId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("job_id");
-
-                    b.Property<Guid>("MappingCandidateBatchId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("mapping_candidate_batch_id");
-
-                    b.Property<string>("MappingKind")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("mapping_kind");
-
-                    b.Property<Guid>("MissionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("mission_id");
-
-                    b.Property<Guid?>("PredecessorBatchId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("predecessor_batch_id");
-
-                    b.Property<DateTimeOffset>("ProducedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("produced_at");
-
-                    b.Property<JsonDocument>("RawPayload")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("raw_payload");
-
-                    b.Property<int>("SourceRevision")
-                        .HasColumnType("integer")
-                        .HasColumnName("source_revision");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasDefaultValue("PENDING_REVIEW")
-                        .HasColumnName("status");
-
-                    b.Property<Guid?>("SupersedesHandoffId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("supersedes_handoff_id");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_survey_combo_import_batches");
-
-                    b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasName("uq_survey_combo_import_batches_id_order_tenant_farm");
-
-                    b.HasIndex("BusinessPolicyVersionId");
-
-                    b.HasIndex("CanonicalFingerprint")
-                        .HasDatabaseName("ix_survey_combo_import_batches_fingerprint");
-
-                    b.HasIndex("BaselineMapVersionId", "TenantId", "FarmId");
-
-                    b.HasIndex("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId");
-
-                    b.HasIndex("FarmBaseMapVersionId", "TenantId", "FarmId");
-
-                    b.HasIndex("FarmBoundaryVersionId", "TenantId", "FarmId");
-
-                    b.HasIndex("MappingCandidateBatchId", "TenantId", "FarmId");
-
-                    b.HasIndex("MissionId", "FarmId");
-
-                    b.HasIndex("PredecessorBatchId", "SurveyOrderId", "TenantId", "FarmId");
-
-                    b.HasIndex("SurveyOrderId", "ImportedAt")
-                        .HasDatabaseName("ix_survey_combo_import_batches_order_imported");
-
-                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId")
-                        .HasDatabaseName("ix_survey_combo_import_batches_order");
-
-                    b.HasIndex("TenantId", "HandoffId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_combo_import_batches_tenant_handoff");
-
-                    b.HasIndex("TenantId", "SurveyOrderId", "CaptureAttemptId", "JobId", "SourceRevision")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_combo_import_batches_business_identity");
-
-                    b.ToTable("survey_combo_import_batches", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_survey_combo_import_batches_blocking_count", "blocking_count >= 0");
-
-                            t.HasCheckConstraint("ck_survey_combo_import_batches_fingerprint", "canonical_fingerprint ~ '^[0-9a-f]{64}$'");
-
-                            t.HasCheckConstraint("ck_survey_combo_import_batches_source_revision", "source_revision >= 1");
-
-                            t.HasCheckConstraint("ck_survey_combo_import_batches_status", "status IN ('PENDING_REVIEW', 'REVIEWED', 'SUPERSEDED')");
-                        });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<int>("AcceptedFindingsCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("accepted_findings_count");
-
-                    b.Property<int>("ApprovedZonesCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("approved_zones_count");
-
-                    b.Property<string>("BatchFingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("batch_fingerprint");
-
-                    b.Property<int>("BlockersCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("blockers_count");
-
-                    b.Property<Guid>("CaptureAttemptId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("capture_attempt_id");
-
-                    b.Property<Guid>("ComboBatchId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("combo_batch_id");
-
-                    b.Property<bool>("ConfirmNoDiseaseObserved")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("confirm_no_disease_observed");
-
-                    b.Property<string>("DecisionFingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("decision_fingerprint");
-
-                    b.Property<JsonDocument>("DecisionsPayload")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("decisions_payload");
-
-                    b.Property<int>("ExcludedFindingsCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("excluded_findings_count");
-
-                    b.Property<Guid>("FarmId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_id");
-
-                    b.Property<int>("FindingsCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("findings_count");
-
-                    b.Property<bool>("IsCurrent")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(true)
-                        .HasColumnName("is_current");
-
-                    b.Property<string>("NegativeResultConfirmationEvidence")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("negative_result_confirmation_evidence");
-
-                    b.Property<string>("Outcome")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("outcome");
-
-                    b.Property<Guid?>("PredecessorReviewId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("predecessor_review_id");
-
-                    b.Property<int>("RejectedZonesCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("rejected_zones_count");
-
-                    b.Property<int>("ResolvedBlockersCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("resolved_blockers_count");
-
-                    b.Property<string>("ReviewReason")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("review_reason");
-
-                    b.Property<DateTimeOffset>("ReviewedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reviewed_at");
-
-                    b.Property<Guid>("ReviewedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("reviewed_by");
-
-                    b.Property<int>("RevisionNumber")
-                        .HasColumnType("integer")
-                        .HasColumnName("revision_number");
-
-                    b.Property<int>("SourceRevision")
-                        .HasColumnType("integer")
-                        .HasColumnName("source_revision");
-
-                    b.Property<Guid?>("SuccessorReviewId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("successor_review_id");
-
-                    b.Property<DateTimeOffset?>("SupersededAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("superseded_at");
-
-                    b.Property<Guid?>("SupersededBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("superseded_by");
-
-                    b.Property<string>("SupersededReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("superseded_reason");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.Property<int>("UnresolvedBlockersCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("unresolved_blockers_count");
-
-                    b.Property<int>("ZonesCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("zones_count");
-
-                    b.HasKey("Id")
-                        .HasName("pk_survey_combo_review_revisions");
-
-                    b.HasAlternateKey("ComboBatchId", "RevisionNumber")
-                        .HasName("uq_survey_combo_review_revisions_batch_revision");
-
-                    b.HasAlternateKey("Id", "ComboBatchId")
-                        .HasName("uq_survey_combo_review_revisions_id_batch");
-
-                    b.HasAlternateKey("Id", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasName("uq_survey_combo_review_revisions_id_batch_order_tenant_farm");
-
-                    b.HasIndex("ComboBatchId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_combo_review_revisions_one_current")
-                        .HasFilter("is_current = true");
-
-                    b.HasIndex("DecisionFingerprint")
-                        .HasDatabaseName("ix_survey_combo_review_revisions_decision_fingerprint");
-
-                    b.HasIndex("ReviewedBy");
-
-                    b.HasIndex("ComboBatchId", "PredecessorReviewId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_combo_review_revisions_predecessor_unique")
-                        .HasFilter("predecessor_review_id IS NOT NULL");
-
-                    b.HasIndex("PredecessorReviewId", "ComboBatchId");
-
-                    b.HasIndex("SurveyOrderId", "CaptureAttemptId", "ComboBatchId")
-                        .HasDatabaseName("ix_survey_combo_review_revisions_order_attempt");
-
-                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId");
-
-                    b.HasIndex("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId");
-
-                    b.HasIndex("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId");
-
-                    b.ToTable("survey_combo_review_revisions", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_approved_blockers", "outcome <> 'Approved' OR unresolved_blockers_count = 0");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_batch_fingerprint", "batch_fingerprint ~ '^[0-9a-f]{64}$'");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_counts", "findings_count >= 0 AND accepted_findings_count >= 0 AND excluded_findings_count >= 0 AND accepted_findings_count + excluded_findings_count = findings_count AND zones_count >= 0 AND approved_zones_count >= 0 AND rejected_zones_count >= 0 AND approved_zones_count + rejected_zones_count = zones_count AND blockers_count >= 0 AND resolved_blockers_count >= 0 AND unresolved_blockers_count >= 0 AND resolved_blockers_count + unresolved_blockers_count = blockers_count");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_decision_fingerprint", "decision_fingerprint ~ '^[0-9a-f]{64}$'");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_lineage", "(revision_number = 1 AND predecessor_review_id IS NULL) OR (revision_number > 1 AND predecessor_review_id IS NOT NULL AND predecessor_review_id <> id)");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_outcome", "outcome IN ('Approved', 'Rejected')");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_revision", "revision_number >= 1");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_source_revision", "source_revision >= 1");
-
-                            t.HasCheckConstraint("ck_survey_combo_review_revisions_supersede_audit", "(is_current = true AND superseded_by IS NULL AND superseded_at IS NULL AND superseded_reason IS NULL AND successor_review_id IS NULL) OR (is_current = false AND superseded_by IS NOT NULL AND superseded_at IS NOT NULL AND superseded_reason IS NOT NULL AND successor_review_id IS NOT NULL AND successor_review_id <> id)");
-                        });
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyResultReviewOperation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("Action")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("action");
-
-                    b.Property<Guid>("ActorId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("actor_id");
-
-                    b.Property<string>("ApiVersion")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("api_version");
-
-                    b.Property<Guid?>("ApprovedResultRevisionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("approved_result_revision_id");
-
-                    b.Property<Guid?>("CaptureAttemptId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("capture_attempt_id");
-
-                    b.Property<Guid?>("ComboBatchId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("combo_batch_id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("FarmId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("farm_id");
-
-                    b.Property<Guid?>("InvoiceRevisionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("invoice_revision_id");
-
-                    b.Property<Guid>("OperationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("operation_id");
-
-                    b.Property<JsonDocument>("Outcome")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("outcome");
-
-                    b.Property<Guid?>("PoleCountSnapshotId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("pole_count_snapshot_id");
-
-                    b.Property<string>("RequestFingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("request_fingerprint");
-
-                    b.Property<Guid?>("ReviewRevisionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("review_revision_id");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_survey_result_review_operations");
-
-                    b.HasIndex("ActorId");
-
-                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId")
-                        .HasDatabaseName("ix_survey_result_review_operations_order");
-
-                    b.HasIndex("InvoiceRevisionId", "SurveyOrderId")
-                        .HasDatabaseName("ix_survey_result_review_operations_invoice_revision");
-
-                    b.HasIndex("TenantId", "ActorId", "Action", "ApiVersion", "OperationId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_result_review_operations_actor_action_op");
-
-                    b.ToTable("survey_result_review_operations", "survey", t =>
-                        {
-                            t.HasCheckConstraint("ck_survey_result_review_operations_action", "action IN ('RecordComboReview', 'FreezeInternalResult', 'FinalizeInvoice', 'CorrectPreReleaseInvoice', 'BeginBalanceCheckout', 'CompleteBalanceCheckout', 'BalanceCheckoutUncertain')");
-
-                            t.HasCheckConstraint("ck_survey_result_review_operations_fingerprint", "request_fingerprint ~ '^[0-9a-f]{64}$'");
                         });
                 });
 
@@ -11223,6 +10975,12 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("farm_id");
 
+                    b.Property<string>("FinalizationReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("finalization_reason");
+
                     b.Property<DateTimeOffset>("FinalizedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finalized_at");
@@ -11231,16 +10989,35 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("finalized_by");
 
-                    b.Property<string>("FinalizationReason")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .HasColumnName("finalization_reason");
+                    b.Property<decimal?>("MappingPricePerPole")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("mapping_price_per_pole");
+
+                    b.Property<decimal>("MinimumTripFee")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("minimum_trip_fee");
 
                     b.Property<decimal>("OverpaymentAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("overpayment_amount");
+
+                    b.Property<int?>("PlantHealthPoleCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("plant_health_pole_count");
+
+                    b.Property<decimal?>("PlantHealthPricePerPole")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("plant_health_price_per_pole");
+
+                    b.Property<Polygon>("PlantHealthSurveyArea")
+                        .HasColumnType("geometry(Polygon,4326)")
+                        .HasColumnName("plant_health_survey_area");
 
                     b.Property<Guid>("PoleCountSnapshotId")
                         .HasColumnType("uuid")
@@ -11301,6 +11078,13 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("total_amount");
 
+                    b.Property<decimal>("TravelFee")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("travel_fee");
+
                     b.Property<decimal>("ValidAllocatedDepositNet")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -11327,32 +11111,14 @@ namespace AgriDrone.Database.Migrations
                     b.HasKey("Id")
                         .HasName("pk_survey_invoice_revisions");
 
-                    b.Property<int?>("PlantHealthPoleCount")
-                        .HasColumnType("integer")
-                        .HasColumnName("plant_health_pole_count");
-
-                    b.Property<Polygon>("PlantHealthSurveyArea")
-                        .HasColumnType("geometry(Polygon,4326)")
-                        .HasColumnName("plant_health_survey_area");
-
-                    b.Property<decimal?>("MappingPricePerPole")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("mapping_price_per_pole");
-
-                    b.Property<decimal?>("PlantHealthPricePerPole")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("plant_health_price_per_pole");
-
-                    b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasName("uq_survey_invoice_revisions_composite_scope");
-
                     b.HasAlternateKey("Id", "SurveyOrderId")
                         .HasName("uq_survey_invoice_revisions_id_order");
 
                     b.HasAlternateKey("SurveyOrderId", "RevisionNumber")
                         .HasName("uq_survey_invoice_revisions_order_revision");
+
+                    b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasName("uq_survey_invoice_revisions_composite_scope");
 
                     b.HasIndex("CommercialPolicyVersionId");
 
@@ -11367,23 +11133,25 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasIndex("ZeroPoleApprovedBy");
 
-                    b.HasIndex("ApprovedResultRevisionId", "SurveyOrderId", "TenantId", "FarmId");
-
-                    b.HasIndex("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId");
-
                     b.HasIndex("PredecessorRevisionId", "SurveyOrderId");
 
                     b.HasIndex("SurveyOrderId", "TenantId", "FarmId");
 
+                    b.HasIndex("ApprovedResultRevisionId", "SurveyOrderId", "TenantId", "FarmId");
+
+                    b.HasIndex("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId");
+
                     b.ToTable("survey_invoice_revisions", "survey", t =>
                         {
-                            t.HasCheckConstraint("ck_survey_invoice_revisions_amounts", "total_amount >= 0 AND total_amount = FLOOR(total_amount) AND total_amount = CASE WHEN plant_health_pole_count IS NULL THEN verified_billable_pole_count * price_per_pole ELSE verified_billable_pole_count * mapping_price_per_pole + plant_health_pole_count * plant_health_price_per_pole END AND valid_allocated_deposit_net >= 0 AND valid_allocated_deposit_net = FLOOR(valid_allocated_deposit_net) AND due_amount >= 0 AND due_amount = FLOOR(due_amount) AND due_amount = GREATEST(0, total_amount - valid_allocated_deposit_net) AND overpayment_amount >= 0 AND overpayment_amount = FLOOR(overpayment_amount) AND overpayment_amount = GREATEST(0, valid_allocated_deposit_net - total_amount)");
+                            t.HasCheckConstraint("ck_survey_invoice_revisions_amounts", "minimum_trip_fee >= 0 AND minimum_trip_fee = FLOOR(minimum_trip_fee) AND travel_fee >= 0 AND travel_fee = FLOOR(travel_fee) AND total_amount >= 0 AND total_amount = FLOOR(total_amount) AND total_amount = (CASE WHEN verified_billable_pole_count = 0 THEN 0 ELSE GREATEST(minimum_trip_fee, CASE WHEN plant_health_pole_count IS NULL THEN verified_billable_pole_count * price_per_pole ELSE verified_billable_pole_count * mapping_price_per_pole + plant_health_pole_count * plant_health_price_per_pole END) END) + travel_fee AND valid_allocated_deposit_net >= 0 AND valid_allocated_deposit_net = FLOOR(valid_allocated_deposit_net) AND due_amount >= 0 AND due_amount = FLOOR(due_amount) AND due_amount = GREATEST(0, total_amount - valid_allocated_deposit_net) AND overpayment_amount >= 0 AND overpayment_amount = FLOOR(overpayment_amount) AND overpayment_amount = GREATEST(0, valid_allocated_deposit_net - total_amount)");
+
                             t.HasCheckConstraint("ck_survey_invoice_revisions_components", "(plant_health_pole_count IS NULL AND mapping_price_per_pole IS NULL AND plant_health_price_per_pole IS NULL) OR (plant_health_pole_count IS NOT NULL AND mapping_price_per_pole IS NOT NULL AND plant_health_price_per_pole IS NOT NULL AND plant_health_pole_count BETWEEN 0 AND verified_billable_pole_count AND mapping_price_per_pole > 0 AND mapping_price_per_pole = FLOOR(mapping_price_per_pole) AND plant_health_price_per_pole > 0 AND plant_health_price_per_pole = FLOOR(plant_health_price_per_pole) AND price_per_pole = mapping_price_per_pole + plant_health_price_per_pole)");
-                            t.HasCheckConstraint("ck_survey_invoice_revisions_health_area", "plant_health_survey_area IS NULL OR (plant_health_pole_count IS NOT NULL AND NOT ST_IsEmpty(plant_health_survey_area) AND ST_IsValid(plant_health_survey_area))");
 
                             t.HasCheckConstraint("ck_survey_invoice_revisions_currency", "currency = 'VND'");
 
                             t.HasCheckConstraint("ck_survey_invoice_revisions_fingerprint", "evidence_fingerprint ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_survey_invoice_revisions_health_area", "plant_health_survey_area IS NULL OR (plant_health_pole_count IS NOT NULL AND NOT ST_IsEmpty(plant_health_survey_area) AND ST_IsValid(plant_health_survey_area))");
 
                             t.HasCheckConstraint("ck_survey_invoice_revisions_lineage", "(revision_number = 1 AND predecessor_revision_id IS NULL) OR (revision_number > 1 AND predecessor_revision_id IS NOT NULL AND predecessor_revision_id <> id)");
 
@@ -11403,23 +11171,23 @@ namespace AgriDrone.Database.Migrations
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrder", b =>
                 {
-                    b.Property<Guid?>("AssignedSystemManagerProfileId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("assigned_system_manager_profile_id");
-
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
+                    b.Property<Guid?>("AssignedSystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_system_manager_profile_id");
+
+                    b.Property<Guid?>("CurrentManagerAssignmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_manager_assignment_id");
+
                     b.Property<Guid?>("BaselineMapVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("baseline_map_version_id");
-
-                    b.Property<Guid?>("BaselineRoutePlanId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("baseline_route_plan_id");
 
                     b.Property<decimal?>("BookedMappingPricePerPole")
                         .HasPrecision(18, 2)
@@ -11451,14 +11219,6 @@ namespace AgriDrone.Database.Migrations
                     b.Property<Guid?>("BusinessPolicyVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("business_policy_version_id");
-
-                    b.Property<Guid?>("CurrentApprovedResultRevisionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("current_approved_result_revision_id");
-
-                    b.Property<Guid?>("CurrentInvoiceRevisionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("current_invoice_revision_id");
 
                     b.Property<decimal?>("ComboDiscountAmount")
                         .HasPrecision(18, 2)
@@ -11506,6 +11266,14 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("character(3)")
                         .HasColumnName("currency")
                         .IsFixedLength();
+
+                    b.Property<Guid?>("CurrentApprovedResultRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_approved_result_revision_id");
+
+                    b.Property<Guid?>("CurrentInvoiceRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("current_invoice_revision_id");
 
                     b.Property<decimal>("DepositAmount")
                         .HasPrecision(18, 2)
@@ -11728,6 +11496,9 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("AssignedSystemManagerProfileId")
                         .HasDatabaseName("ix_survey_orders_assigned_manager");
 
+                    b.HasIndex("CurrentManagerAssignmentId")
+                        .HasDatabaseName("ix_survey_orders_current_manager_assignment");
+
                     b.HasIndex("BusinessPolicyVersionId");
 
                     b.HasIndex("DepositObligationId")
@@ -11820,6 +11591,165 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrderManagerAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AcceptOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("accept_operation_id");
+
+                    b.Property<string>("AcceptNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("accept_note");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("accepted_at");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<string>("AssignmentReason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("assignment_reason");
+
+                    b.Property<DateTimeOffset?>("CheckedOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_out_at");
+
+                    b.Property<string>("CheckoutNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("checkout_note");
+
+                    b.Property<Guid?>("CheckoutOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checkout_operation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("CurrentFlightDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("current_flight_deadline_at");
+
+                    b.Property<DateOnly?>("DeadlineLocalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("deadline_local_date");
+
+                    b.Property<string>("DeadlineTimeZoneId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("deadline_time_zone_id");
+
+                    b.Property<int?>("FlightDeadlineDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("flight_deadline_days");
+
+                    b.Property<Guid?>("FlightDeadlinePolicyVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flight_deadline_policy_version_id");
+
+                    b.Property<DateTimeOffset?>("InitialFlightDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("initial_flight_deadline_at");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("RejectOperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reject_operation_id");
+
+                    b.Property<DateTimeOffset?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rejected_at");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("release_reason");
+
+                    b.Property<DateTimeOffset?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<SurveyOrderManagerAssignmentStatus>("Status")
+                        .HasColumnType("system.survey_order_manager_assignment_status")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("SystemManagerProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("system_manager_profile_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_survey_order_manager_assignments");
+
+                    b.HasIndex("AssignedBy");
+
+                    b.HasIndex("FarmId", "TenantId");
+
+                    b.HasIndex("FlightDeadlinePolicyVersionId");
+
+                    b.HasIndex("SurveyOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_order_mgr_assignments_one_active_per_order")
+                        .HasFilter("status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)");
+
+                    b.HasIndex("SystemManagerProfileId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_order_mgr_assignments_one_active_per_manager")
+                        .HasFilter("status IN ('ASSIGNED'::system.survey_order_manager_assignment_status, 'ACCEPTED'::system.survey_order_manager_assignment_status)");
+
+                    b.HasIndex("SystemManagerProfileId", "Status")
+                        .HasDatabaseName("ix_order_mgr_assignments_profile_status");
+
+                    b.HasIndex("SurveyOrderId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_order_mgr_assignments_operation");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("survey_order_manager_assignments", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_order_mgr_assignments_deadline_all_or_none", "(flight_deadline_policy_version_id IS NULL AND flight_deadline_days IS NULL AND initial_flight_deadline_at IS NULL AND current_flight_deadline_at IS NULL AND deadline_local_date IS NULL AND deadline_time_zone_id IS NULL) OR (flight_deadline_policy_version_id IS NOT NULL AND flight_deadline_days BETWEEN 1 AND 180 AND initial_flight_deadline_at IS NOT NULL AND current_flight_deadline_at IS NOT NULL AND deadline_local_date IS NOT NULL AND deadline_time_zone_id IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrderCommercialSnapshot", b =>
                 {
                     b.Property<Guid>("SurveyOrderId")
@@ -11880,9 +11810,24 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deposit_policy_id");
 
+                    b.Property<decimal?>("DepositServicePart")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("deposit_service_part");
+
                     b.Property<int>("DepositVersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("deposit_version_number");
+
+                    b.Property<decimal?>("DistanceKm")
+                        .HasPrecision(10, 1)
+                        .HasColumnType("numeric(10,1)")
+                        .HasColumnName("distance_km");
+
+                    b.Property<string>("DistanceSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("distance_source");
 
                     b.Property<DateTimeOffset>("EvaluatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -11892,9 +11837,36 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("exclude_notice_date");
 
+                    b.Property<int?>("HealthClaimWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("health_claim_window_days");
+
+                    b.Property<int?>("MapClaimWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("map_claim_window_days");
+
+                    b.Property<decimal?>("MappingPricePerPole")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("mapping_price_per_pole");
+
                     b.Property<bool>("MapsPoles")
                         .HasColumnType("boolean")
                         .HasColumnName("maps_poles");
+
+                    b.Property<decimal?>("MinimumTripFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_trip_fee");
+
+                    b.Property<int>("OwnerCancellationCutoffHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_cancellation_cutoff_hours");
+
+                    b.Property<decimal?>("PlantHealthPricePerPole")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("plant_health_price_per_pole");
 
                     b.Property<string>("PolicyFingerprint")
                         .IsRequired()
@@ -11914,6 +11886,14 @@ namespace AgriDrone.Database.Migrations
                     b.Property<int>("PriceVersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("price_version_number");
+
+                    b.Property<Guid?>("PricingConfigId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pricing_config_id");
+
+                    b.Property<int?>("PricingConfigVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_config_version");
 
                     b.Property<bool>("RefundableBeforeCapture")
                         .HasColumnType("boolean")
@@ -11941,22 +11921,13 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("survey_service_revision_version");
 
+                    b.Property<decimal?>("TravelFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("travel_fee");
+
                     b.HasKey("SurveyOrderId")
                         .HasName("pk_order_commercial_snapshots");
-
-                    b.Property<decimal?>("MappingPricePerPole")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("mapping_price_per_pole");
-
-                    b.Property<int>("OwnerCancellationCutoffHours")
-                        .HasColumnType("integer")
-                        .HasColumnName("owner_cancellation_cutoff_hours");
-
-                    b.Property<decimal?>("PlantHealthPricePerPole")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("plant_health_price_per_pole");
 
                     b.HasIndex("BusinessPolicyVersionId");
 
@@ -11974,6 +11945,8 @@ namespace AgriDrone.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_order_commercial_snapshots_claim_window", "claim_window_days >= 1");
 
+                            t.HasCheckConstraint("ck_order_commercial_snapshots_component_rates", "(mapping_price_per_pole IS NULL AND plant_health_price_per_pole IS NULL) OR (service_code = 'COMBO' AND mapping_price_per_pole IS NOT NULL AND plant_health_price_per_pole IS NOT NULL AND mapping_price_per_pole > 0 AND mapping_price_per_pole = FLOOR(mapping_price_per_pole) AND plant_health_price_per_pole > 0 AND plant_health_price_per_pole = FLOOR(plant_health_price_per_pole) AND price_per_pole = mapping_price_per_pole + plant_health_price_per_pole)");
+
                             t.HasCheckConstraint("ck_order_commercial_snapshots_currency", "currency ~ '^[A-Z]{3}$'");
 
                             t.HasCheckConstraint("ck_order_commercial_snapshots_deposit", "deposit_amount > 0 AND deposit_amount = FLOOR(deposit_amount)");
@@ -11981,7 +11954,6 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_order_commercial_snapshots_owner_cutoff_hours", "owner_cancellation_cutoff_hours BETWEEN 0 AND 168");
 
                             t.HasCheckConstraint("ck_order_commercial_snapshots_price", "price_per_pole > 0 AND price_per_pole = FLOOR(price_per_pole)");
-                            t.HasCheckConstraint("ck_order_commercial_snapshots_component_rates", "(mapping_price_per_pole IS NULL AND plant_health_price_per_pole IS NULL) OR (service_code = 'COMBO' AND mapping_price_per_pole IS NOT NULL AND plant_health_price_per_pole IS NOT NULL AND mapping_price_per_pole > 0 AND mapping_price_per_pole = FLOOR(mapping_price_per_pole) AND plant_health_price_per_pole > 0 AND plant_health_price_per_pole = FLOOR(plant_health_price_per_pole) AND price_per_pole = mapping_price_per_pole + plant_health_price_per_pole)");
 
                             t.HasCheckConstraint("ck_order_commercial_snapshots_reschedules", "allowed_free_no_show_reschedules >= 0");
                         });
@@ -12059,14 +12031,14 @@ namespace AgriDrone.Database.Migrations
                     b.HasKey("Id")
                         .HasName("pk_survey_order_pole_count_snapshots");
 
+                    b.HasAlternateKey("Id", "SurveyOrderId")
+                        .HasName("uq_survey_order_pole_count_snapshots_id_order");
+
                     b.HasAlternateKey("Id", "TenantId", "FarmId")
                         .HasName("uq_survey_order_pole_count_snapshots_id_tenant_farm");
 
                     b.HasAlternateKey("Id", "SurveyOrderId", "TenantId", "FarmId")
                         .HasName("uq_survey_order_pole_count_snapshots_id_order_tenant_farm");
-
-                    b.HasAlternateKey("Id", "SurveyOrderId")
-                        .HasName("uq_survey_order_pole_count_snapshots_id_order");
 
                     b.HasIndex("FarmId")
                         .HasDatabaseName("ix_survey_order_pole_count_snapshots_farm");
@@ -12074,10 +12046,10 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("MappingCandidateBatchId")
                         .HasDatabaseName("ix_survey_order_pole_count_snapshots_batch");
 
+                    b.HasIndex("SpatialPolicyVersionId");
+
                     b.HasIndex("PredecessorSnapshotId", "SurveyOrderId")
                         .HasDatabaseName("ix_survey_order_pole_count_snapshots_predecessor_scope");
-
-                    b.HasIndex("SpatialPolicyVersionId");
 
                     b.HasIndex("SurveyOrderId", "EvidenceFingerprint")
                         .IsUnique()
@@ -12364,7 +12336,18 @@ namespace AgriDrone.Database.Migrations
                         .HasDatabaseName("uq_survey_payments_active_deposit_obligation")
                         .HasFilter("deposit_obligation_id IS NOT NULL AND status IN ('PENDING'::system.survey_payment_status, 'PROCESSING'::system.survey_payment_status, 'PAID'::system.survey_payment_status, 'ADJUSTMENT_REQUIRED'::system.survey_payment_status)");
 
+                    b.HasIndex("InvalidatedBy")
+                        .HasDatabaseName("ix_survey_payments_invalidated_by");
+
+                    b.HasIndex("SurveyOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_survey_payments_one_open_v3_balance_per_order")
+                        .HasFilter("purpose = 'FinalBalance' AND invoice_revision_id IS NOT NULL AND status IN ('PENDING'::system.survey_payment_status, 'PROCESSING'::system.survey_payment_status, 'ADJUSTMENT_REQUIRED'::system.survey_payment_status)");
+
                     b.HasIndex("DepositObligationId", "SurveyOrderId");
+
+                    b.HasIndex("InvoiceRevisionId", "SurveyOrderId")
+                        .HasDatabaseName("ix_survey_payments_invoice_revision");
 
                     b.HasIndex("Provider", "ProviderReference")
                         .IsUnique()
@@ -12374,19 +12357,8 @@ namespace AgriDrone.Database.Migrations
                     b.HasIndex("Status", "UpdatedAt")
                         .HasDatabaseName("ix_survey_payments_reconciliation");
 
-                    b.HasIndex("InvalidatedBy")
-                        .HasDatabaseName("ix_survey_payments_invalidated_by");
-
-                    b.HasIndex("InvoiceRevisionId", "SurveyOrderId")
-                        .HasDatabaseName("ix_survey_payments_invoice_revision");
-
                     b.HasIndex("SupersededByInvoiceRevisionId", "SurveyOrderId")
                         .HasDatabaseName("ix_survey_payments_superseded_by_invoice_revision");
-
-                    b.HasIndex("SurveyOrderId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_payments_one_open_v3_balance_per_order")
-                        .HasFilter("purpose = 'FinalBalance' AND invoice_revision_id IS NOT NULL AND status IN ('PENDING'::system.survey_payment_status, 'PROCESSING'::system.survey_payment_status, 'ADJUSTMENT_REQUIRED'::system.survey_payment_status)");
 
                     b.HasIndex("SurveyOrderId", "Purpose")
                         .IsUnique()
@@ -12413,21 +12385,32 @@ namespace AgriDrone.Database.Migrations
                         });
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyFundingReconciliationDecision", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyPricingConfig", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("amount");
+                    b.Property<int>("CancellationCutoffHours")
+                        .HasColumnType("integer")
+                        .HasColumnName("cancellation_cutoff_hours");
+
+                    b.Property<string>("ChangedSection")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("ALL")
+                        .HasColumnName("changed_section");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
 
                     b.Property<string>("Currency")
                         .IsRequired()
@@ -12436,117 +12419,150 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnName("currency")
                         .IsFixedLength();
 
-                    b.Property<string>("DispositionKind")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("disposition_kind");
+                    b.Property<decimal>("DepositRateOnFloor")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)")
+                        .HasColumnName("deposit_rate_on_floor");
+
+                    b.Property<DateTimeOffset>("EffectiveFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateTimeOffset?>("EffectiveTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_to");
 
                     b.Property<string>("EvidenceReference")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("evidence_reference");
 
-                    b.Property<long>("ExpectedOrderVersion")
-                        .HasColumnType("bigint")
-                        .HasColumnName("expected_order_version");
+                    b.Property<decimal>("FreeRadiusKm")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("free_radius_km");
 
-                    b.Property<Guid?>("FundingReceiptId")
+                    b.Property<int>("HealthClaimWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("health_claim_window_days");
+
+                    b.Property<double>("HubLatitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("hub_latitude");
+
+                    b.Property<double>("HubLongitude")
+                        .HasColumnType("double precision")
+                        .HasColumnName("hub_longitude");
+
+                    b.Property<decimal>("LocalCarFuelAllowance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("local_car_fuel_allowance");
+
+                    b.Property<decimal>("LongDistanceSurcharge")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("long_distance_surcharge");
+
+                    b.Property<decimal>("LongDistanceThresholdKm")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("long_distance_threshold_km");
+
+                    b.Property<decimal>("ManagerCommissionRate")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)")
+                        .HasColumnName("manager_commission_rate");
+
+                    b.Property<int>("MapClaimWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("map_claim_window_days");
+
+                    b.Property<decimal>("MaxServiceRadiusKm")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("max_service_radius_km");
+
+                    b.Property<decimal>("MinTripFeeCombo")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_trip_fee_combo");
+
+                    b.Property<decimal>("MinTripFeeMap")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_trip_fee_map");
+
+                    b.Property<decimal>("MonthlyFixedCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("monthly_fixed_cost");
+
+                    b.Property<Guid?>("PredecessorVersionId")
                         .HasColumnType("uuid")
-                        .HasColumnName("funding_receipt_id");
+                        .HasColumnName("predecessor_version_id");
 
-                    b.Property<Guid>("OperationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("operation_id");
+                    b.Property<decimal>("PricePerPole")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("price_per_pole");
 
-                    b.Property<string>("PayloadFingerprint")
+                    b.Property<string>("ReasonCode")
                         .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("payload_fingerprint");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reason_code");
 
-                    b.Property<string>("ProviderReference")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("provider_reference");
+                    b.Property<decimal>("ReflightReservePerFlight")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("reflight_reserve_per_flight");
 
-                    b.Property<string>("ProviderTransactionId")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("provider_transaction_id");
+                    b.Property<int>("ReflightScheduleWindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("reflight_schedule_window_days");
 
-                    b.Property<string>("Reason")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("reason");
+                    b.Property<decimal>("TravelRatePerKm")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("travel_rate_per_km");
 
-                    b.Property<DateTimeOffset>("ReconciledAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("reconciled_at");
-
-                    b.Property<Guid>("ReconciledBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("reconciled_by");
-
-                    b.Property<Guid>("SurveyOrderId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_order_id");
-
-                    b.Property<Guid?>("SurveyPaymentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("survey_payment_id");
-
-                    b.Property<Guid?>("TargetInvoiceRevisionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("target_invoice_revision_id");
-
-                    b.Property<Guid>("TenantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("tenant_id");
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
 
                     b.HasKey("Id")
-                        .HasName("pk_survey_funding_reconciliation_decisions");
+                        .HasName("pk_v3_survey_pricing_configs");
 
-                    b.HasIndex("FundingReceiptId")
+                    b.HasIndex("EffectiveFrom")
+                        .IsDescending()
+                        .HasDatabaseName("ix_v3_survey_pricing_configs_effective");
+
+                    b.HasIndex("PredecessorVersionId");
+
+                    b.HasIndex("VersionNumber")
                         .IsUnique()
-                        .HasDatabaseName("uq_survey_reconciliation_final_receipt")
-                        .HasFilter("funding_receipt_id IS NOT NULL AND disposition_kind IN ('AllocateToCurrentInvoice', 'RouteToRefund')");
+                        .HasDatabaseName("uq_v3_survey_pricing_configs_version");
 
-                    b.HasIndex("FundingReceiptId", "SurveyOrderId")
-                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_receipt");
-
-                    b.HasIndex("SurveyOrderId", "OperationId")
-                        .IsUnique()
-                        .HasDatabaseName("uq_survey_funding_reconciliation_decisions_order_operation");
-
-                    b.HasIndex("SurveyOrderId", "ReconciledAt", "Id")
-                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_order_time");
-
-                    b.HasIndex("SurveyPaymentId", "SurveyOrderId")
-                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_payment");
-
-                    b.HasIndex("TargetInvoiceRevisionId", "SurveyOrderId")
-                        .HasDatabaseName("ix_survey_funding_reconciliation_decisions_invoice");
-
-                    b.ToTable("survey_funding_reconciliation_decisions", "survey", t =>
+                    b.ToTable("v3_survey_pricing_configs", "survey", t =>
                         {
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_amount", "amount >= 0 AND amount = FLOOR(amount) AND (disposition_kind = 'KeepExcluded' OR amount > 0)");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_hub_lat", "hub_latitude >= -90 AND hub_latitude <= 90");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_currency", "currency = 'VND'");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_hub_lng", "hub_longitude >= -180 AND hub_longitude <= 180");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_disposition", "disposition_kind IN ('KeepExcluded', 'AllocateToCurrentInvoice', 'RouteToRefund')");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_prices", "price_per_pole > 0 AND min_trip_fee_map > 0 AND min_trip_fee_combo > 0");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_fingerprint", "payload_fingerprint ~ '^[0-9a-f]{64}$'");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_radii", "free_radius_km >= 0 AND long_distance_threshold_km >= free_radius_km AND max_service_radius_km >= long_distance_threshold_km");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_invoice_target", "disposition_kind <> 'AllocateToCurrentInvoice' OR target_invoice_revision_id IS NOT NULL");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_rates", "deposit_rate_on_floor > 0 AND deposit_rate_on_floor <= 1 AND manager_commission_rate >= 0 AND manager_commission_rate <= 1");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_order_version", "expected_order_version >= 1");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_section", "changed_section IN ('ALL', 'SERVICE_PRICING', 'TRAVEL', 'OPERATIONAL_WINDOWS', 'OPERATING_COSTS')");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_target", "survey_payment_id IS NOT NULL OR funding_receipt_id IS NOT NULL");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_version", "version_number >= 1");
 
-                            t.HasCheckConstraint("ck_survey_funding_reconciliation_decisions_time", "created_at >= reconciled_at");
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_window", "effective_to IS NULL OR effective_to > effective_from");
+
+                            t.HasCheckConstraint("ck_v3_survey_pricing_configs_windows", "cancellation_cutoff_hours >= 0 AND cancellation_cutoff_hours <= 168 AND health_claim_window_days >= 1 AND map_claim_window_days >= 1 AND reflight_schedule_window_days >= 1");
                         });
                 });
 
@@ -12637,10 +12653,10 @@ namespace AgriDrone.Database.Migrations
                         .HasDatabaseName("uq_survey_refund_obligations_late_receipt")
                         .HasFilter("funding_receipt_id IS NOT NULL");
 
-                    b.HasIndex("FundingReceiptId", "SurveyOrderId");
-
                     b.HasIndex("CancellationDecisionId", "SurveyOrderId")
                         .HasDatabaseName("ix_survey_refund_obligations_cancellation_order");
+
+                    b.HasIndex("FundingReceiptId", "SurveyOrderId");
 
                     b.HasIndex("OverpaymentInvoiceRevisionId", "SurveyOrderId")
                         .HasDatabaseName("ix_survey_refund_obligations_overpayment_invoice_order");
@@ -12746,6 +12762,11 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("text")
                         .HasColumnName("notes");
 
+                    b.Property<string>("NormalizedTenantName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("normalized_tenant_name");
+
                     b.Property<DateTimeOffset?>("PreferredEndAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("preferred_end_at");
@@ -12816,10 +12837,14 @@ namespace AgriDrone.Database.Migrations
 
                     b.HasIndex("SurveyServiceId");
 
-                    b.HasIndex("TenantCode")
+                    b.HasIndex("ApplicantEmail")
                         .IsUnique()
-                        .HasDatabaseName("ux_survey_requests_active_tenant_code")
-                        .HasFilter("tenant_code IS NOT NULL AND status IN ('SUBMITTED'::system.survey_request_status, 'UNDER_REVIEW'::system.survey_request_status, 'APPROVED'::system.survey_request_status)");
+                        .HasDatabaseName("ux_survey_requests_open_new_customer_email")
+                        .HasFilter("kind = 'NEW_CUSTOMER'::system.survey_request_kind AND status IN ('SUBMITTED'::system.survey_request_status, 'UNDER_REVIEW'::system.survey_request_status)");
+
+                    b.HasIndex("NormalizedTenantName")
+                        .HasDatabaseName("ix_survey_requests_normalized_tenant_name")
+                        .HasFilter("normalized_tenant_name IS NOT NULL");
 
                     b.HasIndex("CallerScope", "IdempotencyKey")
                         .IsUnique()
@@ -12838,7 +12863,7 @@ namespace AgriDrone.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_survey_requests_area_positive", "approximate_area_ha > 0");
 
-                            t.HasCheckConstraint("ck_survey_requests_kind_context", "(kind = 'NEW_CUSTOMER'::system.survey_request_kind AND tenant_id IS NULL AND farm_id IS NULL AND requested_by_user_id IS NULL AND tenant_code IS NOT NULL AND tenant_name IS NOT NULL) OR (kind = 'EXISTING_TENANT_NEW_FARM'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL) OR (kind = 'EXISTING_FARM_SURVEY'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NOT NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL)");
+                            t.HasCheckConstraint("ck_survey_requests_kind_context", "(kind = 'NEW_CUSTOMER'::system.survey_request_kind AND tenant_id IS NULL AND farm_id IS NULL AND requested_by_user_id IS NULL AND tenant_name IS NOT NULL AND normalized_tenant_name IS NOT NULL) OR (kind = 'EXISTING_TENANT_NEW_FARM'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL AND normalized_tenant_name IS NULL) OR (kind = 'EXISTING_FARM_SURVEY'::system.survey_request_kind AND tenant_id IS NOT NULL AND farm_id IS NOT NULL AND requested_by_user_id IS NOT NULL AND tenant_code IS NULL AND tenant_name IS NULL AND normalized_tenant_name IS NULL)");
 
                             t.HasCheckConstraint("ck_survey_requests_pole_count", "estimated_pole_count IS NULL OR estimated_pole_count > 0");
 
@@ -12877,13 +12902,33 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deposit_policy_id");
 
+                    b.Property<decimal?>("DepositServicePart")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("deposit_service_part");
+
                     b.Property<int>("DepositVersionNumber")
                         .HasColumnType("integer")
                         .HasColumnName("deposit_version_number");
 
+                    b.Property<decimal?>("DistanceKm")
+                        .HasPrecision(10, 1)
+                        .HasColumnType("numeric(10,1)")
+                        .HasColumnName("distance_km");
+
+                    b.Property<string>("DistanceSource")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("distance_source");
+
                     b.Property<int?>("EstimatedPoleCount")
                         .HasColumnType("integer")
                         .HasColumnName("estimated_pole_count");
+
+                    b.Property<decimal?>("EstimatedServiceFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("estimated_service_fee");
 
                     b.Property<DateTimeOffset>("EvaluatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -12893,6 +12938,24 @@ namespace AgriDrone.Database.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("indicative_total_amount");
+
+                    b.Property<decimal?>("MinimumTripFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_trip_fee");
+
+                    b.Property<DateTimeOffset?>("OverriddenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("overridden_at");
+
+                    b.Property<Guid?>("OverriddenBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("overridden_by");
+
+                    b.Property<string>("OverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("override_reason");
 
                     b.Property<string>("PolicyFingerprint")
                         .IsRequired()
@@ -12913,6 +12976,14 @@ namespace AgriDrone.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("price_version_number");
 
+                    b.Property<Guid?>("PricingConfigId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pricing_config_id");
+
+                    b.Property<int?>("PricingConfigVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("pricing_config_version");
+
                     b.Property<Guid>("SurveyRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("survey_request_id");
@@ -12924,6 +12995,11 @@ namespace AgriDrone.Database.Migrations
                     b.Property<int>("SurveyServiceRevisionVersion")
                         .HasColumnType("integer")
                         .HasColumnName("survey_service_revision_version");
+
+                    b.Property<decimal?>("TravelFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("travel_fee");
 
                     b.HasKey("Id")
                         .HasName("pk_request_quote_snapshots");
@@ -13208,6 +13284,107 @@ namespace AgriDrone.Database.Migrations
                             t.HasCheckConstraint("ck_survey_results_approval_snapshot", "(result_nature IS NULL AND approved_batch_id IS NULL AND approved_review_revision IS NULL AND approval_snapshot IS NULL AND approval_fingerprint IS NULL) OR (result_nature IS NOT NULL AND result_nature = 'PRELIMINARY_SUSPECTED' AND ((status = 'PENDING_REVIEW' AND approved_batch_id IS NULL AND approved_review_revision IS NULL AND approval_snapshot IS NULL AND approval_fingerprint IS NULL) OR (status IN ('APPROVED','PUBLISHED') AND service_type = 'PLANT_HEALTH' AND approved_batch_id IS NOT NULL AND active_import_batch_id IS NOT NULL AND approved_batch_id = active_import_batch_id AND approved_review_revision IS NOT NULL AND approved_review_revision = review_revision AND source_mission_id IS NOT NULL AND farm_boundary_version_id IS NOT NULL AND farm_base_map_version_id IS NOT NULL AND approval_snapshot IS NOT NULL AND jsonb_typeof(approval_snapshot) = 'object' AND approval_fingerprint IS NOT NULL AND length(approval_fingerprint) = 64 AND team_label_limitation IS NOT NULL AND length(btrim(team_label_limitation)) > 0)))");
 
                             t.HasCheckConstraint("ck_survey_results_review_publication", "(status = 'PENDING_REVIEW'::system.survey_result_status AND reviewed_by IS NULL AND reviewed_at IS NULL AND published_by IS NULL AND published_at IS NULL) OR (status = 'APPROVED'::system.survey_result_status AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND published_by IS NULL AND published_at IS NULL) OR (status = 'PUBLISHED'::system.survey_result_status AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND published_by IS NOT NULL AND published_at IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyResultReviewOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ApiVersion")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("api_version");
+
+                    b.Property<Guid?>("ApprovedResultRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_result_revision_id");
+
+                    b.Property<Guid?>("CaptureAttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_attempt_id");
+
+                    b.Property<Guid?>("ComboBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("combo_batch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("FarmId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("farm_id");
+
+                    b.Property<Guid?>("InvoiceRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_revision_id");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<JsonDocument>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid?>("PoleCountSnapshotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pole_count_snapshot_id");
+
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_fingerprint");
+
+                    b.Property<Guid?>("ReviewRevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_revision_id");
+
+                    b.Property<Guid>("SurveyOrderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("survey_order_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_survey_result_review_operations");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("InvoiceRevisionId", "SurveyOrderId")
+                        .HasDatabaseName("ix_survey_result_review_operations_invoice_revision");
+
+                    b.HasIndex("SurveyOrderId", "TenantId", "FarmId")
+                        .HasDatabaseName("ix_survey_result_review_operations_order");
+
+                    b.HasIndex("TenantId", "ActorId", "Action", "ApiVersion", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_survey_result_review_operations_actor_action_op");
+
+                    b.ToTable("survey_result_review_operations", "survey", t =>
+                        {
+                            t.HasCheckConstraint("ck_survey_result_review_operations_action", "action IN ('RecordComboReview', 'FreezeInternalResult', 'FinalizeInvoice', 'CorrectPreReleaseInvoice', 'BeginBalanceCheckout', 'CompleteBalanceCheckout', 'BalanceCheckoutUncertain')");
+
+                            t.HasCheckConstraint("ck_survey_result_review_operations_fingerprint", "request_fingerprint ~ '^[0-9a-f]{64}$'");
                         });
                 });
 
@@ -14648,13 +14825,6 @@ namespace AgriDrone.Database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_ai_processing_jobs_model_versions_model_id");
 
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.HarvestReadinessCriterion", null)
-                        .WithMany()
-                        .HasForeignKey("HarvestReadinessCriterionId", "HarvestReadinessCriterionVersionNumber")
-                        .HasPrincipalKey("Id", "VersionNumber")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_ai_jobs_harvest_readiness_criterion_version");
-
                     b.HasOne("AgriDrone.Modules.Missions.Domain.Processing.AiThresholdProfile", "ThresholdProfile")
                         .WithMany("ProcessingJobs")
                         .HasForeignKey("ThresholdProfileId", "ModelVersionId")
@@ -15533,34 +15703,6 @@ namespace AgriDrone.Database.Migrations
                     b.Navigation("SupersedesVerification");
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.AdjustmentSettlement", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.PriceAdjustment", "PriceAdjustment")
-                        .WithMany()
-                        .HasForeignKey("PriceAdjustmentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("PriceAdjustment");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.BaselineRoutePlanReference", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.BoundaryCaptureSession", null)
-                        .WithMany()
-                        .HasForeignKey("BoundaryCaptureSessionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_baseline_route_plan_references_capture_session_id");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_baseline_route_plan_references_orders_order_id");
-                });
-
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.BoundaryCaptureSample", b =>
                 {
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.BoundaryCaptureSession", "Session")
@@ -15787,6 +15929,96 @@ namespace AgriDrone.Database.Migrations
                         .HasConstraintName("fk_capture_input_manifest_files_manifest");
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldCheckinChallenge", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_policy");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_challenges_manager_profile");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.CaptureFieldEvidence", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureFieldCheckinChallenge", null)
+                        .WithMany()
+                        .HasForeignKey("ChallengeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_capture_field_evidences_challenge");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_policy");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_submitted_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_manager_profile");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_tenant");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Farms.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_capture_field_evidences_farm");
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ClaimPolicy", b =>
                 {
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.ClaimPolicy", null)
@@ -15794,102 +16026,6 @@ namespace AgriDrone.Database.Migrations
                         .HasForeignKey("PredecessorVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_claim_policies_predecessor");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ExtraFlightRequest", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", "SurveyOrder")
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("SurveyOrder");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.HarvestReadinessAssessment", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Missions.Domain.Processing.AiModelVersion", null)
-                        .WithMany()
-                        .HasForeignKey("AiModelVersionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_assessments_ai_model_version");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("ReviewedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_users_reviewed_by");
-
-                    b.HasOne("AgriDrone.Modules.Missions.Domain.Processing.AiThresholdProfile", null)
-                        .WithMany()
-                        .HasForeignKey("AiThresholdProfileId", "AiModelVersionId")
-                        .HasPrincipalKey("Id", "ModelVersionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_assessments_threshold_same_model");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.HarvestReadinessCriterion", "Criterion")
-                        .WithMany()
-                        .HasForeignKey("HarvestReadinessCriterionId", "CriteriaVersionNumber")
-                        .HasPrincipalKey("Id", "VersionNumber")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_assessments_criterion_version");
-
-                    b.HasOne("AgriDrone.Modules.Missions.Domain.Missions.DroneMission", null)
-                        .WithMany()
-                        .HasForeignKey("MissionId", "FarmId")
-                        .HasPrincipalKey("Id", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_missions_same_farm");
-
-                    b.HasOne("AgriDrone.Modules.Plants.Domain.Plants.Plant", null)
-                        .WithMany()
-                        .HasForeignKey("PlantId", "FarmId")
-                        .HasPrincipalKey("Id", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_plants_same_farm");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyResult", "SurveyResult")
-                        .WithMany("HarvestReadinessAssessments")
-                        .HasForeignKey("SurveyResultId", "SurveyOrderId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_harvest_readiness_results_same_order_farm");
-
-                    b.Navigation("Criterion");
-
-                    b.Navigation("SurveyResult");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.HarvestReadinessCriterion", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("CreatedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_harvest_readiness_criteria_users_created_by");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("RetiredBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_criteria_users_retired_by");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.HarvestReadinessCriterion", "SupersedesCriterion")
-                        .WithMany()
-                        .HasForeignKey("SupersedesCriterionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_criteria_supersedes_criterion_id");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("ValidatedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_harvest_readiness_criteria_users_validated_by");
-
-                    b.Navigation("SupersedesCriterion");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.OrderStateHistory", b =>
@@ -15976,37 +16112,6 @@ namespace AgriDrone.Database.Migrations
                         .HasConstraintName("fk_health_review_operation_batch");
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.PriceAdjustment", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("AppliedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_price_adjustments_users_applied_by");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("RequestedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_price_adjustments_users_requested_by");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("ReviewedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_price_adjustments_users_reviewed_by");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", "SurveyOrder")
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_price_adjustments_orders_order_id");
-
-                    b.Navigation("SurveyOrder");
-                });
-
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.QualityRefundCase", b =>
                 {
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", "SurveyOrder")
@@ -16023,17 +16128,6 @@ namespace AgriDrone.Database.Migrations
                     b.Navigation("SurveyOrder");
 
                     b.Navigation("SurveyResult");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ScopeAdjustment", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", "SurveyOrder")
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("SurveyOrder");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SpatialPolicy", b =>
@@ -16152,6 +16246,120 @@ namespace AgriDrone.Database.Migrations
                         .HasConstraintName("fk_survey_cancellation_decisions_predecessor_order");
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.BusinessPolicyVersion", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessPolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_policy_version");
+
+                    b.HasOne("AgriDrone.Modules.Missions.Domain.Missions.DroneMission", null)
+                        .WithMany()
+                        .HasForeignKey("MissionId", "FarmId")
+                        .HasPrincipalKey("Id", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_mission");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
+                        .WithMany()
+                        .HasForeignKey("BaselineMapVersionId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_baseline_map");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
+                        .WithMany()
+                        .HasForeignKey("FarmBaseMapVersionId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_base_map");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Boundaries.FarmBoundary", null)
+                        .WithMany()
+                        .HasForeignKey("FarmBoundaryVersionId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_boundary");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.Staging.MappingCandidateBatch", null)
+                        .WithMany()
+                        .HasForeignKey("MappingCandidateBatchId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_mapping_batch");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_import_batches_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_combo_import_batches_predecessor");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_review_revisions_reviewer");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorReviewId", "ComboBatchId")
+                        .HasPrincipalKey("Id", "ComboBatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_combo_review_revisions_predecessor");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_review_revisions_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_review_revisions_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", null)
+                        .WithMany()
+                        .HasForeignKey("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_combo_review_revisions_batch");
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyDepositObligation", b =>
                 {
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.BusinessPolicyVersion", null)
@@ -16236,15 +16444,39 @@ namespace AgriDrone.Database.Migrations
                         .HasConstraintName("fk_survey_funding_receipts_payment_order");
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyFundingReversal", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyFundingReconciliationDecision", b =>
                 {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_order");
+
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyFundingReceipt", null)
                         .WithMany()
                         .HasForeignKey("FundingReceiptId", "SurveyOrderId")
                         .HasPrincipalKey("Id", "SurveyOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_funding_reversals_receipt_order");
+                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_receipt_order");
 
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyPayment", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyPaymentId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_payment_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
+                        .WithMany()
+                        .HasForeignKey("TargetInvoiceRevisionId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_invoice_order");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyFundingReversal", b =>
+                {
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyPayment", null)
                         .WithMany()
                         .HasForeignKey("SurveyPaymentId")
@@ -16259,6 +16491,169 @@ namespace AgriDrone.Database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_survey_funding_reversals_obligation_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyFundingReceipt", null)
+                        .WithMany()
+                        .HasForeignKey("FundingReceiptId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_funding_reversals_receipt_order");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyInternalApprovedResultRevision", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_reviewer");
+
+                    b.HasOne("AgriDrone.Modules.Missions.Domain.Missions.DroneMission", null)
+                        .WithMany()
+                        .HasForeignKey("MissionId", "FarmId")
+                        .HasPrincipalKey("Id", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_mission");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInternalApprovedResultRevision", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorRevisionId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_predecessor_scope");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
+                        .WithMany()
+                        .HasForeignKey("BaselineMapVersionId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_baseline_map");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
+                        .WithMany()
+                        .HasForeignKey("FarmBaseMapVersionId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_base_map");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Boundaries.FarmBoundary", null)
+                        .WithMany()
+                        .HasForeignKey("FarmBoundaryVersionId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_boundary");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.Staging.MappingCandidateBatch", null)
+                        .WithMany()
+                        .HasForeignKey("MappingCandidateBatchId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_batch");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany("ApprovedResultRevisions")
+                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_attempt");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", null)
+                        .WithMany()
+                        .HasForeignKey("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_combo_batch");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_snapshot_scope");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", null)
+                        .WithMany()
+                        .HasForeignKey("ComboReviewRevisionId", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_internal_approved_result_revisions_combo_review");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.BusinessPolicyVersion", null)
+                        .WithMany()
+                        .HasForeignKey("CommercialPolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_invoice_revisions_policy_version");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("FinalizedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_invoice_revisions_users_finalized_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyServicePrice", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyServicePriceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_invoice_revisions_service_price");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ZeroPoleApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_invoice_revisions_users_zero_pole_approved_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorRevisionId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_invoice_revisions_predecessor_scope");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany("InvoiceRevisions")
+                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_invoice_revisions_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInternalApprovedResultRevision", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedResultRevisionId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_invoice_revisions_approved_result_scope");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_invoice_revisions_snapshot_scope");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrder", b =>
@@ -16438,6 +16833,13 @@ namespace AgriDrone.Database.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_survey_order_pole_count_snapshots_spatial_policy");
 
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorSnapshotId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_order_pole_count_snapshots_predecessor_scope");
+
                     b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
                         .WithMany()
                         .HasForeignKey("FarmBaseMapVersionId", "TenantId", "FarmId")
@@ -16462,13 +16864,6 @@ namespace AgriDrone.Database.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_survey_order_pole_count_snapshots_batch_same_tenant_farm");
 
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshot", null)
-                        .WithMany()
-                        .HasForeignKey("PredecessorSnapshotId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_order_pole_count_snapshots_predecessor_scope");
-
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
                         .WithMany()
                         .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
@@ -16478,299 +16873,133 @@ namespace AgriDrone.Database.Migrations
                         .HasConstraintName("fk_survey_order_pole_count_snapshots_order");
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyInternalApprovedResultRevision", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrderManagerAssignment", b =>
                 {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_assigned_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_survey_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_manager_profile");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_tenant");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Farms.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_order_mgr_assignments_farm");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", null)
+                        .WithMany()
+                        .HasForeignKey("FlightDeadlinePolicyVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_order_mgr_assignments_deadline_policy");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_field_checkin_policies_created_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.FieldCheckinPolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_field_checkin_policies_predecessor");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlineOverrun", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderManagerAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_assignment");
+
                     b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("ReviewedBy")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_reviewer");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
-                        .WithMany()
-                        .HasForeignKey("BaselineMapVersionId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_baseline_map");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
-                        .WithMany()
-                        .HasForeignKey("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId", "OrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_attempt");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
-                        .WithMany()
-                        .HasForeignKey("FarmBaseMapVersionId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_base_map");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Boundaries.FarmBoundary", null)
-                        .WithMany()
-                        .HasForeignKey("FarmBoundaryVersionId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_boundary");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.Staging.MappingCandidateBatch", null)
-                        .WithMany()
-                        .HasForeignKey("MappingCandidateBatchId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_batch");
-
-                    b.HasOne("AgriDrone.Modules.Missions.Domain.Missions.DroneMission", null)
-                        .WithMany()
-                        .HasForeignKey("MissionId", "FarmId")
-                        .HasPrincipalKey("Id", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_mission");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshot", null)
-                        .WithMany()
-                        .HasForeignKey("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_snapshot_scope");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInternalApprovedResultRevision", null)
-                        .WithMany()
-                        .HasForeignKey("PredecessorRevisionId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_predecessor_scope");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", null)
-                        .WithMany()
-                        .HasForeignKey("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_combo_batch");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", null)
-                        .WithMany()
-                        .HasForeignKey("ComboReviewRevisionId", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_combo_review");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
-                        .WithMany("ApprovedResultRevisions")
-                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_internal_approved_result_revisions_order");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.BusinessPolicyVersion", null)
-                        .WithMany()
-                        .HasForeignKey("BusinessPolicyVersionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_policy_version");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
-                        .WithMany()
-                        .HasForeignKey("BaselineMapVersionId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_baseline_map");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
-                        .WithMany()
-                        .HasForeignKey("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId", "OrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_attempt");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.FarmBaseMapVersion", null)
-                        .WithMany()
-                        .HasForeignKey("FarmBaseMapVersionId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_base_map");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Boundaries.FarmBoundary", null)
-                        .WithMany()
-                        .HasForeignKey("FarmBoundaryVersionId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_boundary");
-
-                    b.HasOne("AgriDrone.Modules.Farms.Domain.Maps.Staging.MappingCandidateBatch", null)
-                        .WithMany()
-                        .HasForeignKey("MappingCandidateBatchId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_mapping_batch");
-
-                    b.HasOne("AgriDrone.Modules.Missions.Domain.Missions.DroneMission", null)
-                        .WithMany()
-                        .HasForeignKey("MissionId", "FarmId")
-                        .HasPrincipalKey("Id", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_mission");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", null)
-                        .WithMany()
-                        .HasForeignKey("PredecessorBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_combo_import_batches_predecessor");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_import_batches_order");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("ReviewedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_review_revisions_reviewer");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboReviewRevision", null)
-                        .WithMany()
-                        .HasForeignKey("PredecessorReviewId", "ComboBatchId")
-                        .HasPrincipalKey("Id", "ComboBatchId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_combo_review_revisions_predecessor");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_review_revisions_order");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.CaptureAttempt", null)
-                        .WithMany()
-                        .HasForeignKey("CaptureAttemptId", "TenantId", "FarmId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId", "OrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_review_revisions_attempt");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyComboImportBatch", null)
-                        .WithMany()
-                        .HasForeignKey("ComboBatchId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_combo_review_revisions_batch");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyResultReviewOperation", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("ActorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_result_review_operations_actor");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
-                        .WithMany()
-                        .HasForeignKey("InvoiceRevisionId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_result_review_operations_invoice_revision");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
-                        .WithMany()
-                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_result_review_operations_order");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", b =>
-                {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.BusinessPolicyVersion", null)
-                        .WithMany()
-                        .HasForeignKey("CommercialPolicyVersionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_invoice_revisions_policy_version");
+                        .HasConstraintName("fk_mgr_deadline_overruns_reviewed_by");
 
                     b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
                         .WithMany()
-                        .HasForeignKey("FinalizedBy")
+                        .HasForeignKey("SubmittedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_survey_invoice_revisions_users_finalized_by");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyServicePrice", null)
-                        .WithMany()
-                        .HasForeignKey("SurveyServicePriceId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_invoice_revisions_service_price");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("ZeroPoleApprovedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_invoice_revisions_users_zero_pole_approved_by");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInternalApprovedResultRevision", null)
-                        .WithMany()
-                        .HasForeignKey("ApprovedResultRevisionId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_invoice_revisions_approved_result_scope");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshot", null)
-                        .WithMany()
-                        .HasForeignKey("PoleCountSnapshotId", "SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "SurveyOrderId", "TenantId", "FarmId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_invoice_revisions_snapshot_scope");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
-                        .WithMany()
-                        .HasForeignKey("PredecessorRevisionId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_invoice_revisions_predecessor_scope");
+                        .HasConstraintName("fk_mgr_deadline_overruns_submitted_by");
 
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
-                        .WithMany("InvoiceRevisions")
-                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
-                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_survey_invoice_revisions_order");
+                        .HasConstraintName("fk_mgr_deadline_overruns_order");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", null)
+                        .WithMany()
+                        .HasForeignKey("SystemManagerProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_manager_profile");
+
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_tenant");
+
+                    b.HasOne("AgriDrone.Modules.Farms.Domain.Farms.Farm", null)
+                        .WithMany()
+                        .HasForeignKey("FarmId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_overruns_farm");
+                });
+
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mgr_deadline_policies_created_by");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.ManagerFlightDeadlinePolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PredecessorVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_mgr_deadline_policies_predecessor");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyOrderPoleCountSnapshotItem", b =>
@@ -16835,6 +17064,12 @@ namespace AgriDrone.Database.Migrations
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyPayment", b =>
                 {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("InvalidatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_payments_invalidated_by");
+
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", "SurveyOrder")
                         .WithMany("Payments")
                         .HasForeignKey("SurveyOrderId")
@@ -16848,12 +17083,6 @@ namespace AgriDrone.Database.Migrations
                         .HasPrincipalKey("Id", "SurveyOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_survey_payments_deposit_obligation_order");
-
-                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
-                        .WithMany()
-                        .HasForeignKey("InvalidatedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_payments_invalidated_by");
 
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
                         .WithMany()
@@ -16872,35 +17101,13 @@ namespace AgriDrone.Database.Migrations
                     b.Navigation("SurveyOrder");
                 });
 
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyFundingReconciliationDecision", b =>
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyPricingConfig", b =>
                 {
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyPricingConfig", null)
                         .WithMany()
-                        .HasForeignKey("SurveyOrderId")
+                        .HasForeignKey("PredecessorVersionId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_order");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyPayment", null)
-                        .WithMany()
-                        .HasForeignKey("SurveyPaymentId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_payment_order");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyFundingReceipt", null)
-                        .WithMany()
-                        .HasForeignKey("FundingReceiptId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_receipt_order");
-
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
-                        .WithMany()
-                        .HasForeignKey("TargetInvoiceRevisionId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_funding_reconciliation_decisions_invoice_order");
+                        .HasConstraintName("fk_v3_survey_pricing_configs_predecessor");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyRefundObligation", b =>
@@ -16912,19 +17119,19 @@ namespace AgriDrone.Database.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_survey_refund_obligations_order");
 
-                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyFundingReceipt", null)
-                        .WithMany()
-                        .HasForeignKey("FundingReceiptId", "SurveyOrderId")
-                        .HasPrincipalKey("Id", "SurveyOrderId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_survey_refund_obligations_receipt_order");
-
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyCancellationDecision", null)
                         .WithMany()
                         .HasForeignKey("CancellationDecisionId", "SurveyOrderId")
                         .HasPrincipalKey("Id", "SurveyOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_survey_refund_obligations_decision_order");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyFundingReceipt", null)
+                        .WithMany()
+                        .HasForeignKey("FundingReceiptId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_refund_obligations_receipt_order");
 
                     b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
                         .WithMany()
@@ -17064,6 +17271,31 @@ namespace AgriDrone.Database.Migrations
                     b.Navigation("SurveyOrder");
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyResultReviewOperation", b =>
+                {
+                    b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_result_review_operations_actor");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyInvoiceRevision", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceRevisionId", "SurveyOrderId")
+                        .HasPrincipalKey("Id", "SurveyOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_survey_result_review_operations_invoice_revision");
+
+                    b.HasOne("AgriDrone.Modules.Surveys.Domain.SurveyOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SurveyOrderId", "TenantId", "FarmId")
+                        .HasPrincipalKey("Id", "TenantId", "FarmId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_survey_result_review_operations_order");
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyServicePrice", b =>
                 {
                     b.HasOne("AgriDrone.Modules.Identity.Domain.Users.User", null)
@@ -17158,6 +17390,11 @@ namespace AgriDrone.Database.Migrations
                     b.Navigation("ZoneAssignments");
                 });
 
+            modelBuilder.Entity("AgriDrone.Modules.Identity.Domain.RefreshSessions.RefreshSession", b =>
+                {
+                    b.Navigation("Tokens");
+                });
+
             modelBuilder.Entity("AgriDrone.Modules.Identity.Domain.Roles.Role", b =>
                 {
                     b.Navigation("UserRoles");
@@ -17166,11 +17403,6 @@ namespace AgriDrone.Database.Migrations
             modelBuilder.Entity("AgriDrone.Modules.Identity.Domain.SystemManagers.SystemManagerProfile", b =>
                 {
                     b.Navigation("FarmAssignments");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Identity.Domain.RefreshSessions.RefreshSession", b =>
-                {
-                    b.Navigation("Tokens");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Identity.Domain.Tenants.Tenant", b =>
@@ -17338,11 +17570,6 @@ namespace AgriDrone.Database.Migrations
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyRequest", b =>
                 {
                     b.Navigation("Reviews");
-                });
-
-            modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyResult", b =>
-                {
-                    b.Navigation("HarvestReadinessAssessments");
                 });
 
             modelBuilder.Entity("AgriDrone.Modules.Surveys.Domain.SurveyService", b =>

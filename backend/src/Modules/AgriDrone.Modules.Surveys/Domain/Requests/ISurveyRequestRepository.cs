@@ -10,9 +10,17 @@ internal interface ISurveyRequestRepository
         RequestIdempotency idempotency,
         CancellationToken cancellationToken = default);
 
+    Task<bool> HasOpenNewCustomerByEmailAsync(
+        string normalizedEmail,
+        CancellationToken cancellationToken = default);
+
     void Add(SurveyRequest surveyRequest);
 
     Task<SurveyRequestQuoteSnapshot?> GetQuoteSnapshotByRequestIdAsync(
+        Guid requestId,
+        CancellationToken cancellationToken = default);
+
+    Task<SurveyRequestQuoteSnapshot?> GetQuoteSnapshotForUpdateByRequestIdAsync(
         Guid requestId,
         CancellationToken cancellationToken = default);
 

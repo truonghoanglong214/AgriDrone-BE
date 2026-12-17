@@ -173,7 +173,6 @@ public sealed class SurveyV3ApiEndpointTests
 
         var request = new SubmitNewCustomerSurveyRequestV3ApiRequest(
             SurveyServiceId: Guid.NewGuid(),
-            TenantCode: "AGRI",
             TenantName: "Agri Farm",
             ApplicantName: "John Doe",
             ApplicantEmail: "john@example.com",
@@ -204,7 +203,7 @@ public sealed class SurveyV3ApiEndpointTests
         var expectedResponse = new SubmitNewCustomerSurveyRequestV3Response(
             Id: Guid.NewGuid(),
             RequestNumber: "REQ-2026-0001",
-            TenantCode: "AGRI",
+            TenantCode: null,
             TenantName: "Agri Farm",
             Kind: SurveyRequestKind.NewCustomer,
             Status: SurveyRequestStatus.Submitted,
@@ -236,7 +235,6 @@ public sealed class SurveyV3ApiEndpointTests
 
         var request = new SubmitNewCustomerSurveyRequestV3ApiRequest(
             SurveyServiceId: Guid.NewGuid(),
-            TenantCode: "AGRI",
             TenantName: "Agri Farm",
             ApplicantName: "John Doe",
             ApplicantEmail: "john@example.com",
