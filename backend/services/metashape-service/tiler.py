@@ -34,7 +34,8 @@ def _compute_wgs84_tile_transform(win: Window, src_transform: Affine, src_crs: A
     x0, y0 = tile_transform * (0.0, 0.0)
     x1, y1 = tile_transform * (float(win.width), 0.0)
     x2, y2 = tile_transform * (0.0, float(win.height))
-    lons, lats = warp_transform(src_crs, "EPSG:4326", [x0, x1, x2], [y0, y1, y2])
+    transformed = warp_transform(src_crs, "EPSG:4326", [x0, x1, x2], [y0, y1, y2])
+    lons, lats = transformed[0], transformed[1]
 
     a = (lons[1] - lons[0]) / float(win.width)
     b = (lons[2] - lons[0]) / float(win.height)
