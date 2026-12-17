@@ -12,6 +12,7 @@ public enum SystemManagerProfileStatus
 public enum SystemManagerAvailabilityStatus
 {
     Available,
+    Busy,
     Unavailable
 }
 
@@ -99,12 +100,57 @@ public sealed class SystemManagerProfile : AggregateRoot
             throw new ArgumentOutOfRangeException(nameof(availability));
         }
 
+        if (availability == SystemManagerAvailabilityStatus.Busy)
+        {
+            throw new InvalidOperationException(
+                "Busy availability is managed automatically by active order assignments and cannot be set manually.");
+        }
+
         if (Availability == availability)
         {
             return;
         }
 
         Availability = availability;
+        Touch(updatedAt);
+    }
+
+    public void MarkBusy(DateTimeOffset updatedAt)
+    {
+        DomainGuard.Utc(updatedAt);
+
+        if (Status != SystemManagerProfileStatus.Active)
+        {
+            throw new InvalidOperationException(
+                "Only an active System Manager profile can be marked busy.");
+        }
+
+        if (Availability == SystemManagerAvailabilityStatus.Busy)
+        {
+            return;
+        }
+
+        if (Availability != SystemManagerAvailabilityStatus.Available)
+        {
+            throw new InvalidOperationException(
+                "Only an available System Manager profile can be marked busy.");
+        }
+
+        Availability = SystemManagerAvailabilityStatus.Busy;
+        Touch(updatedAt);
+    }
+
+    public void ReleaseBusyToAvailable(DateTimeOffset updatedAt)
+    {
+        DomainGuard.Utc(updatedAt);
+
+        if (Status != SystemManagerProfileStatus.Active ||
+            Availability != SystemManagerAvailabilityStatus.Busy)
+        {
+            return;
+        }
+
+        Availability = SystemManagerAvailabilityStatus.Available;
         Touch(updatedAt);
     }
 

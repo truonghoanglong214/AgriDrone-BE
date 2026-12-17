@@ -177,10 +177,45 @@ internal sealed class SurveyCaptureAttemptQueries(
                             TechnicalQualityEvidence: h.TechnicalQualityEvidence))
                         .ToArray());
 
+            var fieldCheckins = await db.Set<CaptureFieldEvidence>().AsNoTracking()
+                .Where(e =>
+                    attemptIds.Contains(e.CaptureAttemptId) &&
+                    e.Stage == CaptureFieldEvidenceStage.PreFlightCheckin)
+                .Select(e => new
+                {
+                    e.CaptureAttemptId,
+                    e.VerificationStatus,
+                    e.ServerReceivedAt,
+                    e.CreatedAt
+                })
+                .ToListAsync(cancellationToken);
+
+            var fieldCheckinByAttempt = fieldCheckins
+                .GroupBy(e => e.CaptureAttemptId)
+                .ToDictionary(
+                    group => group.Key,
+                    group =>
+                    {
+                        var latest = group
+                            .OrderByDescending(e => e.ServerReceivedAt)
+                            .ThenByDescending(e => e.CreatedAt)
+                            .First();
+                        var hasValid = group.Any(e =>
+                            e.VerificationStatus is CaptureFieldEvidenceVerificationStatus.Verified
+                                or CaptureFieldEvidenceVerificationStatus.FlaggedOutOfRange);
+                        var statusText = UpperSnakeCaseNameTranslator.Instance
+                            .TranslateMemberName(latest.VerificationStatus.ToString());
+                        return (
+                            HasValid: hasValid,
+                            LatestAt: (DateTimeOffset?)latest.ServerReceivedAt,
+                            LatestStatus: statusText);
+                    });
+
             var items = attempts
                 .Select(attempt =>
                 {
                     manifests.TryGetValue(attempt.Id, out var manifest);
+                    fieldCheckinByAttempt.TryGetValue(attempt.Id, out var checkinSummary);
                     return new ManagerSurveyOrderCaptureAttemptResponse(
                         CaptureAttemptId: attempt.Id,
                         AttemptIndex: attempt.AttemptIndex,
@@ -200,7 +235,10 @@ internal sealed class SurveyCaptureAttemptQueries(
                         ManifestFingerprint: manifest?.ManifestFingerprint,
                         ProcessingJobId: manifest?.ProcessingJobId,
                         OrderVersion: orderScope.Version,
-                        MappingSourceAttemptId: attempt.MappingSourceAttemptId);
+                        MappingSourceAttemptId: attempt.MappingSourceAttemptId,
+                        HasValidFieldCheckin: checkinSummary.HasValid,
+                        LatestFieldCheckinAt: checkinSummary.LatestAt,
+                        LatestFieldCheckinStatus: checkinSummary.LatestStatus);
                 })
                 .ToArray();
 

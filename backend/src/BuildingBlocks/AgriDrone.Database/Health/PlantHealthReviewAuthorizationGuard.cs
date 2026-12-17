@@ -23,7 +23,7 @@ internal sealed class PlantHealthReviewAuthorizationGuard(
             JOIN identity.farm_manager_assignments a ON a.system_manager_profile_id = p.id
             JOIN farm.farms f ON f.id = a.farm_id AND f.tenant_id = a.tenant_id
             WHERE u.id = {actorId} AND u.status = 'ACTIVE'
-              AND p.status = 'ACTIVE' AND p.availability = 'AVAILABLE'
+              AND p.status = 'ACTIVE'
               AND a.farm_id = {farmId} AND a.tenant_id = {tenantId} AND a.ended_at IS NULL
               AND f.status = 'ACTIVE' AND f.deleted_at IS NULL
             FOR SHARE OF u, p, a, f

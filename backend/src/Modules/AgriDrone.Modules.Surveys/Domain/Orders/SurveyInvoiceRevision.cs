@@ -40,6 +40,8 @@ public sealed class SurveyInvoiceRevision : Entity
     public decimal? MappingPricePerPole { get; private set; }
     public decimal? PlantHealthPricePerPole { get; private set; }
     public Polygon? PlantHealthSurveyArea { get; private set; }
+    public decimal MinimumTripFee { get; private set; }
+    public decimal TravelFee { get; private set; }
     public string Currency { get; private set; } = "VND";
     public Guid CommercialPolicyVersionId { get; private set; }
     public decimal TotalAmount { get; private set; }
@@ -82,7 +84,9 @@ public sealed class SurveyInvoiceRevision : Entity
         Guid? zeroPoleApprovedBy,
         string? zeroPoleReasonCode,
         string? zeroPoleEvidenceReference,
-        ComboInvoicePricing? comboPricing = null)
+        ComboInvoicePricing? comboPricing = null,
+        decimal minimumTripFee = 0m,
+        decimal travelFee = 0m)
     {
         var normalizedFinalizedAt = NormalizeUtcToMicroseconds(finalizedAt);
         using var stream = new MemoryStream();
@@ -109,6 +113,11 @@ public sealed class SurveyInvoiceRevision : Entity
                 writer.WriteNumber("plant_health_price_per_pole", (long)comboPricing.PlantHealthPricePerPole);
                 if (comboPricing.PlantHealthSurveyArea is { } area)
                     writer.WriteBase64String("plant_health_survey_area", new WKBWriter().Write(area));
+            }
+            if (minimumTripFee > 0m || travelFee > 0m)
+            {
+                writer.WriteNumber("minimum_trip_fee", (long)decimal.Truncate(minimumTripFee));
+                writer.WriteNumber("travel_fee", (long)decimal.Truncate(travelFee));
             }
             writer.WriteString("currency", "VND");
             writer.WriteString("commercial_policy_version_id", commercialPolicyVersionId.ToString("D"));
@@ -160,7 +169,9 @@ public sealed class SurveyInvoiceRevision : Entity
         Guid? zeroPoleApprovedBy = null,
         string? zeroPoleReasonCode = null,
         string? zeroPoleEvidenceReference = null,
-        ComboInvoicePricing? comboPricing = null)
+        ComboInvoicePricing? comboPricing = null,
+        decimal minimumTripFee = 0m,
+        decimal travelFee = 0m)
     {
         if (id == Guid.Empty) return Result.Failure<SurveyInvoiceRevision>(AppError.Validation("Id.Required", "Identifier is required."));
         if (tenantId == Guid.Empty) return Result.Failure<SurveyInvoiceRevision>(AppError.Validation("TenantId.Required", "Tenant identifier is required."));
@@ -196,7 +207,7 @@ public sealed class SurveyInvoiceRevision : Entity
         if (validAllocatedDepositNet > MaxPersistableAmount)
             return Result.Failure<SurveyInvoiceRevision>(AppError.Validation("ValidAllocatedDepositNet.Overflow", "Valid allocated deposit net exceeds maximum persistable currency limit."));
 
-        var total = CalculateTotal(verifiedBillablePoleCount, pricePerPole, comboPricing);
+        var total = CalculateTotal(verifiedBillablePoleCount, pricePerPole, comboPricing, minimumTripFee, travelFee);
         if (total.IsFailure)
             return Result.Failure<SurveyInvoiceRevision>(total.Error);
 
@@ -240,7 +251,8 @@ public sealed class SurveyInvoiceRevision : Entity
             surveyServicePriceId, pricePerPole, "VND", commercialPolicyVersionId,
             totalAmount, validAllocatedDepositNet, dueAmount, overpaymentAmount,
             finalizedBy, normalizedFinalizedAt, normalizedFinalizationReason, predecessorRevisionId,
-            zeroPoleApprovedBy, normalizedZeroPoleReason, normalizedZeroPoleEvidence, comboPricing);
+            zeroPoleApprovedBy, normalizedZeroPoleReason, normalizedZeroPoleEvidence, comboPricing,
+            minimumTripFee, travelFee);
 
         if (!string.Equals(evidenceFingerprint, expectedFingerprint, StringComparison.Ordinal))
             return Result.Failure<SurveyInvoiceRevision>(AppError.Validation("EvidenceFingerprint.Mismatch", "Evidence fingerprint does not match computed immutable token."));
@@ -262,6 +274,8 @@ public sealed class SurveyInvoiceRevision : Entity
             MappingPricePerPole = comboPricing?.MappingPricePerPole,
             PlantHealthPricePerPole = comboPricing?.PlantHealthPricePerPole,
             PlantHealthSurveyArea = (Polygon?)comboPricing?.PlantHealthSurveyArea?.Copy(),
+            MinimumTripFee = minimumTripFee,
+            TravelFee = travelFee,
             Currency = "VND",
             CommercialPolicyVersionId = commercialPolicyVersionId,
             TotalAmount = totalAmount,
@@ -279,12 +293,25 @@ public sealed class SurveyInvoiceRevision : Entity
         });
     }
 
-    public static Result<decimal> CalculateTotal(int mappingPoleCount, decimal pricePerPole, ComboInvoicePricing? comboPricing = null)
+    public static Result<decimal> CalculateTotal(
+        int mappingPoleCount,
+        decimal pricePerPole,
+        ComboInvoicePricing? comboPricing = null,
+        decimal minimumTripFee = 0m,
+        decimal travelFee = 0m)
     {
         if (mappingPoleCount < 0 || pricePerPole <= 0m || pricePerPole > MaxPersistableAmount ||
             pricePerPole != decimal.Truncate(pricePerPole))
         {
             return Result.Failure<decimal>(AppError.Validation("InvoicePricing.Invalid", "A valid count and whole-VND rate are required."));
+        }
+
+        if (minimumTripFee < 0m || minimumTripFee > MaxPersistableAmount ||
+            minimumTripFee != decimal.Truncate(minimumTripFee) ||
+            travelFee < 0m || travelFee > MaxPersistableAmount ||
+            travelFee != decimal.Truncate(travelFee))
+        {
+            return Result.Failure<decimal>(AppError.Validation("InvoicePricing.Invalid", "Minimum trip fee and travel fee must be non-negative whole VND amounts."));
         }
 
         if (comboPricing is { } combo &&
@@ -299,9 +326,13 @@ public sealed class SurveyInvoiceRevision : Entity
             return Result.Failure<decimal>(AppError.Validation("ComboPricing.Invalid", "The survey count and the two pinned rates must match the invoice scope and price."));
         }
 
-        var total = comboPricing is null
+        var rawServiceTotal = comboPricing is null
             ? mappingPoleCount * pricePerPole
             : mappingPoleCount * comboPricing.MappingPricePerPole + comboPricing.PlantHealthPoleCount * comboPricing.PlantHealthPricePerPole;
+        var serviceTotal = mappingPoleCount == 0
+            ? 0m
+            : Math.Max(minimumTripFee, rawServiceTotal);
+        var total = serviceTotal + travelFee;
         return total <= MaxPersistableAmount
             ? Result.Success(total)
             : Result.Failure<decimal>(AppError.Validation("TotalAmount.Overflow", "Computed total amount exceeds maximum persistable currency limit."));

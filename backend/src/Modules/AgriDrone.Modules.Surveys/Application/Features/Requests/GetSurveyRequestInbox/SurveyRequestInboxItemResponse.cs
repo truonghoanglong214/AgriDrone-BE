@@ -18,4 +18,5 @@ public sealed record SurveyRequestInboxItemResponse(
     int? EstimatedPoleCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    uint Version);
+    uint Version,
+    bool HasPotentialDuplicateCompany = false);

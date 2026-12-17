@@ -91,6 +91,12 @@ public sealed class ClaimPolicy : Entity
         return CalculateDeadline(noticeCreatedAtUtc, CalendarWindowDays, TimeZoneId, ExcludeNoticeDate);
     }
 
+    public DateTimeOffset CalculateExclusiveDeadline(DateTimeOffset noticeCreatedAtUtc, int? overrideWindowDays)
+    {
+        var effectiveDays = overrideWindowDays is > 0 ? overrideWindowDays.Value : CalendarWindowDays;
+        return CalculateDeadline(noticeCreatedAtUtc, effectiveDays, TimeZoneId, ExcludeNoticeDate);
+    }
+
     public static DateTimeOffset CalculateSevenDayDeadline(DateTimeOffset noticeCreatedAtUtc) =>
         CalculateDeadline(noticeCreatedAtUtc, 7, "Asia/Ho_Chi_Minh", true);
 

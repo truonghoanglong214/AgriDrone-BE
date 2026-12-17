@@ -1,17 +1,29 @@
 using System.Data;
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.PricingConfig;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Auditing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AgriDrone.Modules.Surveys.Infrastructure.Queries;
 
-internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWriter audit) : IMonthlyFinancialReportQuery
+internal sealed class MonthlyFinancialReportQuery(
+    SurveysDbContext db,
+    IAuditWriter audit,
+    IOptions<SurveyPricingEstimateOptions>? fallbackPricingOptions = null) : IMonthlyFinancialReportQuery
 {
-    public async Task<MonthlyFinancialReport> GetAsync(int year, int month, string? service, CancellationToken cancellationToken)
+    public Task<MonthlyFinancialReport> GetAsync(int year, int month, string? service, CancellationToken cancellationToken) =>
+        GetByPeriodAsync(FinancialReportPeriod.Create(year, month), service, cancellationToken);
+
+    public async Task<MonthlyFinancialReport> GetByPeriodAsync(
+        FinancialReportPeriod period,
+        string? service,
+        CancellationToken cancellationToken)
     {
-        var period = FinancialReportPeriod.Create(year, month);
+        ArgumentNullException.ThrowIfNull(period);
         var now = DateTimeOffset.UtcNow;
         var cutoff = period.EndUtc < now ? period.EndUtc : now;
         var activityPeriod = period with { EndUtc = cutoff };
@@ -39,8 +51,25 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                                 'farm_name', f.name,
                                 'farm_code', f.code,
                                 'service_name', ss.name,
+                                'verified_billable_pole_count', o.verified_billable_pole_count,
+                                'current_invoice_revision_id', COALESCE(rel.invoice_id, o.current_invoice_revision_id),
                                 'invoice_verified_billable_pole_count', inv.verified_billable_pole_count,
-                                'invoice_plant_health_pole_count', inv.plant_health_pole_count))
+                                'invoice_plant_health_pole_count', inv.plant_health_pole_count,
+                                'invoice_travel_fee', inv.travel_fee))
+                        WHEN h.source = 'order_commercial_snapshots' THEN
+                            h.data || jsonb_strip_nulls(jsonb_build_object(
+                                'price_per_pole', cs.price_per_pole,
+                                'mapping_price_per_pole', cs.mapping_price_per_pole,
+                                'plant_health_price_per_pole', cs.plant_health_price_per_pole,
+                                'travel_fee', cs.travel_fee,
+                                'distance_km', cs.distance_km))
+                        WHEN h.source = 'survey_funding_reversals' THEN
+                            h.data || jsonb_strip_nulls(jsonb_build_object(
+                                'cash_amount', rv.cash_amount,
+                                'funding_receipt_id', rv.funding_receipt_id))
+                        WHEN h.source = 'survey_funding_receipts' THEN
+                            h.data || jsonb_strip_nulls(jsonb_build_object(
+                                'requires_reconciliation', rc.requires_reconciliation))
                         ELSE h.data
                     END)::text,
                     h.is_deleted, c.started_at
@@ -63,10 +92,17 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                 LEFT JOIN farm.farms f ON f.id = o.farm_id AND f.tenant_id = o.tenant_id
                 LEFT JOIN survey.survey_requests sr ON h.source = 'survey_orders' AND sr.id = o.survey_request_id
                 LEFT JOIN survey.survey_services ss ON h.source = 'survey_orders' AND ss.id = o.survey_service_id
+                LEFT JOIN survey.order_commercial_snapshots cs
+                    ON h.source = 'order_commercial_snapshots' AND cs.survey_order_id = h.order_id
+                LEFT JOIN survey.survey_funding_reversals rv
+                    ON h.source = 'survey_funding_reversals' AND rv.id = h.source_id
+                LEFT JOIN survey.survey_funding_receipts rc
+                    ON h.source = 'survey_funding_receipts' AND rc.id = h.source_id
+                LEFT JOIN survey.v3_survey_releases rel
+                    ON h.source = 'survey_orders' AND rel.survey_order_id = h.order_id
                 LEFT JOIN survey.survey_invoice_revisions inv
                     ON h.source = 'survey_orders'
-                    AND (h.data->>'current_invoice_revision_id') IS NOT NULL
-                    AND inv.id = (h.data->>'current_invoice_revision_id')::uuid
+                    AND inv.id = COALESCE(rel.invoice_id, o.current_invoice_revision_id)
                 WHERE c.id = 1
 
                 UNION ALL
@@ -102,23 +138,81 @@ internal sealed class MonthlyFinancialReportQuery(SurveysDbContext db, IAuditWri
                 }
             }
             var available = coverage ?? throw new InvalidOperationException("Financial report coverage is not initialized.");
-            var lines = rows.GroupBy(x => x.OrderId)
-                .Select(group => FinancialReportCalculator.Calculate(group.ToArray(), activityPeriod, available))
+            var groupedRows = rows.GroupBy(x => x.OrderId).Select(g => g.ToArray()).ToArray();
+            var lines = groupedRows
+                .Select(group => FinancialReportCalculator.Calculate(group, activityPeriod, available))
                 .Where(x => x is not null).Select(x => x!)
-                .Where(x => service is null || x.Service == service)
+                .Where(x => (service is null || x.Service == service) && x.IsRelevantToPeriod)
                 .OrderBy(x => x.OrderNumber, StringComparer.Ordinal).ThenBy(x => x.OrderId).ToArray();
-            return new(year, month, service, "BR-FIN-v3.2", period.StartUtc, period.EndUtc, now,
-                available, period.StartUtc >= available && lines.All(x => !x.NeedsReconciliation), lines);
+            var report = new MonthlyFinancialReport(
+                period.Year,
+                period.Month ?? 0,
+                service,
+                "BR-FIN-v3.3",
+                period.StartUtc,
+                period.EndUtc,
+                now,
+                available,
+                period.StartUtc >= available && lines.All(x => !x.NeedsReconciliation),
+                lines)
+            {
+                PeriodType = period.PeriodType,
+                Quarter = period.Quarter,
+                MonthCount = period.MonthCount
+            };
+            return await AttachOperatingCostsAndBreakdownAsync(report, groupedRows, period, now, available, service, cancellationToken);
         }
         finally { if (close) await connection.CloseAsync(); }
     }
 
+    private async Task<MonthlyFinancialReport> AttachOperatingCostsAndBreakdownAsync(
+        MonthlyFinancialReport report,
+        IReadOnlyList<FinancialHistoryRow[]> groupedRows,
+        FinancialReportPeriod period,
+        DateTimeOffset now,
+        DateTimeOffset coverage,
+        string? service,
+        CancellationToken cancellationToken)
+    {
+        var fallbackOptions = fallbackPricingOptions?.Value ?? new SurveyPricingEstimateOptions();
+        var allConfigs = await db.SurveyPricingConfigs
+            .AsNoTracking()
+            .OrderBy(x => x.VersionNumber)
+            .ToListAsync(cancellationToken);
+
+        var configHistory = allConfigs
+            .Select(c => new FinancialReportCalculator.PricingConfigHistoryEntry(
+                c.VersionNumber,
+                "DATABASE",
+                c.EffectiveFrom,
+                SurveyPricingConfigResponse.ToEstimateOptions(c)))
+            .ToArray();
+
+        var (operatingCosts, monthlyBreakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+            groupedRows,
+            period,
+            now,
+            coverage,
+            service,
+            configHistory,
+            fallbackOptions);
+
+        return report with
+        {
+            OperatingCosts = operatingCosts,
+            MonthlyBreakdown = monthlyBreakdown
+        };
+    }
+
     public async Task AuditExportAsync(MonthlyFinancialReport report, Guid actorId, Guid correlationId, CancellationToken cancellationToken)
     {
-        using var data = JsonSerializer.SerializeToDocument(new { report.Year, report.Month, report.Service, report.SnapshotId,
+        using var data = JsonSerializer.SerializeToDocument(new { report.Year, report.Month, report.PeriodType, report.Quarter,
+            report.Service, report.SnapshotId,
             report.FormulaVersion, report.ReportFingerprint, report.AsOfUtc, report.GeneratedAt,
             report.HistoricalBalancesComplete, report.PublishedServiceValue, report.NetRevenue,
-            report.NetServiceRevenue, report.NetCash });
+            report.NetServiceRevenue, report.NetCash,
+            TotalOperatingCosts = report.OperatingCosts?.TotalOperatingCosts,
+            EstimatedNetProfit = report.OperatingCosts?.EstimatedNetProfit });
         audit.AddSystemAdminAction(db, actorId, correlationId, "MonthlyFinancialReport", Guid.NewGuid(),
             "Export", null, data, DateTimeOffset.UtcNow);
         await db.SaveChangesAsync(cancellationToken);

@@ -14,8 +14,10 @@ public static class SurveyRequestError
         "SurveyRequest.IdempotencyPayloadMismatch";
     public const string RequestNumberConflictCode =
         "SurveyRequest.RequestNumberConflict";
-    public const string TenantCodeUnavailableCode =
-        "SurveyRequest.TenantCodeUnavailable";
+    public const string EmailAlreadyBelongsToActiveTenantOwnerCode =
+        "SurveyRequest.EmailAlreadyBelongsToActiveTenantOwner";
+    public const string OpenNewCustomerRequestAlreadyExistsCode =
+        "SurveyRequest.OpenNewCustomerRequestAlreadyExists";
     public const string NotReviewableCode =
         "SurveyRequest.NotReviewable";
     public const string ForbiddenCode = "SurveyRequest.Forbidden";
@@ -66,10 +68,15 @@ public static class SurveyRequestError
             RequestNumberConflictCode,
             "A unique survey request number could not be allocated. Retry the operation.");
 
-    public static AppError TenantCodeUnavailable(string tenantCode) =>
+    public static AppError EmailAlreadyBelongsToActiveTenantOwner() =>
         AppError.Conflict(
-            TenantCodeUnavailableCode,
-            $"Tenant code '{tenantCode}' is already reserved by another survey request.");
+            EmailAlreadyBelongsToActiveTenantOwnerCode,
+            "This email already belongs to an active Tenant Owner or has a pending Owner activation invitation. Please log in to submit requests under your existing enterprise.");
+
+    public static AppError OpenNewCustomerRequestAlreadyExists() =>
+        AppError.Conflict(
+            OpenNewCustomerRequestAlreadyExistsCode,
+            "An open survey request for this email is already awaiting review.");
 
     public static AppError NotReviewable(Guid id) =>
         AppError.Conflict(
@@ -143,4 +150,17 @@ public static class SurveyRequestError
         AppError.Conflict(
             "SurveyRequest.PublicIntakeDisabled",
             "Public survey request intake is currently disabled by system policy.");
+
+    public static AppError OutOfServiceRange(
+        decimal distanceKm,
+        decimal maxServiceRadiusKm,
+        string distanceSource) =>
+        AppError.Validation(
+            "SurveyRequest.OutOfServiceRange",
+            $"Khoảng cách {distanceKm:0.#} km ({distanceSource}) vượt quá bán kính phục vụ tối đa ({maxServiceRadiusKm:0.#} km). Hệ thống không tiếp nhận đơn ngoài phạm vi này.");
+
+    public static AppError PricingOverrideNotAllowed(Guid requestId) =>
+        AppError.Conflict(
+            "SurveyRequest.PricingOverrideNotAllowed",
+            $"Survey request '{requestId}' can only have its pricing overridden while in Submitted or UnderReview status.");
 }

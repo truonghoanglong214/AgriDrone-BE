@@ -24,7 +24,8 @@ internal static class SystemManagerProfileResponseMapper
             response.FullName,
             MapStatus(response.Status),
             MapAvailability(response.Availability),
-            response.Version);
+            response.Version,
+            response.Phone);
 
     private static string MapStatus(SystemManagerProfileStatus status) =>
         status switch
@@ -42,6 +43,7 @@ internal static class SystemManagerProfileResponseMapper
         availability switch
         {
             SystemManagerAvailabilityStatus.Available => "AVAILABLE",
+            SystemManagerAvailabilityStatus.Busy => "BUSY",
             SystemManagerAvailabilityStatus.Unavailable => "UNAVAILABLE",
             _ => throw new ArgumentOutOfRangeException(
                 nameof(availability),

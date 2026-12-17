@@ -12,7 +12,9 @@ public sealed record ApproveSurveyRequest(
     SurveyRequestReviewChecklistRequest Checklist,
     [param: Required]
     [param: Range(typeof(uint), "1", "4294967295")]
-    uint? ExpectedVersion);
+    uint? ExpectedVersion,
+    [param: Range(1, 180)]
+    int? FlightDeadlineDays = null);
 
 public sealed record ApproveSurveyRequestApiResponse(
     Guid SurveyRequestId,
@@ -32,4 +34,6 @@ public sealed record ApproveSurveyRequestApiResponse(
     Guid? PreviousCompatibleOrderId,
     string? PreviousOrderCompatibilityPolicyVersion,
     string? PreviousOrderCompatibilityReason,
-    DateTimeOffset ApprovedAt);
+    DateTimeOffset ApprovedAt,
+    DateTimeOffset? FlightDeadlineAt = null,
+    int? FlightDeadlineDays = null);

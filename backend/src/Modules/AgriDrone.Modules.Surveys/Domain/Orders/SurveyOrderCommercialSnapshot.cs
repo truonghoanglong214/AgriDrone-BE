@@ -37,6 +37,15 @@ public sealed class SurveyOrderCommercialSnapshot
     public int OwnerCancellationCutoffHours { get; private set; }
     public DateTimeOffset EvaluatedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public Guid? PricingConfigId { get; private set; }
+    public int? PricingConfigVersion { get; private set; }
+    public decimal? DistanceKm { get; private set; }
+    public string? DistanceSource { get; private set; }
+    public decimal? MinimumTripFee { get; private set; }
+    public decimal? TravelFee { get; private set; }
+    public decimal? DepositServicePart { get; private set; }
+    public int? HealthClaimWindowDays { get; private set; }
+    public int? MapClaimWindowDays { get; private set; }
 
     public static SurveyOrderCommercialSnapshot Create(
         Guid surveyOrderId,
@@ -105,7 +114,16 @@ public sealed class SurveyOrderCommercialSnapshot
             AllowedFreeNoShowReschedules = snapshot.AllowedFreeNoShowReschedules,
             OwnerCancellationCutoffHours = snapshot.OwnerCancellationCutoffHours,
             EvaluatedAt = snapshot.EvaluatedAt,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            PricingConfigId = snapshot.PricingConfigId,
+            PricingConfigVersion = snapshot.PricingConfigVersion,
+            DistanceKm = snapshot.DistanceKm,
+            DistanceSource = PolicyValidationGuard.NormalizeOptional(snapshot.DistanceSource, 32, nameof(snapshot)),
+            MinimumTripFee = snapshot.MinimumTripFee,
+            TravelFee = snapshot.TravelFee,
+            DepositServicePart = snapshot.DepositServicePart,
+            HealthClaimWindowDays = snapshot.HealthClaimWindowDays,
+            MapClaimWindowDays = snapshot.MapClaimWindowDays
         };
     }
 }

@@ -32,8 +32,10 @@ public sealed class SurveyInvoiceRevisionConfiguration
                     "currency = 'VND'");
                 table.HasCheckConstraint(
                     "ck_survey_invoice_revisions_amounts",
+                    "minimum_trip_fee >= 0 AND minimum_trip_fee = FLOOR(minimum_trip_fee) AND " +
+                    "travel_fee >= 0 AND travel_fee = FLOOR(travel_fee) AND " +
                     "total_amount >= 0 AND total_amount = FLOOR(total_amount) AND " +
-                    "total_amount = CASE WHEN plant_health_pole_count IS NULL THEN verified_billable_pole_count * price_per_pole ELSE verified_billable_pole_count * mapping_price_per_pole + plant_health_pole_count * plant_health_price_per_pole END AND " +
+                    "total_amount = (CASE WHEN verified_billable_pole_count = 0 THEN 0 ELSE GREATEST(minimum_trip_fee, CASE WHEN plant_health_pole_count IS NULL THEN verified_billable_pole_count * price_per_pole ELSE verified_billable_pole_count * mapping_price_per_pole + plant_health_pole_count * plant_health_price_per_pole END) END) + travel_fee AND " +
                     "valid_allocated_deposit_net >= 0 AND valid_allocated_deposit_net = FLOOR(valid_allocated_deposit_net) AND " +
                     "due_amount >= 0 AND due_amount = FLOOR(due_amount) AND " +
                     "due_amount = GREATEST(0, total_amount - valid_allocated_deposit_net) AND " +
@@ -81,6 +83,8 @@ public sealed class SurveyInvoiceRevisionConfiguration
         builder.Property(i => i.MappingPricePerPole).HasColumnName("mapping_price_per_pole").HasPrecision(18, 2);
         builder.Property(i => i.PlantHealthPricePerPole).HasColumnName("plant_health_price_per_pole").HasPrecision(18, 2);
         builder.Property(i => i.PlantHealthSurveyArea).HasColumnName("plant_health_survey_area").HasColumnType("geometry(Polygon,4326)");
+        builder.Property(i => i.MinimumTripFee).HasColumnName("minimum_trip_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).HasDefaultValue(0m).IsRequired();
+        builder.Property(i => i.TravelFee).HasColumnName("travel_fee").HasColumnType("numeric(18,2)").HasPrecision(18, 2).HasDefaultValue(0m).IsRequired();
         builder.Property(i => i.Currency).HasColumnName("currency").HasColumnType("character varying(3)").HasMaxLength(3).HasDefaultValue("VND").IsRequired();
         builder.Property(i => i.CommercialPolicyVersionId).HasColumnName("commercial_policy_version_id").HasColumnType("uuid").IsRequired();
         builder.Property(i => i.TotalAmount).HasColumnName("total_amount").HasColumnType("numeric(18,2)").HasPrecision(18, 2).IsRequired();

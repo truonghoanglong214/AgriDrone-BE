@@ -59,4 +59,11 @@ public sealed record V3TenantOwnerSurveyOrderItem(
     string Currency = "VND",
     decimal? InvoiceTotalAmount = null,
     decimal PaidAmount = 0m,
-    decimal? DueAmount = null);
+    decimal? DueAmount = null,
+    Guid? PricingConfigId = null,
+    int? PricingConfigVersion = null,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null,
+    decimal? MinimumTripFee = null,
+    decimal? TravelFee = null,
+    decimal? DepositServicePart = null);

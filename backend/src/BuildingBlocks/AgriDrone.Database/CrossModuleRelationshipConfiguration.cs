@@ -991,27 +991,6 @@ internal static class CrossModuleRelationshipConfiguration
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_survey_appointments_users_proposed_by");
 
-        modelBuilder.Entity<PriceAdjustment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(adjustment => adjustment.RequestedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_price_adjustments_users_requested_by");
-
-        modelBuilder.Entity<PriceAdjustment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(adjustment => adjustment.ReviewedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_price_adjustments_users_reviewed_by");
-
-        modelBuilder.Entity<PriceAdjustment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(adjustment => adjustment.AppliedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_price_adjustments_users_applied_by");
-
         modelBuilder.Entity<SurveyResult>()
             .HasOne<User>()
             .WithMany()
@@ -1025,94 +1004,6 @@ internal static class CrossModuleRelationshipConfiguration
             .HasForeignKey(result => result.PublishedBy)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_survey_results_users_published_by");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<Plant>()
-            .WithMany()
-            .HasForeignKey(assessment => new { assessment.PlantId, assessment.FarmId })
-            .HasPrincipalKey(plant => new { plant.Id, plant.FarmId })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_plants_same_farm");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<DroneMission>()
-            .WithMany()
-            .HasForeignKey(assessment => new { assessment.MissionId, assessment.FarmId })
-            .HasPrincipalKey(mission => new { mission.Id, mission.FarmId })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_missions_same_farm");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(assessment => assessment.ReviewedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_users_reviewed_by");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<AiModelVersion>()
-            .WithMany()
-            .HasForeignKey(assessment => assessment.AiModelVersionId)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName("fk_harvest_readiness_assessments_ai_model_version");
-
-        modelBuilder.Entity<HarvestReadinessAssessment>()
-            .HasOne<AiThresholdProfile>()
-            .WithMany()
-            .HasForeignKey(assessment => new
-            {
-                assessment.AiThresholdProfileId,
-                assessment.AiModelVersionId
-            })
-            .HasPrincipalKey(profile => new
-            {
-                profile.Id,
-                profile.ModelVersionId
-            })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_assessments_threshold_same_model");
-
-        modelBuilder.Entity<HarvestReadinessCriterion>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(criterion => criterion.CreatedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_criteria_users_created_by");
-
-        modelBuilder.Entity<HarvestReadinessCriterion>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(criterion => criterion.ValidatedBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_criteria_users_validated_by");
-
-        modelBuilder.Entity<HarvestReadinessCriterion>()
-            .HasOne<User>()
-            .WithMany()
-            .HasForeignKey(criterion => criterion.RetiredBy)
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_harvest_readiness_criteria_users_retired_by");
-
-        modelBuilder.Entity<AiProcessingJob>()
-            .HasOne<HarvestReadinessCriterion>()
-            .WithMany()
-            .HasForeignKey(job => new
-            {
-                job.HarvestReadinessCriterionId,
-                job.HarvestReadinessCriterionVersionNumber
-            })
-            .HasPrincipalKey(criterion => new
-            {
-                criterion.Id,
-                criterion.VersionNumber
-            })
-            .OnDelete(DeleteBehavior.Restrict)
-            .HasConstraintName(
-                "fk_ai_jobs_harvest_readiness_criterion_version");
 
         modelBuilder.Entity<FarmBaseMapVersion>()
             .HasOne<SurveyOrder>()
@@ -1428,5 +1319,121 @@ internal static class CrossModuleRelationshipConfiguration
             .IsRequired(false)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_survey_payments_invalidated_by");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(assignment => assignment.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_manager_profile");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<Tenant>()
+            .WithMany()
+            .HasForeignKey(assignment => assignment.TenantId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_tenant");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<Farm>()
+            .WithMany()
+            .HasForeignKey(assignment => new { assignment.FarmId, assignment.TenantId })
+            .HasPrincipalKey(farm => new { farm.Id, farm.TenantId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_farm");
+
+        modelBuilder.Entity<SurveyOrderManagerAssignment>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(assignment => assignment.AssignedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_order_mgr_assignments_assigned_by");
+
+        modelBuilder.Entity<ManagerFlightDeadlinePolicy>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(policy => policy.CreatedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_policies_created_by");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<Tenant>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.TenantId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_tenant");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<Farm>()
+            .WithMany()
+            .HasForeignKey(overrun => new { overrun.FarmId, overrun.TenantId })
+            .HasPrincipalKey(farm => new { farm.Id, farm.TenantId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_farm");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_manager_profile");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.SubmittedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_submitted_by");
+
+        modelBuilder.Entity<ManagerFlightDeadlineOverrun>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(overrun => overrun.ReviewedBy)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_mgr_deadline_overruns_reviewed_by");
+
+        modelBuilder.Entity<FieldCheckinPolicy>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(policy => policy.CreatedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_field_checkin_policies_created_by");
+
+        modelBuilder.Entity<CaptureFieldCheckinChallenge>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(challenge => challenge.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_field_checkin_challenges_manager_profile");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<Tenant>()
+            .WithMany()
+            .HasForeignKey(evidence => evidence.TenantId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_tenant");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<Farm>()
+            .WithMany()
+            .HasForeignKey(evidence => new { evidence.FarmId, evidence.TenantId })
+            .HasPrincipalKey(farm => new { farm.Id, farm.TenantId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_farm");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<SystemManagerProfile>()
+            .WithMany()
+            .HasForeignKey(evidence => evidence.SystemManagerProfileId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_manager_profile");
+
+        modelBuilder.Entity<CaptureFieldEvidence>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(evidence => evidence.SubmittedBy)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_capture_field_evidences_submitted_by");
     }
 }

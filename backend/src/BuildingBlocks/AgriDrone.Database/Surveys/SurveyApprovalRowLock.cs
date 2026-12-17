@@ -38,4 +38,10 @@ internal static class SurveyApprovalRowLock
 
     public static NpgsqlParameter Id(string name, Guid value) =>
         new(name, value);
+
+    public static NpgsqlParameter String(string name, string value) =>
+        new(name, value);
+
+    public static NpgsqlParameter Timestamp(string name, DateTimeOffset value) =>
+        new(name, value);
 }

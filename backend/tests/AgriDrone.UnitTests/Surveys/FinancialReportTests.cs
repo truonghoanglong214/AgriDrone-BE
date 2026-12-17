@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
 using AgriDrone.Modules.Surveys.Infrastructure.Queries;
 using Xunit;
@@ -26,7 +27,7 @@ public sealed class FinancialReportTests
     public void InvalidMonthIsRejected(int month) => Assert.Throws<ArgumentOutOfRangeException>(() => FinancialReportPeriod.Create(2026, month));
 
     [Fact]
-    public void NonComplaintRefundObligationsAreIgnoredByReport()
+    public void OverpaymentRefundReducesNetCashWithoutReducingServiceRevenue()
     {
         var rows = BaseRows();
         rows.Add(Row(3, "original_service_publication", new { amount = 60000, published_at = "2026-11-04T00:00:00Z" }));
@@ -35,9 +36,10 @@ public sealed class FinancialReportTests
         var line = Calculate(rows);
         Assert.Equal(60000m, line.PublishedServiceValue - line.ServiceRefunds);
         Assert.Equal(60000m, line.NetRevenue);
-        Assert.Equal(0m, line.OverpaymentRefunds);
+        Assert.Equal(40000m, line.OverpaymentRefunds);
         Assert.Equal(0m, line.CompletedRefunds);
-        Assert.Equal(100000m, line.CashReceipts - line.CashRefunds);
+        Assert.Equal(60000m, line.CashReceipts - line.CashRefunds);
+        Assert.Equal(0m, line.FundingReversals);
         Assert.Equal(0m, line.RefundableExcess);
         Assert.Equal(0m, line.RefundPayable);
     }
@@ -99,6 +101,7 @@ public sealed class FinancialReportTests
         var line = Calculate(rows);
         Assert.Equal(0m, line.CashRefunds);
         Assert.Equal(10000m, line.RefundPayable);
+        Assert.Equal(5000m, line.RefundableExcess);
     }
 
     [Fact]
@@ -197,9 +200,9 @@ public sealed class FinancialReportTests
 
         var line = Calculate(rows);
 
-        Assert.Equal(0m, line.OverpaymentRefunds);
+        Assert.Equal(5000m, line.OverpaymentRefunds);
         Assert.Equal(0m, line.CompletedRefunds);
-        Assert.Equal((decimal)expectedReversalCash, line.CashRefunds);
+        Assert.Equal((decimal)expectedReversalCash + 5000m, line.CashRefunds);
         Assert.Equal((decimal)expectedReversalCash, line.FundingReversals);
         Assert.Equal((decimal)expectedDepositsHeld, line.DepositsHeld);
         Assert.Equal(needsReconciliation, line.NeedsReconciliation);
@@ -374,6 +377,430 @@ public sealed class FinancialReportTests
         Assert.Null(line.PlantHealthPoleCount);
         Assert.Null(line.MappingSubtotal);
         Assert.Null(line.PlantHealthSubtotal);
+    }
+
+    [Fact]
+    public void V3OrderLineExtractsTravelFeeAndDistanceFromInvoiceAndSnapshot()
+    {
+        var rows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new
+            {
+                order_number = "SO-V3-REMOTE-01",
+                scope = "V3",
+                invoice_verified_billable_pole_count = 300,
+                invoice_plant_health_pole_count = 300,
+                invoice_travel_fee = 400_000,
+                final_price = 5_500_000,
+                status = "COMPLETED",
+                created_at = "2026-11-01T03:00:00Z"
+            }),
+            Row(2, "order_commercial_snapshots", new
+            {
+                service_code = "COMBO",
+                price_per_pole = 17_000,
+                mapping_price_per_pole = 8_500,
+                plant_health_price_per_pole = 8_500,
+                travel_fee = 400_000,
+                distance_km = 60.0
+            }),
+            Row(3, "original_service_publication", new { amount = 5_500_000, published_at = "2026-11-10T00:00:00Z" })
+        };
+
+        var line = Calculate(rows);
+
+        Assert.Equal(400_000m, line.TravelFee);
+        Assert.Equal(60.0m, line.DistanceKm);
+    }
+
+    [Fact]
+    public void OperatingCostsCalculatorComputesFixedCostCommissionTravelLocalFuelReflightAndNetProfit()
+    {
+        var period = FinancialReportPeriod.Create(2026, 11);
+        var remoteCombo = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-COMBO-REMOTE", "COMBO",
+            PublishedServiceValue: 5_500_000m, ServiceRefunds: 0m, CashReceipts: 5_500_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 0m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: true, Unpriced: false, NeedsReconciliation: false)
+        {
+            TravelFee = 400_000m,
+            DistanceKm = 60m
+        };
+        var localMap = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-MAP-LOCAL", "MAP",
+            PublishedServiceValue: 2_550_000m, ServiceRefunds: 0m, CashReceipts: 2_550_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 0m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: true, Unpriced: false, NeedsReconciliation: false)
+        {
+            TravelFee = 0m,
+            DistanceKm = 18m
+        };
+        var cancelledWithRetention = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-CANCEL-1", "MAP",
+            PublishedServiceValue: 0m, ServiceRefunds: 0m, CashReceipts: 678_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 678_000m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: false, Unpriced: false, NeedsReconciliation: false);
+
+        var lines = new[] { remoteCombo, localMap, cancelledWithRetention };
+        var report = new MonthlyFinancialReport(2026, 11, null, "BR-FIN-v3.2",
+            period.StartUtc, period.EndUtc, period.EndUtc, Coverage, true, lines);
+        var config = new SurveyPricingEstimateOptions();
+
+        var summary = FinancialReportCalculator.CalculateOperatingCosts(
+            report.Lines,
+            report.NetRevenue,
+            report.CancellationRetention,
+            pricingConfigVersion: 3,
+            pricingConfigSource: "DATABASE",
+            config: config);
+
+        // Published flights: 2 (COMBO) + 1 (MAP) = 3 flights; local orders: 1 (MAP <= 20 km)
+        Assert.Equal(3, summary.PricingConfigVersion);
+        Assert.Equal("DATABASE", summary.PricingConfigSource);
+        Assert.Equal(3, summary.PublishedFlightCount);
+        Assert.Equal(1, summary.LocalPublishedOrderCount);
+        Assert.Equal(400_000m, summary.PublishedTravelFees);
+        // Pure service net revenue = (5,500,000 + 2,550,000) - 400,000 = 7,650,000 -> 10% = 765,000
+        Assert.Equal(7_650_000m, summary.PureServiceNetRevenue);
+        Assert.Equal(765_000m, summary.EstimatedManagerCommission);
+        // Travel & local fuel = 400,000 + 1 * 150,000 = 550,000
+        Assert.Equal(550_000m, summary.EstimatedTravelAndLocalAllowance);
+        // Reflight reserve = 3 * 30,000 = 90,000
+        Assert.Equal(90_000m, summary.EstimatedReflightReserve);
+        // Total operating costs = 1,940,000 + 765,000 + 550,000 + 90,000 = 3,345,000
+        Assert.Equal(3_345_000m, summary.TotalOperatingCosts);
+        // Estimated net profit = (8,050,000 + 678,000) - 3,345,000 = 5,383,000
+        Assert.Equal(5_383_000m, summary.EstimatedNetProfit);
+        Assert.Equal(61.7m, summary.EstimatedNetProfitMarginPercent);
+    }
+
+    [Fact]
+    public void OperatingCostsCalculatorAppliesCustomAdminConfigValues()
+    {
+        var localMap = new FinancialReportLine(
+            Guid.CreateVersion7(), "SO-MAP-1", "MAP",
+            PublishedServiceValue: 2_260_000m, ServiceRefunds: 0m, CashReceipts: 2_260_000m, CashRefunds: 0m,
+            DepositsHeld: 0m, RefundableExcess: 0m, RefundPayable: 0m, CancellationRetention: 0m,
+            OutstandingBalance: 0m, PendingPayments: 0m, PublishedInPeriod: true, Unpriced: false, NeedsReconciliation: false)
+        {
+            TravelFee = 0m,
+            DistanceKm = 12m
+        };
+        var customConfig = new SurveyPricingEstimateOptions
+        {
+            MonthlyFixedCost = 2_100_000m,
+            ManagerCommissionRate = 0.12m,
+            LocalCarFuelAllowance = 180_000m,
+            ReflightReservePerFlight = 40_000m
+        };
+
+        var summary = FinancialReportCalculator.CalculateOperatingCosts(
+            [localMap],
+            netRevenue: 2_260_000m,
+            cancellationRetention: 0m,
+            pricingConfigVersion: 5,
+            pricingConfigSource: "DATABASE",
+            config: customConfig);
+
+        // Manager = 2,260,000 * 0.12 = 271,200; Local fuel = 180,000; Reflight = 40,000; Fixed = 2,100,000 -> Total = 2,591,200
+        Assert.Equal(271_200m, summary.EstimatedManagerCommission);
+        Assert.Equal(180_000m, summary.EstimatedTravelAndLocalAllowance);
+        Assert.Equal(40_000m, summary.EstimatedReflightReserve);
+        Assert.Equal(2_591_200m, summary.TotalOperatingCosts);
+        Assert.Equal(-331_200m, summary.EstimatedNetProfit);
+    }
+
+    [Fact]
+    public void QuarterAndYearPeriodsResolveVietnamBoundariesAndScaleFixedCost()
+    {
+        Assert.True(FinancialReportPeriod.TryResolve(2026, month: null, quarter: 4, periodType: null, out var q4));
+        Assert.NotNull(q4);
+        Assert.Equal(FinancialReportPeriod.TypeQuarter, q4.PeriodType);
+        Assert.Equal(4, q4.Quarter);
+        Assert.Equal(3, q4.MonthCount);
+        Assert.Equal(new DateTimeOffset(2026, 9, 30, 17, 0, 0, TimeSpan.Zero), q4.StartUtc);
+        Assert.Equal(new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero), q4.EndUtc);
+        Assert.Equal(3, q4.GetMonthSubPeriods().Count);
+
+        Assert.True(FinancialReportPeriod.TryResolve(2026, month: null, quarter: null, periodType: "YEAR", out var y2026));
+        Assert.NotNull(y2026);
+        Assert.Equal(FinancialReportPeriod.TypeYear, y2026.PeriodType);
+        Assert.Equal(12, y2026.MonthCount);
+        Assert.Equal(new DateTimeOffset(2025, 12, 31, 17, 0, 0, TimeSpan.Zero), y2026.StartUtc);
+        Assert.Equal(new DateTimeOffset(2026, 12, 31, 17, 0, 0, TimeSpan.Zero), y2026.EndUtc);
+        Assert.Equal(12, y2026.GetMonthSubPeriods().Count);
+
+        // Reject conflicting month + quarter
+        Assert.False(FinancialReportPeriod.TryResolve(2026, month: 10, quarter: 4, periodType: null, out _));
+
+        // Year fixed cost = 12 * 1,940,000 = 23,280,000
+        var yearlyCosts = FinancialReportCalculator.CalculateOperatingCosts(
+            [],
+            netRevenue: 0m,
+            cancellationRetention: 0m,
+            pricingConfigVersion: 1,
+            pricingConfigSource: "DATABASE",
+            config: new SurveyPricingEstimateOptions(),
+            monthCount: 12);
+        Assert.Equal(23_280_000m, yearlyCosts.MonthlyFixedCost);
+        Assert.Equal(12, yearlyCosts.PeriodMonthCount);
+        Assert.Equal(1_940_000m, yearlyCosts.FixedCostPerMonth);
+    }
+
+    [Fact]
+    public void MonthlyBreakdownSumsMatchQuarterTotalsAcrossMultipleMonths()
+    {
+        var orderOct = Guid.CreateVersion7();
+        var orderNov = Guid.CreateVersion7();
+        var octRows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { order_number = "SO-OCT", scope = "V3", final_price = 2_550_000, status = "COMPLETED", created_at = "2026-10-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 2_550_000, published_at = "2026-10-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(4, "survey_funding_receipts", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 2_550_000, received_at = "2026-10-10T03:00:00Z" }), false)
+        };
+        var novRows = new[]
+        {
+            new FinancialHistoryRow(5, "survey_orders", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-NOV", scope = "V3", final_price = 5_500_000, status = "COMPLETED", created_at = "2026-11-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(6, "order_commercial_snapshots", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 400_000, distance_km = 60 }), false),
+            new FinancialHistoryRow(7, "original_service_publication", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 5_500_000, published_at = "2026-11-12T03:00:00Z" }), false),
+            new FinancialHistoryRow(8, "survey_funding_receipts", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 5_500_000, received_at = "2026-11-12T03:00:00Z" }), false)
+        };
+
+        var q4 = FinancialReportPeriod.CreateQuarter(2026, 4);
+        var config = new SurveyPricingEstimateOptions();
+        var grouped = new[] { octRows, novRows };
+
+        var breakdown = FinancialReportCalculator.CalculateMonthlyBreakdown(
+            grouped, q4, q4.EndUtc, Coverage, service: null, pricingConfigVersion: 1, pricingConfigSource: "DATABASE", config);
+
+        Assert.Equal(3, breakdown.Count);
+        Assert.Equal(10, breakdown[0].Month);
+        Assert.Equal(2_550_000m, breakdown[0].NetRevenue);
+        Assert.Equal(11, breakdown[1].Month);
+        Assert.Equal(5_500_000m, breakdown[1].NetRevenue);
+        Assert.Equal(12, breakdown[2].Month);
+        Assert.Equal(0m, breakdown[2].NetRevenue);
+
+        Assert.Equal(8_050_000m, breakdown.Sum(x => x.NetRevenue));
+        Assert.Equal(8_050_000m, breakdown.Sum(x => x.NetCash));
+        Assert.Equal(5_820_000m, breakdown.Sum(x => x.MonthlyFixedCost));
+        Assert.Equal(765_000m, breakdown.Sum(x => x.EstimatedManagerCommission));
+        Assert.Equal(550_000m, breakdown.Sum(x => x.EstimatedTravelAndLocalAllowance));
+        Assert.Equal(90_000m, breakdown.Sum(x => x.EstimatedReflightReserve));
+        Assert.Equal(7_225_000m, breakdown.Sum(x => x.TotalOperatingCosts));
+        Assert.Equal(825_000m, breakdown.Sum(x => x.EstimatedNetProfit));
+    }
+
+    [Fact]
+    public void CancellationRefundTracksPayableBeforeTransferAndReducesNetCashAfterTransfer()
+    {
+        var pendingRows = new List<FinancialHistoryRow>
+        {
+            Row(1, "survey_orders", new { order_number = "ORD-CAN", status = "CANCELLED", created_at = "2026-11-01T00:00:00Z" }),
+            Row(2, "order_commercial_snapshots", new { service_code = "COMBO" }),
+            Row(3, "survey_funding_receipts", new { amount = 1_000_000, deposit_obligation_id = OrderId, received_at = "2026-11-02T00:00:00Z" }),
+            Row(4, "cancellation_retentions", new { amount = 600_000, recorded_at = "2026-11-03T00:00:00Z" }),
+            Row(5, "survey_refund_obligations", new { amount = 400_000, status = "RESERVED", origin_kind = "CANCELLATION_RETURN" })
+        };
+        var pending = Calculate(pendingRows);
+        Assert.Equal(400_000m, pending.RefundPayable);
+        Assert.Equal(0m, pending.CashRefunds);
+        Assert.Equal(1_000_000m, pending.CashReceipts - pending.CashRefunds);
+        Assert.Equal(0m, pending.NetRevenue);
+
+        pendingRows.Add(Row(6, "survey_refund_obligations", new { amount = 400_000, status = "COMPLETED", completed_at = "2026-11-04T00:00:00Z", origin_kind = "CANCELLATION_RETURN" }));
+        var completed = Calculate(pendingRows);
+        Assert.Equal(0m, completed.RefundPayable);
+        Assert.Equal(400_000m, completed.CancellationRefunds);
+        Assert.Equal(0m, completed.CompletedRefunds);
+        Assert.Equal(400_000m, completed.CashRefunds);
+        Assert.Equal(600_000m, completed.CashReceipts - completed.CashRefunds);
+        Assert.Equal(0m, completed.NetRevenue);
+        Assert.Equal(0m, completed.FundingReversals);
+    }
+
+    [Fact]
+    public void YearOperatingCostsOnlyChargeFixedCostForStartedAndOperatingMonths()
+    {
+        var novCoverage = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime();
+        var dec15Now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime();
+        var year2026 = FinancialReportPeriod.CreateYear(2026);
+        var defaultConfig = new SurveyPricingEstimateOptions();
+
+        var (costs, breakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+            groupedOrderRows: [],
+            period: year2026,
+            now: dec15Now,
+            coverage: novCoverage,
+            service: null,
+            configHistory: [],
+            fallbackOptions: defaultConfig);
+
+        Assert.Equal(12, breakdown.Count);
+        Assert.Equal(2, costs.PeriodMonthCount);
+        Assert.Equal(3_880_000m, costs.MonthlyFixedCost);
+        Assert.All(breakdown.Take(10), m => Assert.Equal(0m, m.MonthlyFixedCost));
+        Assert.Equal(1_940_000m, breakdown[10].MonthlyFixedCost);
+        Assert.Equal(1_940_000m, breakdown[11].MonthlyFixedCost);
+    }
+
+    [Fact]
+    public void ServiceFilteredReportOmitsFixedCostAndReconcilesWithAllReport()
+    {
+        var orderOct = Guid.CreateVersion7();
+        var orderNov = Guid.CreateVersion7();
+        var octRows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { order_number = "SO-MAP", scope = "V3", final_price = 2_550_000, status = "COMPLETED", created_at = "2026-10-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 2_550_000, published_at = "2026-10-10T03:00:00Z" }), false)
+        };
+        var novRows = new[]
+        {
+            new FinancialHistoryRow(4, "survey_orders", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-COMBO", scope = "V3", final_price = 5_500_000, status = "COMPLETED", created_at = "2026-11-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(5, "order_commercial_snapshots", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 400_000, distance_km = 60 }), false),
+            new FinancialHistoryRow(6, "original_service_publication", orderNov, orderNov, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 5_500_000, published_at = "2026-11-12T03:00:00Z" }), false)
+        };
+        var q4 = FinancialReportPeriod.CreateQuarter(2026, 4);
+        var defaultConfig = new SurveyPricingEstimateOptions();
+        var grouped = new[] { octRows, novRows };
+
+        var (allCosts, _) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+            grouped, q4, q4.EndUtc, Coverage, service: null, configHistory: [], fallbackOptions: defaultConfig);
+        var (mapCosts, mapBreakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+            grouped, q4, q4.EndUtc, Coverage, service: "MAP", configHistory: [], fallbackOptions: defaultConfig);
+        var (comboCosts, comboBreakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+            grouped, q4, q4.EndUtc, Coverage, service: "COMBO", configHistory: [], fallbackOptions: defaultConfig);
+
+        Assert.Equal(0m, mapCosts.MonthlyFixedCost);
+        Assert.Equal(0, mapCosts.PeriodMonthCount);
+        Assert.All(mapBreakdown, m => Assert.Equal(0m, m.MonthlyFixedCost));
+        Assert.Equal(2_115_000m, mapCosts.EstimatedNetProfit);
+
+        Assert.Equal(0m, comboCosts.MonthlyFixedCost);
+        Assert.Equal(0, comboCosts.PeriodMonthCount);
+        Assert.All(comboBreakdown, m => Assert.Equal(0m, m.MonthlyFixedCost));
+        Assert.Equal(4_530_000m, comboCosts.EstimatedNetProfit);
+
+        Assert.Equal(825_000m, allCosts.EstimatedNetProfit);
+        Assert.Equal(allCosts.EstimatedNetProfit, mapCosts.EstimatedNetProfit + comboCosts.EstimatedNetProfit - allCosts.MonthlyFixedCost);
+    }
+
+    [Fact]
+    public void QuarterCommissionEqualsSumOfMonthsAndUsesHistoricalConfigPerMonth()
+    {
+        var orderOct = Guid.CreateVersion7();
+        var rows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { order_number = "SO-OCT", scope = "V3", final_price = 5_000_000, status = "COMPLETED", created_at = "2026-10-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderOct, orderOct, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 5_000_000, published_at = "2026-10-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(4, "survey_refund_obligations", orderOct, orderOct, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 1_000_000, completed_at = "2026-11-10T03:00:00Z", origin_kind = "COMPLAINT_REFUND" }), false)
+        };
+        var q4 = FinancialReportPeriod.CreateQuarter(2026, 4);
+        var v1 = new FinancialReportCalculator.PricingConfigHistoryEntry(
+            1, "DATABASE", new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            new SurveyPricingEstimateOptions { MonthlyFixedCost = 1_940_000m, ManagerCommissionRate = 0.10m });
+        var v2 = new FinancialReportCalculator.PricingConfigHistoryEntry(
+            2, "DATABASE", new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero),
+            new SurveyPricingEstimateOptions { MonthlyFixedCost = 2_100_000m, ManagerCommissionRate = 0.12m });
+
+        var (costs, breakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+            [rows], q4, q4.EndUtc, Coverage, service: null, configHistory: [v1, v2], fallbackOptions: v1.Options);
+
+        // Item 5: Oct commission = 500,000; Nov commission = 0 (not negative); Quarter total = 500,000 matching breakdown sum
+        Assert.Equal(500_000m, breakdown[0].EstimatedManagerCommission);
+        Assert.Equal(0m, breakdown[1].EstimatedManagerCommission);
+        Assert.Equal(500_000m, costs.EstimatedManagerCommission);
+        Assert.Equal(breakdown.Sum(x => x.EstimatedManagerCommission), costs.EstimatedManagerCommission);
+        Assert.Equal(breakdown.Sum(x => x.TotalOperatingCosts), costs.TotalOperatingCosts);
+        Assert.Equal(breakdown.Sum(x => x.EstimatedNetProfit), costs.EstimatedNetProfit);
+
+        // Item 6: Oct/Nov use v1 (1,940,000); Dec uses v2 (2,100,000) -> Q4 = 5,980,000
+        Assert.Equal(1_940_000m, breakdown[0].MonthlyFixedCost);
+        Assert.Equal(1_940_000m, breakdown[1].MonthlyFixedCost);
+        Assert.Equal(2_100_000m, breakdown[2].MonthlyFixedCost);
+        Assert.Equal(5_980_000m, costs.MonthlyFixedCost);
+        Assert.Equal(2, costs.PricingConfigVersion);
+        Assert.True(costs.UsesMultipleConfigVersions);
+    }
+
+    [Fact]
+    public void ReportFingerprintReflectsOperatingCostsAndMonthlyBreakdownChanges()
+    {
+        var period = FinancialReportPeriod.Create(2026, 11);
+        var line = Calculate(BaseRows());
+        var costA = FinancialReportCalculator.CalculateOperatingCosts(
+            [line], 0m, 0m, 1, "DATABASE", new SurveyPricingEstimateOptions { MonthlyFixedCost = 1_940_000m });
+        var costB = costA with { MonthlyFixedCost = 2_100_000m, TotalOperatingCosts = 2_100_000m, EstimatedNetProfit = -2_100_000m };
+
+        var reportA = new MonthlyFinancialReport(2026, 11, null, "BR-FIN-v3.3",
+            period.StartUtc, period.EndUtc, period.EndUtc, Coverage, true, [line])
+        {
+            OperatingCosts = costA
+        };
+        var reportB = reportA with { OperatingCosts = costB };
+
+        Assert.NotEqual(reportA.ReportFingerprint, reportB.ReportFingerprint);
+    }
+
+    [Fact]
+    public void PriorPeriodClosedOrdersAreNotRelevantWhileOpenBalancesAndPeriodActivityStayRelevant()
+    {
+        var dec = FinancialReportPeriod.Create(2026, 12);
+
+        // Order A: completed & fully paid in Nov -> closed with 0 activity and 0 balance in Dec
+        var orderAId = Guid.CreateVersion7();
+        var orderARows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-A", scope = "V3", final_price = 4_800_000, status = "COMPLETED", created_at = "2026-11-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO" }), false),
+            new FinancialHistoryRow(3, "survey_funding_receipts", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 4_800_000, received_at = "2026-11-18T03:00:00Z" }), false),
+            new FinancialHistoryRow(4, "original_service_publication", orderAId, orderAId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 4_800_000, published_at = "2026-11-18T04:00:00Z" }), false)
+        };
+
+        // Order B: deposit received in Nov, idle in Dec -> no Dec activity, still holds deposit
+        var orderBId = Guid.CreateVersion7();
+        var orderBRows = new[]
+        {
+            new FinancialHistoryRow(5, "survey_orders", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-B", scope = "V3", status = "AWAITING_PRICING", created_at = "2026-11-25T03:00:00Z" }), false),
+            new FinancialHistoryRow(6, "order_commercial_snapshots", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "MAP" }), false),
+            new FinancialHistoryRow(7, "survey_funding_receipts", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 1_000_000, deposit_obligation_id = orderBId, received_at = "2026-11-25T04:00:00Z" }), false)
+        };
+
+        // Order C: created & deposit in Nov, published & final balance paid in Dec -> Dec activity + PublishedAt in Dec
+        var orderCId = Guid.CreateVersion7();
+        var orderCRows = new[]
+        {
+            new FinancialHistoryRow(8, "survey_orders", orderCId, orderCId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-C", scope = "V3", final_price = 3_000_000, status = "COMPLETED", created_at = "2026-11-28T03:00:00Z" }), false),
+            new FinancialHistoryRow(9, "order_commercial_snapshots", orderCId, orderCId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO" }), false),
+            new FinancialHistoryRow(10, "survey_funding_receipts", Guid.CreateVersion7(), orderCId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 1_000_000, deposit_obligation_id = orderCId, received_at = "2026-11-28T04:00:00Z" }), false),
+            new FinancialHistoryRow(11, "survey_funding_receipts", Guid.CreateVersion7(), orderCId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 2_000_000, received_at = "2026-12-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(12, "original_service_publication", orderCId, orderCId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 3_000_000, published_at = "2026-12-05T04:00:00Z" }), false)
+        };
+
+        var lineA = FinancialReportCalculator.Calculate(orderARows, dec, Coverage)!;
+        var lineB = FinancialReportCalculator.Calculate(orderBRows, dec, Coverage)!;
+        var lineC = FinancialReportCalculator.Calculate(orderCRows, dec, Coverage)!;
+
+        Assert.False(lineA.HasPeriodActivity);
+        Assert.False(lineA.HasOpenBalanceOrFlags);
+        Assert.False(lineA.IsRelevantToPeriod);
+        Assert.Equal(DateTimeOffset.Parse("2026-11-18T04:00:00Z", System.Globalization.CultureInfo.InvariantCulture), lineA.PublishedAt);
+
+        Assert.False(lineB.HasPeriodActivity);
+        Assert.True(lineB.HasOpenBalanceOrFlags);
+        Assert.True(lineB.IsRelevantToPeriod);
+        Assert.Equal(1_000_000m, lineB.DepositsHeld);
+        Assert.Null(lineB.PublishedAt);
+
+        Assert.True(lineC.HasPeriodActivity);
+        Assert.False(lineC.HasOpenBalanceOrFlags);
+        Assert.True(lineC.IsRelevantToPeriod);
+        Assert.Equal(3_000_000m, lineC.NetRevenue);
+        Assert.Equal(2_000_000m, lineC.CashReceipts);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-05T04:00:00Z", System.Globalization.CultureInfo.InvariantCulture), lineC.PublishedAt);
     }
 
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>

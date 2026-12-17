@@ -10,7 +10,8 @@ public sealed record PublicCatalogueV3Response(
     bool IsBookable,
     PublicPolicySummaryResponse PolicySummary,
     PublicSharedDepositResponse SharedDeposit,
-    IReadOnlyList<PublicServiceItemResponse> Services);
+    IReadOnlyList<PublicServiceItemResponse> Services,
+    PublicPricingConfigSummaryResponse? PricingConfig = null);
 
 public sealed record PublicPolicySummaryResponse(
     Guid BundleVersionId,
@@ -23,8 +24,17 @@ public sealed record PublicPolicySummaryResponse(
     bool RefundableBeforeCapture,
     bool RetainDepositAfterCapture,
     int AllowedFreeNoShowReschedules,
-    int OwnerCancellationCutoffHours);
+    int OwnerCancellationCutoffHours,
+    int? HealthClaimWindowDays = null,
+    int? MapClaimWindowDays = null,
+    int? RawImageRetentionDays = null,
+    int? ReflightScheduleWindowDays = null);
 
+/// <summary>
+/// Deprecated cho hiển thị UI V3: DepositPolicyId &amp; VersionNumber phản ánh bảng DepositPolicy cũ;
+/// Amount chỉ là mức cọc sàn MAP tối thiểu chưa gồm phí di chuyển T(d).
+/// FE hiển thị số cọc cuối cùng đã gồm phí di chuyển từ POST /api/v3/catalog/pricing-estimate.
+/// </summary>
 public sealed record PublicSharedDepositResponse(
     Guid DepositPolicyId,
     int VersionNumber,
@@ -46,4 +56,29 @@ public sealed record PublicServiceItemResponse(
     string Currency,
     IReadOnlyList<string> PreliminaryLimitations,
     decimal? MappingPricePerPole = null,
-    decimal? PlantHealthPricePerPole = null);
+    decimal? PlantHealthPricePerPole = null,
+    decimal? MinimumTripFee = null,
+    decimal? DepositFloorPart = null);
+
+public sealed record PublicPricingConfigSummaryResponse(
+    Guid? ConfigId,
+    int VersionNumber,
+    string Source,
+    double HubLatitude,
+    double HubLongitude,
+    decimal PricePerPolePerService,
+    decimal MinTripFeeMap,
+    decimal MinTripFeeCombo,
+    decimal DepositRateOnFloor,
+    decimal FreeRadiusKm,
+    decimal TravelRatePerKm,
+    decimal LongDistanceThresholdKm,
+    decimal LongDistanceSurcharge,
+    decimal MaxServiceRadiusKm,
+    int CancellationCutoffHours,
+    int HealthClaimWindowDays,
+    int MapClaimWindowDays,
+    int RawImageRetentionDays,
+    int ReflightScheduleWindowDays,
+    string Currency,
+    string TaxAndPaymentNote);

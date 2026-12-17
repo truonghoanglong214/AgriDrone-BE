@@ -23,6 +23,9 @@ internal sealed class ApproveSurveyRequestCommandValidator
         RuleFor(command => command.Checklist)
             .NotNull()
             .SetValidator(new ApprovalChecklistValidator());
+        RuleFor(command => command.FlightDeadlineDays)
+            .InclusiveBetween(1, 180)
+            .When(command => command.FlightDeadlineDays.HasValue);
     }
 
     private sealed class ApprovalChecklistValidator

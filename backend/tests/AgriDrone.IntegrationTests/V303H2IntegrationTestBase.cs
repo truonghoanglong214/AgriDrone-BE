@@ -387,6 +387,23 @@ public abstract class V303H2IntegrationTestBase : IAsyncLifetime
                 -- Business Policy Versions
                 INSERT INTO survey.business_policy_versions (id, stream_key, version_number, survey_deposit_policy_id, claim_policy_id, cancellation_policy_id, service_revision_ids, pricing_currency, policy_fingerprint, effective_from, created_by, created_at, reason_code)
                 VALUES ('{{policyVersionId}}', 'DEFAULT', 1, '{{depositPolicyId}}', '{{claimPolicyId}}', '{{cancellationPolicyId}}', ARRAY['{{revisionId}}'::uuid], 'VND', '{{policyFingerprint}}', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT');
+
+                INSERT INTO survey.manager_flight_deadline_policies
+                  (id, version_number, default_deadline_days, min_allowed_deadline_days, max_allowed_deadline_days, allow_per_order_override, time_zone_id, effective_from, created_by, created_at, reason_code)
+                VALUES
+                  ('{{Guid.NewGuid()}}', 1, 7, 1, 30, TRUE, 'Asia/Ho_Chi_Minh', '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT')
+                ON CONFLICT DO NOTHING;
+
+                INSERT INTO survey.field_checkin_policies
+                  (id, version_number, require_for_start_flight, challenge_ttl_seconds,
+                   challenge_reuse_min_remaining_seconds, enforce_captured_after_challenge,
+                   max_capture_age_seconds, max_future_skew_seconds, max_gps_accuracy_meters,
+                   farm_buffer_meters, out_of_range_mode, max_evidences_per_stage_per_attempt,
+                   max_file_size_bytes, effective_from, created_by, created_at, reason_code)
+                SELECT gen_random_uuid(), 1, FALSE, 300, 60, TRUE, 300, 60, 150, 300,
+                       'STRICT_REJECT'::system.field_checkin_out_of_range_mode, 3, 5242880,
+                       '{{seededAt:O}}', '{{adminUserId}}', '{{seededAt:O}}', 'INIT'
+                WHERE NOT EXISTS (SELECT 1 FROM survey.field_checkin_policies WHERE effective_to IS NULL);
                 """);
         }
 

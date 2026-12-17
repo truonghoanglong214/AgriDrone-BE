@@ -7,4 +7,8 @@ public sealed record PreviewTenantInvitationResponse(
     string TenantName,
     TenantMemberRole Role,
     DateTimeOffset ExpiresAt,
-    bool RequiresAccountCreation);
+    bool RequiresAccountCreation,
+    string? PresetFullName = null,
+    string? PresetPhone = null,
+    bool RequiresFullName = true,
+    bool RequiresPhone = true);

@@ -60,6 +60,34 @@ internal interface IBusinessPolicyRepository
 
     void AddCancellationPolicy(CancellationPolicy policy);
 
+    // Manager Flight Deadline Policies
+    Task<ManagerFlightDeadlinePolicy?> GetLatestManagerFlightDeadlinePolicyAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<ManagerFlightDeadlinePolicy?> GetEffectiveManagerFlightDeadlinePolicyAsync(
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<ManagerFlightDeadlinePolicy?> GetManagerFlightDeadlinePolicyByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    void AddManagerFlightDeadlinePolicy(ManagerFlightDeadlinePolicy policy);
+
+    // Field Check-in Policies
+    Task<FieldCheckinPolicy?> GetLatestFieldCheckinPolicyAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<FieldCheckinPolicy?> GetEffectiveFieldCheckinPolicyAsync(
+        DateTimeOffset evaluatedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<FieldCheckinPolicy?> GetFieldCheckinPolicyByIdAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    void AddFieldCheckinPolicy(FieldCheckinPolicy policy);
+
     // Business Policy Versions (Bundles)
     Task<BusinessPolicyVersion?> GetLatestBundleVersionAsync(
         string streamKey,

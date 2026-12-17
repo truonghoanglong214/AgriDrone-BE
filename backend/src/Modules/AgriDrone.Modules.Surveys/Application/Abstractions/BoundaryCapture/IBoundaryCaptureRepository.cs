@@ -26,8 +26,6 @@ public interface IBoundaryCaptureRepository
         CancellationToken cancellationToken = default);
 
     void Add(BoundaryCaptureSession session);
-
-    void Add(BaselineRoutePlanReference routePlanReference);
 }
 
 public sealed record BoundaryCaptureStartState(

@@ -62,6 +62,124 @@ public sealed class AcceptSystemManagerInvitationCommandHandlerTests
         Assert.Equal(1, unitOfWork.SaveChangesCount);
     }
 
+    [Fact]
+    public async Task HandleRejectsMissingPhoneWhenCreatingNewManagerAccount()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = SystemManagerInvitation.Create(
+            "manager2@example.com",
+            FakeInvitationTokenService.TokenHash,
+            Guid.NewGuid(),
+            now.AddHours(24),
+            now);
+        var handler = new AcceptSystemManagerInvitationCommandHandler(
+            new FakeInvitationTokenService(),
+            new FakeInvitationRepository(invitation),
+            new FakeUserRepository(),
+            new FakeRoleRepository(CreateRole()),
+            new FakeProfileRepository(),
+            new FakePasswordService(),
+            TimeProvider.System,
+            new FakeUnitOfWork());
+
+        var result = await handler.Handle(
+            new AcceptSystemManagerInvitationCommand(
+                FakeInvitationTokenService.PlainTextToken,
+                "Password123!",
+                "Manager Name",
+                Phone: null),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("SystemManagerInvitation.PhoneNumberRequired", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task HandleRejectsInvalidPhoneWhenCreatingNewManagerAccount()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = SystemManagerInvitation.Create(
+            "manager3@example.com",
+            FakeInvitationTokenService.TokenHash,
+            Guid.NewGuid(),
+            now.AddHours(24),
+            now);
+        var handler = new AcceptSystemManagerInvitationCommandHandler(
+            new FakeInvitationTokenService(),
+            new FakeInvitationRepository(invitation),
+            new FakeUserRepository(),
+            new FakeRoleRepository(CreateRole()),
+            new FakeProfileRepository(),
+            new FakePasswordService(),
+            TimeProvider.System,
+            new FakeUnitOfWork());
+
+        var result = await handler.Handle(
+            new AcceptSystemManagerInvitationCommand(
+                FakeInvitationTokenService.PlainTextToken,
+                "Password123!",
+                "Manager Name",
+                Phone: "090123"),
+            CancellationToken.None);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("SystemManagerInvitation.InvalidPhoneNumber", result.Error.Code);
+    }
+
+    [Fact]
+    public async Task HandleRequiresAndPopulatesPhoneForExistingUserMissingPhone()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var invitation = SystemManagerInvitation.Create(
+            "existing-manager@example.com",
+            FakeInvitationTokenService.TokenHash,
+            Guid.NewGuid(),
+            now.AddHours(24),
+            now);
+        var existingUser = User.Create(
+            invitation.Email,
+            "existing-hash",
+            "Existing Manager",
+            phone: null,
+            UserStatus.Active,
+            now.AddDays(-1));
+        var users = new FakeUserRepository { Existing = existingUser };
+        var handler = new AcceptSystemManagerInvitationCommandHandler(
+            new FakeInvitationTokenService(),
+            new FakeInvitationRepository(invitation),
+            users,
+            new FakeRoleRepository(CreateRole()),
+            new FakeProfileRepository(),
+            new FakePasswordService(),
+            TimeProvider.System,
+            new FakeUnitOfWork());
+
+        var missingPhoneResult = await handler.Handle(
+            new AcceptSystemManagerInvitationCommand(
+                FakeInvitationTokenService.PlainTextToken,
+                Password: null,
+                FullName: null,
+                Phone: null),
+            CancellationToken.None);
+
+        Assert.True(missingPhoneResult.IsFailure);
+        Assert.Equal("SystemManagerInvitation.PhoneNumberRequired", missingPhoneResult.Error.Code);
+        Assert.False(users.UpdatedCalled);
+
+        var suppliedPhoneResult = await handler.Handle(
+            new AcceptSystemManagerInvitationCommand(
+                FakeInvitationTokenService.PlainTextToken,
+                Password: null,
+                FullName: null,
+                Phone: "+84 912-345-678"),
+            CancellationToken.None);
+
+        Assert.True(suppliedPhoneResult.IsSuccess);
+        Assert.False(suppliedPhoneResult.Value.AccountCreated);
+        Assert.Equal("0912345678", existingUser.Phone);
+        Assert.True(users.UpdatedCalled);
+    }
+
     private static Role CreateRole()
     {
         var role = Assert.IsType<Role>(
@@ -104,18 +222,24 @@ public sealed class AcceptSystemManagerInvitationCommandHandlerTests
 
     private sealed class FakeUserRepository : IUserRepository
     {
+        public User? Existing { get; set; }
         public User? Added { get; private set; }
+        public bool UpdatedCalled { get; private set; }
 
         public Task<User?> GetByIdAsync(
             Guid id,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Added?.Id == id ? Added : null);
+            Task.FromResult(Existing?.Id == id ? Existing : Added?.Id == id ? Added : null);
 
         public Task<User?> GetByEmailAsync(
             string email,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(
-                Added is not null && Added.Email == email ? Added : null);
+                Existing is not null && Existing.Email == email
+                    ? Existing
+                    : Added is not null && Added.Email == email
+                        ? Added
+                        : null);
 
         public Task<User?> GetByEmailIncludingDeletedAsync(
             string email,
@@ -129,13 +253,14 @@ public sealed class AcceptSystemManagerInvitationCommandHandlerTests
 
         public Task<List<User>> GetAllAsync(
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(Added is null ? [] : new List<User> { Added });
+            Task.FromResult(
+                Existing is not null
+                    ? new List<User> { Existing }
+                    : Added is null ? [] : new List<User> { Added });
 
         public void Add(User user) => Added = user;
 
-        public void Update(User user)
-        {
-        }
+        public void Update(User user) => UpdatedCalled = true;
     }
 
     private sealed class FakeRoleRepository(Role role) : IRoleRepository

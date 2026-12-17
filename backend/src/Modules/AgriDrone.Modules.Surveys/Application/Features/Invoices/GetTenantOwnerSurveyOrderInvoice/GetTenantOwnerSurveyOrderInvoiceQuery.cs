@@ -22,4 +22,8 @@ public sealed record TenantOwnerSurveyOrderInvoiceResponse(
     ComboInvoiceBreakdown? ComboPricing = null,
     decimal DepositCreditedAmount = 0m,
     decimal PaidAmount = 0m,
-    decimal OverpaymentAmount = 0m);
+    decimal OverpaymentAmount = 0m,
+    decimal MinimumTripFee = 0m,
+    decimal TravelFee = 0m,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null);

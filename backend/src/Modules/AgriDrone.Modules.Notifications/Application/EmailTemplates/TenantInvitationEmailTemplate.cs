@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 
@@ -22,35 +21,42 @@ internal sealed class TenantInvitationEmailTemplate : IEmailTemplate
         var actionUrl = EmailTemplateVariables.Require(
             variables,
             EmailTemplateVariableKeys.ActionUrl);
-        var expiresAt = EmailTemplateVariables.Require(
+        var expiresAtRaw = EmailTemplateVariables.Require(
             variables,
             EmailTemplateVariableKeys.ExpiresAt);
+        var expiresAtDisplay = VietnameseEmailFormatting.FormatTimestampOrRaw(expiresAtRaw);
 
-        var encodedTenantName = HtmlEncoder.Default.Encode(tenantName);
-        var encodedRoleName = HtmlEncoder.Default.Encode(roleName);
-        var encodedActionUrl = HtmlEncoder.Default.Encode(actionUrl);
-        var encodedExpiresAt = HtmlEncoder.Default.Encode(expiresAt);
+        var encodedTenantName = VietnameseEmailFormatting.EncodeHtml(tenantName);
+        var encodedRoleName = VietnameseEmailFormatting.EncodeHtml(roleName);
+        var encodedActionUrl = VietnameseEmailFormatting.EncodeHtml(actionUrl);
+        var encodedExpiresAt = VietnameseEmailFormatting.EncodeHtml(expiresAtDisplay);
         var subjectTenantName = EmailTemplateVariables.ForSubject(tenantName);
         var subjectRoleName = EmailTemplateVariables.ForSubject(roleName);
+
+        var innerHtml = $"""
+            <p>
+                Bạn đã được mời tham gia doanh nghiệp <strong>{encodedTenantName}</strong>
+                trên hệ thống <strong>AgriDrone</strong> với vai trò <strong>{encodedRoleName}</strong>.
+            </p>
+            <p style="margin:20px 0;">
+                <a href="{encodedActionUrl}" style="display:inline-block;background-color:#15803d;color:#ffffff;text-decoration:none;padding:10px 20px;border-radius:6px;font-weight:600;">
+                    Kích hoạt tài khoản
+                </a>
+            </p>
+            <p>Liên kết kích hoạt này có hiệu lực đến <strong>{encodedExpiresAt}</strong>.</p>
+            """;
 
         return new EmailMessage(
             To: recipients,
             Subject:
-                $"Invitation to join {subjectTenantName} as {subjectRoleName}",
-            HtmlBody: $"""
-            <h2>AgriDrone tenant invitation</h2>
-            <p>
-                You have been invited to join
-                <strong>{encodedTenantName}</strong>
-                as <strong>{encodedRoleName}</strong>.
-            </p>
-            <p><a href="{encodedActionUrl}">Accept invitation</a></p>
-            <p>This invitation expires at {encodedExpiresAt}.</p>
-            """,
+                $"[AgriDrone] Lời mời tham gia {subjectTenantName} với vai trò {subjectRoleName}",
+            HtmlBody: VietnameseEmailFormatting.WrapHtmlLayout(
+                "Lời mời kích hoạt tài khoản doanh nghiệp",
+                innerHtml),
             TextBody:
-                $"You have been invited to join {tenantName} as {roleName}." +
-                $"{Environment.NewLine}Accept the invitation: {actionUrl}" +
-                $"{Environment.NewLine}Expires at: {expiresAt}",
+                $"Bạn đã được mời tham gia {tenantName} với vai trò {roleName}.{Environment.NewLine}" +
+                $"Kích hoạt tài khoản tại: {actionUrl}{Environment.NewLine}" +
+                $"Hạn hiệu lực: {expiresAtDisplay}",
             MessageId: messageId);
     }
 }

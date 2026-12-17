@@ -6,4 +6,16 @@ public interface IActiveCaptureAssignmentGuard
         Guid tenantId,
         Guid farmId,
         CancellationToken cancellationToken = default);
+
+    Task<bool> HasInFlightCaptureForManagerAsync(
+        Guid systemManagerProfileId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+}
+
+public interface IActiveManagerAssignmentGuard
+{
+    Task<bool> HasActiveUncheckedOutOrderAsync(
+        Guid systemManagerProfileId,
+        CancellationToken cancellationToken = default);
 }

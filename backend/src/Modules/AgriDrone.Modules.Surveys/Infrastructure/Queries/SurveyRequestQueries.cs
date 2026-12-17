@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Queries;
+using AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.Modules.Surveys.Infrastructure.Persistence;
 using AgriDrone.SharedInfrastructure.Persistence.Pagination;
@@ -147,6 +148,10 @@ internal sealed class SurveyRequestQueries(SurveysDbContext context)
                 review.ReviewedAt))
             .ToArray();
 
+        var quoteSnapshot = await context.SurveyRequestQuoteSnapshots
+            .AsNoTracking()
+            .SingleOrDefaultAsync(q => q.SurveyRequestId == surveyRequestId, cancellationToken);
+
         return new SurveyRequestDetail(
             request.Id,
             request.RequestNumber,
@@ -176,7 +181,8 @@ internal sealed class SurveyRequestQueries(SurveysDbContext context)
             request.Version,
             request.CreatedAt,
             request.UpdatedAt,
-            reviews);
+            reviews,
+            quoteSnapshot is not null ? SurveyRequestQuoteResponse.FromSnapshot(quoteSnapshot) : null);
     }
 
     public Task<PagedResult<SurveyRequestHistoryItem>>

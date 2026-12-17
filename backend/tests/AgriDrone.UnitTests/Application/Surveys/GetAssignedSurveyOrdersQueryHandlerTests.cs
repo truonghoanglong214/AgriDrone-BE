@@ -17,6 +17,9 @@ public sealed class GetAssignedSurveyOrdersQueryHandlerTests
         var orderId = Guid.NewGuid();
         var appointmentStartAt = new DateTimeOffset(2026, 11, 28, 8, 0, 0, TimeSpan.Zero);
         var appointmentEndAt = appointmentStartAt.AddHours(1);
+        var preferredStartAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        var preferredEndAt = new DateTimeOffset(2026, 12, 11, 0, 0, 0, TimeSpan.Zero);
+        const string rescheduleReason = "Hôm đó trời mưa, xin dời sang tuần sau";
         var queries = new FakeQueries(new PagedResult<SystemManagerSurveyOrderItem>(
             [new SystemManagerSurveyOrderItem(
                 orderId,
@@ -28,7 +31,7 @@ public sealed class GetAssignedSurveyOrdersQueryHandlerTests
                 Guid.NewGuid(),
                 "MAP",
                 "Mapping",
-                SurveyOrderStatus.ReadyForCapture,
+                SurveyOrderStatus.AwaitingAppointment,
                 3,
                 true,
                 null,
@@ -36,12 +39,15 @@ public sealed class GetAssignedSurveyOrdersQueryHandlerTests
                 null,
                 Guid.NewGuid(),
                 2,
-                SurveyAppointmentStatus.Confirmed,
+                SurveyAppointmentStatus.RescheduleRequested,
                 appointmentStartAt.AddDays(-1),
                 appointmentStartAt.AddHours(-1),
                 SurveyAppointmentPurpose.Capture,
                 appointmentStartAt,
-                appointmentEndAt)],
+                appointmentEndAt,
+                preferredStartAt,
+                preferredEndAt,
+                rescheduleReason)],
             1,
             20,
             1));
@@ -51,19 +57,22 @@ public sealed class GetAssignedSurveyOrdersQueryHandlerTests
 
         var result = await handler.Handle(
             new GetAssignedSurveyOrdersQuery(
-                SurveyOrderStatus.ReadyForCapture),
+                SurveyOrderStatus.AwaitingAppointment),
             CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(actorId, queries.ActorId);
-        Assert.Equal(SurveyOrderStatus.ReadyForCapture,
+        Assert.Equal(SurveyOrderStatus.AwaitingAppointment,
             queries.Filter?.Status);
         var item = Assert.Single(result.Value.Items);
         Assert.Equal(orderId, item.SurveyOrderId);
         Assert.Equal((uint)3, item.OrderVersion);
-        Assert.Equal(SurveyAppointmentStatus.Confirmed, item.CurrentAppointmentStatus);
+        Assert.Equal(SurveyAppointmentStatus.RescheduleRequested, item.CurrentAppointmentStatus);
         Assert.Equal(appointmentStartAt, item.CurrentAppointmentStartAt);
         Assert.Equal(appointmentEndAt, item.CurrentAppointmentEndAt);
+        Assert.Equal(preferredStartAt, item.PreferredStartAt);
+        Assert.Equal(preferredEndAt, item.PreferredEndAt);
+        Assert.Equal(rescheduleReason, item.CurrentAppointmentRescheduleReason);
     }
 
     [Fact]
@@ -99,25 +108,6 @@ public sealed class GetAssignedSurveyOrdersQueryHandlerTests
             Filter = filter;
             return Task.FromResult(response);
         }
-
-        public Task<PagedResult<SystemManagerSurveyOrderItem>> GetAllAsync(
-            SystemAdminSurveyOrderFilter filter,
-            PagedRequest page,
-            CancellationToken cancellationToken = default)
-        {
-            return Task.FromResult(response ?? new PagedResult<SystemManagerSurveyOrderItem>([], 1, 20, 0));
-        }
-
-        public Task<PagedResult<TenantOwnerSurveyOrderItem>> GetTenantOwnerPageAsync(
-            Guid tenantId, SurveyOrderStatus? status, PagedRequest page,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new PagedResult<TenantOwnerSurveyOrderItem>(
-                [], page.PageNumber, page.PageSize, 0));
-
-        public Task<TenantOwnerSurveyOrderItem?> GetTenantOwnerByIdAsync(
-            Guid tenantId, Guid surveyOrderId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<TenantOwnerSurveyOrderItem?>(null);
     }
 
     private sealed class FakeExecutionContext(Guid actorId) : IExecutionContext

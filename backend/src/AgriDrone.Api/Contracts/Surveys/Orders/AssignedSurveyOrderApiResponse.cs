@@ -23,4 +23,14 @@ public sealed record AssignedSurveyOrderApiResponse(
     DateTimeOffset UpdatedAt,
     string? CurrentAppointmentPurpose = null,
     DateTimeOffset? CurrentAppointmentStartAt = null,
-    DateTimeOffset? CurrentAppointmentEndAt = null);
+    DateTimeOffset? CurrentAppointmentEndAt = null,
+    DateTimeOffset? PreferredStartAt = null,
+    DateTimeOffset? PreferredEndAt = null,
+    string? CurrentAppointmentRescheduleReason = null,
+    string? AssignmentStatus = null,
+    DateTimeOffset? AcceptedAt = null,
+    DateTimeOffset? CheckedOutAt = null,
+    int? FlightDeadlineDays = null,
+    DateTimeOffset? CurrentFlightDeadlineAt = null,
+    bool IsDeadlineOverdue = false,
+    bool CanCheckout = false);

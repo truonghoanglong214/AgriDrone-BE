@@ -1,3 +1,4 @@
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
 using AgriDrone.Modules.Surveys.Application.Features.Reports;
 
 namespace AgriDrone.Modules.Surveys.Infrastructure.Queries;
@@ -39,43 +40,53 @@ internal static class FinancialReportCalculator
         var received = receipts.Sum(x => x.Money("amount")) + payments.Sum(x => x.Money("amount"));
         var cashIn = receipts.Where(x => period.Contains(x.Time("received_at"))).Sum(x => x.Money("amount")) +
             payments.Where(x => period.Contains(x.Time("confirmed_at"))).Sum(x => x.Money("amount"));
-        var complaintRefunds = latest
-            .Where(x => x.Source == "survey_refund_obligations" && IsComplaintRefund(x))
+        var allRefundObligations = latest
+            .Where(x => x.Source == "survey_refund_obligations")
             .ToArray();
-        var completed = complaintRefunds.Where(x => x.Time("completed_at") is not null).ToArray();
+        var completedObligations = allRefundObligations
+            .Where(x => x.Time("completed_at") is not null)
+            .ToArray();
+        var completedComplaintObligations = completedObligations
+            .Where(IsComplaintRefund)
+            .ToArray();
         var quality = latest.Where(x => x.Source == "quality_refund_cases" && x.Time("transferred_at") is not null &&
-            !completed.Any(r => r.Text("origin_decision_id") == x.SourceId.ToString())).ToArray();
+            !completedComplaintObligations.Any(r => r.Text("origin_decision_id") == x.SourceId.ToString())).ToArray();
         var reversals = latest.Where(x => x.Source == "survey_funding_reversals").ToArray();
         reconciles |= receipts.Any(r => string.Equals(r.Text("requires_reconciliation"), "true", StringComparison.OrdinalIgnoreCase)) ||
             reversals.Any(r => r.Text("cash_amount") is not null && r.Text("funding_receipt_id") is null);
-        var completedInPeriod = completed.Where(x => period.Contains(x.Time("completed_at"))).ToArray();
-        var overpayment = 0m;
-        var cancellation = 0m;
-        var serviceFailure = 0m;
-        var complaint = completedInPeriod.Sum(x => x.Money("amount"));
+        var completedInPeriod = completedObligations.Where(x => period.Contains(x.Time("completed_at"))).ToArray();
+        var overpayment = completedInPeriod.Where(IsOverpaymentRefund).Sum(x => x.Money("amount"));
+        var cancellation = completedInPeriod.Where(IsCancellationRefund).Sum(x => x.Money("amount"));
+        var serviceFailure = completedInPeriod.Where(IsServiceFailureRefund).Sum(x => x.Money("amount"));
+        var complaint = completedInPeriod.Where(IsComplaintRefund).Sum(x => x.Money("amount"));
+        var unclassified = completedInPeriod
+            .Where(x => !IsOverpaymentRefund(x) && !IsCancellationRefund(x) && !IsServiceFailureRefund(x) && !IsComplaintRefund(x))
+            .Sum(x => x.Money("amount"));
         var legacyComplaint = quality.Where(x => period.Contains(x.Time("transferred_at"))).Sum(x => x.Money("approved_amount"));
-        var completedBankRefunds = complaint;
-        var unclassified = 0m;
+        var completedBankRefunds = complaint + cancellation + serviceFailure + overpayment + unclassified;
         var reversedDepositCash = reversals.Sum(ReconciledReversalCash);
-        var refunded = completed.Sum(x => x.Money("amount")) + quality.Sum(x => x.Money("approved_amount")) + reversedDepositCash;
+        var refunded = completedObligations.Sum(x => x.Money("amount")) + quality.Sum(x => x.Money("approved_amount")) + reversedDepositCash;
         var cashOut = completedBankRefunds + legacyComplaint +
             reversals.Where(x => period.Contains(x.Time("occurred_at"))).Sum(ReconciledReversalCash);
-        var serviceRefunds = complaint + legacyComplaint;
+        var serviceRefunds = complaint + legacyComplaint + unclassified;
         // A service-value refund requires a known original publication, otherwise reconcile it separately.
         if (sale is null && serviceRefunds > 0) { reconciles = true; serviceRefunds = 0; }
         var retentions = latest.Where(x => x.Source == "cancellation_retentions").ToArray();
         var retained = retentions.Sum(x => x.Money("amount"));
         var netFunding = Math.Max(0, received - refunded - retained);
-        var excess = 0m;
+        var openObligations = allRefundObligations
+            .Where(x => x.Time("completed_at") is null &&
+                        !string.Equals(x.Text("status"), "CANCELLED", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        var excess = openObligations.Where(IsOverpaymentRefund).Sum(x => x.Money("amount"));
         var receivedDeposits = receipts.Where(x => x.Text("deposit_obligation_id") is not null).Sum(x => x.Money("amount")) +
             payments.Where(x => x.Text("purpose") == "BaselineDeposit").Sum(x => x.Money("amount"));
         var remainingDeposits = Math.Max(0, receivedDeposits - reversedDepositCash - retained);
-        var held = !released && !cancelled ? Math.Min(remainingDeposits, netFunding) : 0;
-        var payable = complaintRefunds.Where(x => x.Time("completed_at") is null &&
-            !string.Equals(x.Text("status"), "CANCELLED", StringComparison.OrdinalIgnoreCase)).Sum(x => x.Money("amount")) +
+        var held = !released && !cancelled ? Math.Max(0, Math.Min(remainingDeposits, netFunding) - excess) : 0;
+        var payable = openObligations.Where(x => !IsOverpaymentRefund(x)).Sum(x => x.Money("amount")) +
             latest.Where(x => x.Source == "quality_refund_cases" &&
                 string.Equals(x.Text("status"), "Approved", StringComparison.OrdinalIgnoreCase) &&
-                !complaintRefunds.Any(r => r.Text("origin_decision_id") == x.SourceId.ToString()))
+                !allRefundObligations.Any(r => IsComplaintRefund(r) && r.Text("origin_decision_id") == x.SourceId.ToString()))
                 .Sum(x => x.Money("approved_amount"));
         // Complaint refunds do not manufacture new arrears against an already released invoice.
         var outstanding = !cancelled && !released && !unpriced ? Math.Max(0, total - netFunding) : 0;
@@ -115,6 +126,8 @@ internal static class FinancialReportCalculator
                     plantHealthSubtotal = plantHealthPoleCount.Value * plantHealthPricePerPole.Value;
             }
         }
+        var travelFee = order.NullableMoney("invoice_travel_fee") ?? snapshot?.NullableMoney("travel_fee") ?? 0m;
+        var distanceKm = snapshot?.NullableMoney("distance_km");
         return new(order.OrderId, order.Text("order_number") ?? order.OrderId.ToString(), service,
             period.Contains(saleAt) ? invoice : 0, serviceRefunds, cashIn, cashOut, held, excess, payable,
             retentions.Where(x => period.Contains(x.Time("recorded_at"))).Sum(x => x.Money("amount")),
@@ -125,6 +138,7 @@ internal static class FinancialReportCalculator
             FarmName = order.Text("farm_name") ?? string.Empty,
             FarmCode = order.Text("farm_code"),
             OrderCreatedAt = order.Time("created_at")?.ToUniversalTime(),
+            PublishedAt = saleAt?.ToUniversalTime(),
             IsLegacy = isLegacy,
             ServiceName = serviceName,
             PricePerPole = pricePerPole,
@@ -134,6 +148,8 @@ internal static class FinancialReportCalculator
             PlantHealthPoleCount = plantHealthPoleCount,
             MappingSubtotal = mappingSubtotal,
             PlantHealthSubtotal = plantHealthSubtotal,
+            TravelFee = travelFee,
+            DistanceKm = distanceKm,
             OverpaymentRefunds = overpayment,
             CancellationRefunds = cancellation,
             ServiceFailureRefunds = serviceFailure,
@@ -142,6 +158,281 @@ internal static class FinancialReportCalculator
         };
     }
 
+    public static MonthlyOperatingCostSummary CalculateOperatingCosts(
+        IReadOnlyList<FinancialReportLine> lines,
+        decimal netRevenue,
+        decimal cancellationRetention,
+        int pricingConfigVersion,
+        string pricingConfigSource,
+        SurveyPricingEstimateOptions config,
+        int monthCount = 1)
+    {
+        var normalizedMonthCount = Math.Max(0, monthCount);
+        var publishedLines = lines.Where(x => x.PublishedInPeriod).ToArray();
+        var publishedFlightCount = publishedLines.Sum(x =>
+            string.Equals(x.Service, "COMBO", StringComparison.OrdinalIgnoreCase) ? 2 : 1);
+        var publishedTravelFees = publishedLines.Sum(x => Math.Max(0m, x.TravelFee));
+        var localPublishedOrderCount = publishedLines.Count(x =>
+            x.TravelFee <= 0m && (!x.DistanceKm.HasValue || x.DistanceKm.Value <= config.FreeRadiusKm));
+
+        var pureServiceNetRevenue = Math.Max(0m, netRevenue - publishedTravelFees);
+        var estimatedManagerCommission = Math.Round(
+            pureServiceNetRevenue * config.ManagerCommissionRate,
+            0,
+            MidpointRounding.AwayFromZero);
+        var estimatedTravelAndLocalAllowance = publishedTravelFees +
+            (localPublishedOrderCount * config.LocalCarFuelAllowance);
+        var estimatedReflightReserve = publishedFlightCount * config.ReflightReservePerFlight;
+        var fixedCostPerMonth = config.MonthlyFixedCost;
+        var periodFixedCost = fixedCostPerMonth * normalizedMonthCount;
+
+        var totalOperatingCosts = periodFixedCost +
+            estimatedManagerCommission +
+            estimatedTravelAndLocalAllowance +
+            estimatedReflightReserve;
+        var totalIncome = netRevenue + cancellationRetention;
+        var estimatedNetProfit = totalIncome - totalOperatingCosts;
+        decimal? marginPercent = totalIncome > 0m
+            ? Math.Round((estimatedNetProfit / totalIncome) * 100m, 1, MidpointRounding.AwayFromZero)
+            : null;
+
+        return new MonthlyOperatingCostSummary(
+            PricingConfigVersion: pricingConfigVersion,
+            PricingConfigSource: pricingConfigSource,
+            MonthlyFixedCost: periodFixedCost,
+            ManagerCommissionRate: config.ManagerCommissionRate,
+            LocalCarFuelAllowance: config.LocalCarFuelAllowance,
+            ReflightReservePerFlight: config.ReflightReservePerFlight,
+            PublishedFlightCount: publishedFlightCount,
+            LocalPublishedOrderCount: localPublishedOrderCount,
+            PublishedTravelFees: publishedTravelFees,
+            PureServiceNetRevenue: pureServiceNetRevenue,
+            EstimatedManagerCommission: estimatedManagerCommission,
+            EstimatedTravelAndLocalAllowance: estimatedTravelAndLocalAllowance,
+            EstimatedReflightReserve: estimatedReflightReserve,
+            TotalOperatingCosts: totalOperatingCosts,
+            EstimatedNetProfit: estimatedNetProfit,
+            EstimatedNetProfitMarginPercent: marginPercent,
+            PeriodMonthCount: normalizedMonthCount,
+            FixedCostPerMonth: fixedCostPerMonth,
+            UsesMultipleConfigVersions: false);
+    }
+
+    internal sealed record PricingConfigHistoryEntry(
+        int VersionNumber,
+        string Source,
+        DateTimeOffset EffectiveFrom,
+        SurveyPricingEstimateOptions Options);
+
+    public static DateTimeOffset ResolveOperatingSinceUtc(
+        IReadOnlyList<FinancialHistoryRow[]> allGroupedOrderRows,
+        DateTimeOffset coverage)
+    {
+        DateTimeOffset? earliestTx = null;
+        foreach (var orderRows in allGroupedOrderRows)
+        {
+            foreach (var row in orderRows)
+            {
+                if (row.Deleted)
+                    continue;
+
+                DateTimeOffset? txTime = row.Source switch
+                {
+                    "original_service_publication" or "legacy_service_publication" => row.Time("published_at"),
+                    "survey_funding_receipts" => row.Time("received_at"),
+                    "survey_payments" => row.Time("confirmed_at"),
+                    _ => null
+                };
+
+                if (txTime.HasValue && (!earliestTx.HasValue || txTime.Value < earliestTx.Value))
+                {
+                    earliestTx = txTime.Value;
+                }
+            }
+        }
+
+        return earliestTx.HasValue && earliestTx.Value < coverage
+            ? earliestTx.Value
+            : coverage;
+    }
+
+    internal static PricingConfigHistoryEntry ResolveConfigForCutoff(
+        IReadOnlyList<PricingConfigHistoryEntry> configs,
+        DateTimeOffset cutoff,
+        SurveyPricingEstimateOptions fallbackOptions)
+    {
+        if (configs.Count == 0)
+        {
+            return new PricingConfigHistoryEntry(0, "DEFAULT_CONFIG", DateTimeOffset.MinValue, fallbackOptions);
+        }
+
+        PricingConfigHistoryEntry? matched = null;
+        PricingConfigHistoryEntry? earliest = null;
+        foreach (var entry in configs)
+        {
+            if (earliest is null || entry.VersionNumber < earliest.VersionNumber)
+            {
+                earliest = entry;
+            }
+
+            if (entry.EffectiveFrom < cutoff &&
+                (matched is null || entry.VersionNumber > matched.VersionNumber))
+            {
+                matched = entry;
+            }
+        }
+
+        return matched ?? earliest!;
+    }
+
+    internal static (MonthlyOperatingCostSummary PeriodOperatingCosts, IReadOnlyList<FinancialReportMonthlyBreakdownItem> MonthlyBreakdown)
+        CalculatePeriodOperatingCostsAndBreakdown(
+            IReadOnlyList<FinancialHistoryRow[]> groupedOrderRows,
+            FinancialReportPeriod period,
+            DateTimeOffset now,
+            DateTimeOffset coverage,
+            string? service,
+            IReadOnlyList<PricingConfigHistoryEntry> configHistory,
+            SurveyPricingEstimateOptions fallbackOptions)
+    {
+        var operatingSince = ResolveOperatingSinceUtc(groupedOrderRows, coverage);
+        var subPeriods = period.GetMonthSubPeriods();
+        var items = new List<FinancialReportMonthlyBreakdownItem>(subPeriods.Count);
+        var monthCostResults = new List<(MonthlyOperatingCostSummary Costs, PricingConfigHistoryEntry Config, bool Started, decimal NetRevenue, decimal CancellationRetention)>(subPeriods.Count);
+
+        foreach (var monthPeriod in subPeriods)
+        {
+            var started = monthPeriod.StartUtc <= now;
+            var operating = monthPeriod.EndUtc > operatingSince;
+            var chargeFixed = service is null && started && operating;
+            var monthCutoff = monthPeriod.EndUtc < now ? monthPeriod.EndUtc : now;
+            var resolvedConfig = ResolveConfigForCutoff(configHistory, monthCutoff, fallbackOptions);
+
+            FinancialReportLine[] monthLines;
+            if (started)
+            {
+                var monthActivity = monthPeriod with { EndUtc = monthCutoff };
+                monthLines = groupedOrderRows
+                    .Select(orderRows => Calculate(orderRows, monthActivity, coverage))
+                    .Where(x => x is not null).Select(x => x!)
+                    .Where(x => (service is null || x.Service == service) && x.IsRelevantToPeriod)
+                    .ToArray();
+            }
+            else
+            {
+                monthLines = [];
+            }
+
+            var publishedServiceValue = monthLines.Sum(x => x.PublishedServiceValue);
+            var completedRefunds = monthLines.Sum(x => x.CompletedRefunds);
+            var netRevenue = publishedServiceValue - completedRefunds;
+            var cashReceipts = monthLines.Sum(x => x.CashReceipts);
+            var cashRefunds = monthLines.Sum(x => x.CashRefunds);
+            var netCash = cashReceipts - cashRefunds;
+            var cancellationRetention = monthLines.Sum(x => x.CancellationRetention);
+            var publishedOrders = monthLines.Count(x => x.PublishedInPeriod);
+
+            var costs = CalculateOperatingCosts(
+                monthLines,
+                netRevenue,
+                cancellationRetention,
+                resolvedConfig.VersionNumber,
+                resolvedConfig.Source,
+                resolvedConfig.Options,
+                monthCount: chargeFixed ? 1 : 0);
+
+            monthCostResults.Add((costs, resolvedConfig, started, netRevenue, cancellationRetention));
+            items.Add(new FinancialReportMonthlyBreakdownItem(
+                Year: monthPeriod.Year,
+                Month: monthPeriod.Month ?? 1,
+                PublishedOrders: publishedOrders,
+                PublishedServiceValue: publishedServiceValue,
+                CompletedRefunds: completedRefunds,
+                NetRevenue: netRevenue,
+                CashReceipts: cashReceipts,
+                CashRefunds: cashRefunds,
+                NetCash: netCash,
+                CancellationRetention: cancellationRetention,
+                MonthlyFixedCost: costs.MonthlyFixedCost,
+                EstimatedManagerCommission: costs.EstimatedManagerCommission,
+                EstimatedTravelAndLocalAllowance: costs.EstimatedTravelAndLocalAllowance,
+                EstimatedReflightReserve: costs.EstimatedReflightReserve,
+                TotalOperatingCosts: costs.TotalOperatingCosts,
+                EstimatedNetProfit: costs.EstimatedNetProfit,
+                EstimatedNetProfitMarginPercent: costs.EstimatedNetProfitMarginPercent));
+        }
+
+        // Display metadata uses the last started month in the period (or first month if none started yet).
+        var displayMonth = monthCostResults.LastOrDefault(x => x.Started);
+        if (displayMonth.Config is null)
+        {
+            displayMonth = monthCostResults[0];
+        }
+
+        var distinctStartedConfigVersions = monthCostResults
+            .Where(x => x.Started)
+            .Select(x => (x.Config.Source, x.Config.VersionNumber))
+            .Distinct()
+            .Count();
+
+        var totalMonthlyFixedCost = monthCostResults.Sum(x => x.Costs.MonthlyFixedCost);
+        var totalPeriodMonthCount = monthCostResults.Sum(x => x.Costs.PeriodMonthCount);
+        var totalPublishedFlightCount = monthCostResults.Sum(x => x.Costs.PublishedFlightCount);
+        var totalLocalPublishedOrderCount = monthCostResults.Sum(x => x.Costs.LocalPublishedOrderCount);
+        var totalPublishedTravelFees = monthCostResults.Sum(x => x.Costs.PublishedTravelFees);
+        var totalPureServiceNetRevenue = monthCostResults.Sum(x => x.Costs.PureServiceNetRevenue);
+        var totalManagerCommission = monthCostResults.Sum(x => x.Costs.EstimatedManagerCommission);
+        var totalTravelAndLocalAllowance = monthCostResults.Sum(x => x.Costs.EstimatedTravelAndLocalAllowance);
+        var totalReflightReserve = monthCostResults.Sum(x => x.Costs.EstimatedReflightReserve);
+        var totalOperatingCosts = monthCostResults.Sum(x => x.Costs.TotalOperatingCosts);
+        var totalNetProfit = monthCostResults.Sum(x => x.Costs.EstimatedNetProfit);
+        var totalIncome = monthCostResults.Sum(x => x.NetRevenue + x.CancellationRetention);
+        decimal? totalMarginPercent = totalIncome > 0m
+            ? Math.Round((totalNetProfit / totalIncome) * 100m, 1, MidpointRounding.AwayFromZero)
+            : null;
+
+        var periodOperatingCosts = new MonthlyOperatingCostSummary(
+            PricingConfigVersion: displayMonth.Config.VersionNumber,
+            PricingConfigSource: displayMonth.Config.Source,
+            MonthlyFixedCost: totalMonthlyFixedCost,
+            ManagerCommissionRate: displayMonth.Config.Options.ManagerCommissionRate,
+            LocalCarFuelAllowance: displayMonth.Config.Options.LocalCarFuelAllowance,
+            ReflightReservePerFlight: displayMonth.Config.Options.ReflightReservePerFlight,
+            PublishedFlightCount: totalPublishedFlightCount,
+            LocalPublishedOrderCount: totalLocalPublishedOrderCount,
+            PublishedTravelFees: totalPublishedTravelFees,
+            PureServiceNetRevenue: totalPureServiceNetRevenue,
+            EstimatedManagerCommission: totalManagerCommission,
+            EstimatedTravelAndLocalAllowance: totalTravelAndLocalAllowance,
+            EstimatedReflightReserve: totalReflightReserve,
+            TotalOperatingCosts: totalOperatingCosts,
+            EstimatedNetProfit: totalNetProfit,
+            EstimatedNetProfitMarginPercent: totalMarginPercent,
+            PeriodMonthCount: totalPeriodMonthCount,
+            FixedCostPerMonth: displayMonth.Config.Options.MonthlyFixedCost,
+            UsesMultipleConfigVersions: distinctStartedConfigVersions > 1);
+
+        return (periodOperatingCosts, items);
+    }
+
+    public static IReadOnlyList<FinancialReportMonthlyBreakdownItem> CalculateMonthlyBreakdown(
+        IReadOnlyList<FinancialHistoryRow[]> groupedOrderRows,
+        FinancialReportPeriod period,
+        DateTimeOffset now,
+        DateTimeOffset coverage,
+        string? service,
+        int pricingConfigVersion,
+        string pricingConfigSource,
+        SurveyPricingEstimateOptions config) =>
+        CalculatePeriodOperatingCostsAndBreakdown(
+            groupedOrderRows,
+            period,
+            now,
+            coverage,
+            service,
+            [new PricingConfigHistoryEntry(pricingConfigVersion, pricingConfigSource, DateTimeOffset.MinValue, config)],
+            config).MonthlyBreakdown;
+
     private static decimal ReconciledReversalCash(FinancialHistoryRow reversal) =>
         reversal.Text("cash_amount") is null
             ? reversal.Money("amount")
@@ -149,4 +440,13 @@ internal static class FinancialReportCalculator
 
     private static bool IsComplaintRefund(FinancialHistoryRow row) =>
         row.Text("origin_kind") is "COMPLAINT_REFUND" or "ComplaintRefund";
+
+    private static bool IsCancellationRefund(FinancialHistoryRow row) =>
+        row.Text("origin_kind") is "CANCELLATION_RETURN" or "CancellationReturn";
+
+    private static bool IsServiceFailureRefund(FinancialHistoryRow row) =>
+        row.Text("origin_kind") is "SERVICE_FAILURE" or "ServiceFailure";
+
+    private static bool IsOverpaymentRefund(FinancialHistoryRow row) =>
+        row.Text("origin_kind") is "OVERPAYMENT" or "Overpayment";
 }

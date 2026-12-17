@@ -24,7 +24,7 @@ public sealed class SurveyStateMachineTests
         Assert.Equal(expected, SurveyRequest.CanTransition(from, to));
 
     [Fact]
-    public void NewCustomerRequestUsesRegisteredTenantCode()
+    public void NewCustomerRequestNormalizesTenantNameAndLeavesTenantCodeUnassignedInitially()
     {
         var service = SurveyService.Create(
             "PLANT_HEALTH",
@@ -37,7 +37,6 @@ public sealed class SurveyStateMachineTests
             "SR-001",
             service,
             RequestIdempotency.Create("public:test", "request-1"),
-            " acme-vn ",
             "Acme Company",
             "John Doe",
             "owner@acme.test",
@@ -52,8 +51,13 @@ public sealed class SurveyStateMachineTests
             notes: null,
             createdAt: Now);
 
-        Assert.Equal("ACME-VN", request.TenantCode);
+        Assert.Null(request.TenantCode);
         Assert.Equal("Acme Company", request.TenantName);
+        Assert.Equal("acme company", request.NormalizedTenantName);
+        Assert.Equal("0901234567", request.ApplicantPhone);
+
+        request.AssignProvisionedTenantCode("ten-001", Now.AddMinutes(5));
+        Assert.Equal("TEN-001", request.TenantCode);
     }
 
     [Theory]
@@ -96,12 +100,6 @@ public sealed class SurveyStateMachineTests
         Assert.False(SurveyPayment.CanTransition(
             SurveyPaymentStatus.Failed,
             SurveyPaymentStatus.Paid));
-        Assert.True(PriceAdjustment.CanTransition(
-            PriceAdjustmentStatus.Pending,
-            PriceAdjustmentStatus.Approved));
-        Assert.False(PriceAdjustment.CanTransition(
-            PriceAdjustmentStatus.Pending,
-            PriceAdjustmentStatus.Applied));
         Assert.True(SurveyResult.CanTransition(
             SurveyResultStatus.Approved,
             SurveyResultStatus.Published));
@@ -169,11 +167,7 @@ public sealed class SurveyStateMachineTests
             boundaryId,
             Guid.NewGuid(),
             Now.AddMinutes(2));
-        order.ApproveBaselineRoute(
-            Guid.NewGuid(),
-            captureId,
-            boundaryId,
-            Now.AddMinutes(3));
+        order.MarkBaselineReady(Now.AddMinutes(3));
         order.StartBaselineMapping(Now.AddMinutes(4));
 
         var exception = Assert.Throws<SurveyDomainException>(() =>
@@ -243,23 +237,6 @@ public sealed class SurveyStateMachineTests
         result.Publish(Guid.NewGuid(), Now.AddMinutes(2));
         Assert.Equal(SurveyResultStatus.Published, result.Status);
         Assert.Equal(2u, result.Version);
-    }
-
-    [Fact]
-    public void PriceAdjustmentMustBeApprovedBeforeItIsApplied()
-    {
-        var adjustment = Create<PriceAdjustment>(
-            (nameof(PriceAdjustment.Status), PriceAdjustmentStatus.Pending));
-
-        var exception = Assert.Throws<SurveyDomainException>(() =>
-            adjustment.MarkApplied(Now));
-        Assert.Equal(
-            PriceAdjustmentDomainErrorCodes.InvalidTransition,
-            exception.Code);
-
-        adjustment.Approve(Guid.NewGuid(), Now);
-        adjustment.MarkApplied(Now.AddMinutes(1));
-        Assert.Equal(PriceAdjustmentStatus.Applied, adjustment.Status);
     }
 
     [Fact]

@@ -12,19 +12,19 @@ internal interface ISurveyApprovalPrerequisiteResolver
         SurveyRequest request,
         Guid? selectedSystemManagerProfileId,
         DateTimeOffset approvalTime,
+        int? requestedFlightDeadlineDays = null,
         CancellationToken cancellationToken = default);
 }
 
 internal sealed class SurveyApprovalPrerequisiteResolver(
-    ISurveyApprovalReferenceQueries referenceQueries,
-    ISurveyDepositPolicyRepository? depositPolicyRepository = null,
-    ISurveyComboDiscountPolicyRepository? comboDiscountPolicyRepository = null)
+    ISurveyApprovalReferenceQueries referenceQueries)
     : ISurveyApprovalPrerequisiteResolver
 {
     public async Task<Result<SurveyApprovalPrerequisites>> ResolveAsync(
         SurveyRequest request,
         Guid? selectedSystemManagerProfileId,
         DateTimeOffset approvalTime,
+        int? requestedFlightDeadlineDays = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -55,28 +55,59 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                 "Configure both MappingPricePerPole and PlantHealthPricePerPole before approving a new Combo Order."));
 
         // V3 commercial terms are resolved atomically from the pinned policy bundle.
-        // Legacy Admin policies must never override or gate a V3 approval.
-        var applicableDeposit = 0m;
-        var applicableDiscount = 0m;
+        // Legacy approval is retired; reject non-V3 service scopes cleanly.
         if (service.Scope == ContractScope.Legacy)
         {
-            var activeDepositPolicy = depositPolicyRepository is null
-                ? null
-                : await depositPolicyRepository.GetCurrentAsync(cancellationToken);
-            applicableDeposit = activeDepositPolicy?.AmountVnd ?? SurveyOrder.DefaultBaselineDepositAmountVnd;
-
-            if (applicableDeposit <= 0m)
-            {
-                return Result.Failure<SurveyApprovalPrerequisites>(AppError.Conflict(
-                    "SurveyDepositPolicy.PositiveDepositRequired",
-                    "A positive shared pre-flight deposit is required for a new post-flight order."));
-            }
-            // Both first and Follow-up Combo orders pin the current Admin policy at approval.
-            var activeDiscountPolicy = comboDiscountPolicyRepository is null
-                ? null
-                : await comboDiscountPolicyRepository.GetCurrentAsync(cancellationToken);
-            applicableDiscount = activeDiscountPolicy?.DiscountPercentage ?? SurveyOrder.DefaultComboDiscountPercentage;
+            return Result.Failure<SurveyApprovalPrerequisites>(
+                SurveyApprovalError.ServiceUnavailable());
         }
+
+        var deadlinePolicy = await referenceQueries
+            .GetActiveManagerFlightDeadlinePolicyForApprovalAsync(cancellationToken);
+        if (deadlinePolicy is null)
+        {
+            return Result.Failure<SurveyApprovalPrerequisites>(
+                ManagerFlightDeadlineErrors.PolicyNotConfigured());
+        }
+
+        int resolvedDays;
+        if (!requestedFlightDeadlineDays.HasValue)
+        {
+            resolvedDays = deadlinePolicy.DefaultDeadlineDays;
+        }
+        else
+        {
+            resolvedDays = requestedFlightDeadlineDays.Value;
+            if (!deadlinePolicy.AllowPerOrderOverride &&
+                resolvedDays != deadlinePolicy.DefaultDeadlineDays)
+            {
+                return Result.Failure<SurveyApprovalPrerequisites>(
+                    ManagerFlightDeadlineErrors.OverrideNotAllowed(
+                        "Chính sách hạn bay hiện hành không cho phép chỉnh số ngày hạn bay riêng theo đơn."));
+            }
+
+            if (resolvedDays < deadlinePolicy.MinAllowedDeadlineDays ||
+                resolvedDays > deadlinePolicy.MaxAllowedDeadlineDays)
+            {
+                return Result.Failure<SurveyApprovalPrerequisites>(
+                    ManagerFlightDeadlineErrors.DaysOutOfRange(
+                        $"Số ngày hạn bay ({resolvedDays}) phải nằm trong khoảng [{deadlinePolicy.MinAllowedDeadlineDays}, {deadlinePolicy.MaxAllowedDeadlineDays}] ngày theo chính sách hiện hành."));
+            }
+        }
+
+        var calculatedDeadline = ManagerFlightDeadlineCalculator.Calculate(
+            approvalTime,
+            resolvedDays,
+            deadlinePolicy.TimeZoneId);
+        var deadlinePlan = new SurveyApprovalFlightDeadlinePlan(
+            deadlinePolicy.PolicyId,
+            resolvedDays,
+            calculatedDeadline.DeadlineAtUtc,
+            calculatedDeadline.DeadlineLocalDate,
+            calculatedDeadline.TimeZoneId);
+
+        var applicableDeposit = 0m;
+        var applicableDiscount = 0m;
 
         return request.Kind switch
         {
@@ -88,6 +119,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                     approvalTime,
                     applicableDeposit,
                     applicableDiscount,
+                    deadlinePlan,
                     cancellationToken),
             SurveyRequestKind.ExistingTenantNewFarm =>
                 await ResolveExistingTenantNewFarmAsync(
@@ -97,6 +129,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                     approvalTime,
                     applicableDeposit,
                     applicableDiscount,
+                    deadlinePlan,
                     cancellationToken),
             SurveyRequestKind.ExistingFarmSurvey =>
                 await ResolveExistingFarmAsync(
@@ -106,6 +139,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                     approvalTime,
                     applicableDeposit,
                     applicableDiscount,
+                    deadlinePlan,
                     cancellationToken),
             _ => Result.Failure<SurveyApprovalPrerequisites>(
                 SurveyApprovalError.RequestContextInvalid())
@@ -120,6 +154,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
             DateTimeOffset approvalTime,
             decimal applicableDeposit,
             decimal applicableDiscount,
+            SurveyApprovalFlightDeadlinePlan deadlinePlan,
             CancellationToken cancellationToken)
     {
         if (request.TenantId.HasValue ||
@@ -151,7 +186,8 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
             OrderCompatibility:
                 SurveyApprovalOrderCompatibilityPolicy.ForNewFarm(),
             ApplicableDepositAmount: applicableDeposit,
-            ApplicableComboDiscountPercentage: applicableDiscount));
+            ApplicableComboDiscountPercentage: applicableDiscount,
+            FlightDeadlinePlan: deadlinePlan));
     }
 
     private async Task<Result<SurveyApprovalPrerequisites>>
@@ -162,6 +198,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
             DateTimeOffset approvalTime,
             decimal applicableDeposit,
             decimal applicableDiscount,
+            SurveyApprovalFlightDeadlinePlan deadlinePlan,
             CancellationToken cancellationToken)
     {
         if (request.TenantId is not Guid tenantId ||
@@ -203,7 +240,8 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
             OrderCompatibility:
                 SurveyApprovalOrderCompatibilityPolicy.ForNewFarm(),
             ApplicableDepositAmount: applicableDeposit,
-            ApplicableComboDiscountPercentage: applicableDiscount));
+            ApplicableComboDiscountPercentage: applicableDiscount,
+            FlightDeadlinePlan: deadlinePlan));
     }
 
     private async Task<Result<SurveyApprovalPrerequisites>>
@@ -214,6 +252,7 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
             DateTimeOffset approvalTime,
             decimal applicableDeposit,
             decimal applicableDiscount,
+            SurveyApprovalFlightDeadlinePlan deadlinePlan,
             CancellationToken cancellationToken)
     {
         if (request.TenantId is not Guid tenantId ||
@@ -299,7 +338,8 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
                 .RequiresBaselineMapping(baseline),
             compatibility,
             applicableDeposit,
-            applicableDiscount));
+            applicableDiscount,
+            deadlinePlan));
     }
 
     private async Task<Result<SurveyApprovalManagerReference>>

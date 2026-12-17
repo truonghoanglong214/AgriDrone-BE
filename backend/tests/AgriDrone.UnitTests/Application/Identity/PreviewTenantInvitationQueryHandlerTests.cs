@@ -29,6 +29,25 @@ public sealed class PreviewTenantInvitationQueryHandlerTests
         Assert.Equal(TenantMemberRole.Owner, result.Value.Role);
         Assert.Equal(fixture.Invitation.ExpiresAt, result.Value.ExpiresAt);
         Assert.True(result.Value.RequiresAccountCreation);
+        Assert.True(result.Value.RequiresFullName);
+        Assert.True(result.Value.RequiresPhone);
+    }
+
+    [Fact]
+    public async Task PreviewExposesPresetContactAndSkipsContactPromptsWhenPresetSupplied()
+    {
+        var fixture = CreateFixture(presetFullName: "Nguyen Van A", presetPhone: "0901234567");
+
+        var result = await fixture.Handler.Handle(
+            new PreviewTenantInvitationQuery("plain-token"),
+            CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.RequiresAccountCreation);
+        Assert.Equal("Nguyen Van A", result.Value.PresetFullName);
+        Assert.Equal("0901234567", result.Value.PresetPhone);
+        Assert.False(result.Value.RequiresFullName);
+        Assert.False(result.Value.RequiresPhone);
     }
 
     [Fact]
@@ -119,7 +138,9 @@ public sealed class PreviewTenantInvitationQueryHandlerTests
     private static Fixture CreateFixture(
         TenantMemberRole role = TenantMemberRole.Owner,
         TenantInvitationPurpose purpose =
-            TenantInvitationPurpose.OwnerProvisioning)
+            TenantInvitationPurpose.OwnerProvisioning,
+        string? presetFullName = null,
+        string? presetPhone = null)
     {
         var tenant = Tenant.Create(
             "TENANT",
@@ -134,7 +155,9 @@ public sealed class PreviewTenantInvitationQueryHandlerTests
             StubInvitationTokenService.TokenHash,
             Guid.NewGuid(),
             Now.AddHours(1),
-            Now.AddMinutes(-10));
+            Now.AddMinutes(-10),
+            presetFullName,
+            presetPhone);
         var invitationRepository =
             new StubTenantInvitationRepository(invitation);
         var tenantRepository = new StubTenantRepository(tenant);
@@ -225,6 +248,10 @@ public sealed class PreviewTenantInvitationQueryHandlerTests
 
         public void Add(Tenant tenantToAdd) =>
             throw new NotSupportedException();
+
+        public void Detach(Tenant tenantToDetach)
+        {
+        }
     }
 
     private sealed class StubUserRepository : IUserRepository

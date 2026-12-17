@@ -207,7 +207,9 @@ internal sealed class SurveyApprovalProvisioningPort(
             token.TokenHash,
             request.InvitedBy,
             expiresAt,
-            request.CreatedAt);
+            request.CreatedAt,
+            request.PresetFullName,
+            request.PresetPhone);
         context.TenantInvitations.Add(invitation);
 
         await context.FlushCheckpointAsync(
@@ -234,5 +236,35 @@ internal sealed class SurveyApprovalProvisioningPort(
             invitation.Id,
             invitation.Email,
             invitation.ExpiresAt));
+    }
+
+    public async Task<Result> MarkManagerBusyAsync(
+        Guid systemManagerProfileId,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default)
+    {
+        context.EnsureApprovalTransaction();
+
+        var profile = await context.SystemManagerProfiles
+            .SingleOrDefaultAsync(p => p.Id == systemManagerProfileId, cancellationToken);
+        if (profile is null || !profile.CanBeAssigned(updatedAt))
+        {
+            return Result.Failure(SurveyApprovalError.ManagerNotAssignable());
+        }
+
+        var hasActiveAssignment = await context.SurveyOrderManagerAssignments
+            .AsNoTracking()
+            .AnyAsync(
+                a => a.SystemManagerProfileId == systemManagerProfileId &&
+                     (a.Status == Modules.Surveys.Domain.SurveyOrderManagerAssignmentStatus.Assigned ||
+                      a.Status == Modules.Surveys.Domain.SurveyOrderManagerAssignmentStatus.Accepted),
+                cancellationToken);
+        if (hasActiveAssignment)
+        {
+            return Result.Failure(SurveyApprovalError.ManagerNotAssignable());
+        }
+
+        profile.MarkBusy(updatedAt);
+        return Result.Success();
     }
 }

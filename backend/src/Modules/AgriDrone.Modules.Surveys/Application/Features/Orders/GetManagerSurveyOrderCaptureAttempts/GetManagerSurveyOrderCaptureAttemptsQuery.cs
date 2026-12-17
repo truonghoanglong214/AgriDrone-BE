@@ -22,7 +22,10 @@ public sealed record ManagerSurveyOrderCaptureAttemptResponse(
     string? ManifestFingerprint = null,
     Guid? ProcessingJobId = null,
     uint? OrderVersion = null,
-    Guid? MappingSourceAttemptId = null);
+    Guid? MappingSourceAttemptId = null,
+    bool HasValidFieldCheckin = false,
+    DateTimeOffset? LatestFieldCheckinAt = null,
+    string? LatestFieldCheckinStatus = null);
 
 public sealed record ManagerSurveyOrderCaptureAttemptHistoryResponse(
     uint TransitionSequence,

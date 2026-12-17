@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Farms;
+using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Identity.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Identity.Application.Errors;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
@@ -20,7 +21,8 @@ internal sealed class AssignPrimaryFarmManagerCommandHandler(
     IAuditWriter auditWriter,
     IAuditLogSink auditLogSink,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IActiveCaptureAssignmentGuard? activeCaptureGuard = null)
     : IRequestHandler<AssignPrimaryFarmManagerCommand, Result<FarmManagerAssignmentResponse>>
 {
     public async Task<Result<FarmManagerAssignmentResponse>> Handle(
@@ -69,6 +71,18 @@ internal sealed class AssignPrimaryFarmManagerCommandHandler(
             if (current.SystemManagerProfileId == profile.Id)
             {
                 return Result.Success(ToResponse(current, profile.UserId));
+            }
+
+            if (activeCaptureGuard is not null &&
+                await activeCaptureGuard.HasInFlightCaptureAsync(
+                    farm.TenantId,
+                    farm.FarmId,
+                    cancellationToken))
+            {
+                return Result.Failure<FarmManagerAssignmentResponse>(
+                    AppError.Conflict(
+                        "ACTIVE_CAPTURE_IN_FLIGHT",
+                        "Cannot reassign primary manager while a drone capture is in flight."));
             }
         }
 

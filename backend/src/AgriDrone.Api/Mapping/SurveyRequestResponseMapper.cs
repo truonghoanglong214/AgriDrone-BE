@@ -7,47 +7,11 @@ using AgriDrone.Modules.Surveys.Application.Features.Requests.RejectSurveyReques
 using AgriDrone.Modules.Surveys.Application.Features.Requests.StartSurveyRequestReview;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application.Pagination;
-using ExistingFarmResponse = AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitExistingFarmSurveyRequest.SubmitExistingFarmSurveyRequestResponse;
-using NewCustomerResponse = AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitNewCustomerSurveyRequest.SubmitNewCustomerSurveyRequestResponse;
-using NewFarmResponse = AgriDrone.Modules.Surveys.Application.Features.Requests.SubmitNewFarmSurveyRequest.SubmitNewFarmSurveyRequestResponse;
 
 namespace AgriDrone.Api.Mapping;
 
 internal static class SurveyRequestResponseMapper
 {
-    public static SurveyRequestAcknowledgementApiResponse ToResponse(
-        NewCustomerResponse response) =>
-        ToAcknowledgement(
-            response.Id,
-            response.RequestNumber,
-            response.TenantCode,
-            response.TenantName,
-            response.Kind,
-            response.Status,
-            response.CreatedAt);
-
-    public static SurveyRequestAcknowledgementApiResponse ToResponse(
-        NewFarmResponse response) =>
-        ToAcknowledgement(
-            response.Id,
-            response.RequestNumber,
-            tenantCode: null,
-            tenantName: null,
-            response.Kind,
-            response.Status,
-            response.CreatedAt);
-
-    public static SurveyRequestAcknowledgementApiResponse ToResponse(
-        ExistingFarmResponse response) =>
-        ToAcknowledgement(
-            response.Id,
-            response.RequestNumber,
-            tenantCode: null,
-            tenantName: null,
-            response.Kind,
-            response.Status,
-            response.CreatedAt);
-
     public static PagedResult<SurveyRequestInboxItemApiResponse> ToResponse(
         PagedResult<SurveyRequestInboxItemResponse> page) =>
         new(
@@ -103,7 +67,28 @@ internal static class SurveyRequestResponseMapper
                         review.Reason,
                         review.ReviewedBy,
                         review.ReviewedAt))
-                .ToArray());
+                .ToArray(),
+            response.DuplicateCompanyWarning is null
+                ? null
+                : new SurveyRequestDuplicateCompanyWarningApiResponse(
+                    response.DuplicateCompanyWarning.HasPotentialDuplicate,
+                    response.DuplicateCompanyWarning.MatchingTenants
+                        .Select(item => new DuplicateTenantMatchApiResponse(
+                            item.TenantId,
+                            item.Code,
+                            item.Name,
+                            item.Status))
+                        .ToArray(),
+                    response.DuplicateCompanyWarning.MatchingRequests
+                        .Select(item => new DuplicateSurveyRequestMatchApiResponse(
+                            item.RequestId,
+                            item.RequestNumber,
+                            item.TenantName,
+                            item.ApplicantEmail,
+                            item.Status,
+                            item.CreatedAt))
+                        .ToArray()),
+            response.IndicativeQuote);
 
     public static SurveyRequestReviewMutationApiResponse ToResponse(
         StartSurveyRequestReviewResponse response) =>
@@ -144,7 +129,9 @@ internal static class SurveyRequestResponseMapper
             response.PreviousCompatibleOrderId,
             response.PreviousOrderCompatibilityPolicyVersion,
             response.PreviousOrderCompatibilityReason,
-            response.ApprovedAt);
+            response.ApprovedAt,
+            response.FlightDeadlineAt,
+            response.FlightDeadlineDays);
 
     private static SurveyRequestInboxItemApiResponse ToResponse(
         SurveyRequestInboxItemResponse response) =>
@@ -164,24 +151,8 @@ internal static class SurveyRequestResponseMapper
             response.EstimatedPoleCount,
             response.CreatedAt,
             response.UpdatedAt,
-            response.Version);
-
-    private static SurveyRequestAcknowledgementApiResponse ToAcknowledgement(
-        Guid id,
-        string requestNumber,
-        string? tenantCode,
-        string? tenantName,
-        SurveyRequestKind kind,
-        SurveyRequestStatus status,
-        DateTimeOffset createdAt) =>
-        new(
-            id,
-            requestNumber,
-            tenantCode,
-            tenantName,
-            MapKind(kind),
-            MapStatus(status),
-            createdAt);
+            response.Version,
+            response.HasPotentialDuplicateCompany);
 
     private static string MapKind(SurveyRequestKind kind) =>
         kind switch

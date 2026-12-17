@@ -177,12 +177,6 @@ internal sealed class BoundaryCaptureRepository(
         context.BoundaryCaptureSessions.Add(session);
     }
 
-    public void Add(BaselineRoutePlanReference routePlanReference)
-    {
-        context.EnsureTransaction();
-        context.BaselineRoutePlanReferences.Add(routePlanReference);
-    }
-
     private Task<bool> LockOrderAsync(
         Guid surveyOrderId,
         CancellationToken cancellationToken) => ExistsAsync(
@@ -216,7 +210,6 @@ internal sealed class BoundaryCaptureRepository(
               AND app_user.id = @actor_id
               AND app_user.status = 'ACTIVE'::system.user_status
               AND profile.status = 'ACTIVE'::system.system_manager_profile_status
-              AND profile.availability = 'AVAILABLE'::system.system_manager_availability_status
             FOR SHARE OF assignment, profile, app_user
             """,
             Id("order_id", surveyOrderId),

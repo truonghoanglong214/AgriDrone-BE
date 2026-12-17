@@ -41,4 +41,11 @@ internal sealed class SurveyApprovalOrderRepository(
         context.EnsureApprovalTransaction();
         context.OrderStateHistories.Add(history);
     }
+
+    public void AddManagerAssignment(SurveyOrderManagerAssignment assignment)
+    {
+        ArgumentNullException.ThrowIfNull(assignment);
+        context.EnsureApprovalTransaction();
+        context.SurveyOrderManagerAssignments.Add(assignment);
+    }
 }

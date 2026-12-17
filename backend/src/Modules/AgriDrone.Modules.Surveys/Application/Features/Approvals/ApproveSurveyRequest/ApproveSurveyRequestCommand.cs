@@ -10,5 +10,6 @@ public sealed record ApproveSurveyRequestCommand(
     string Reason,
     SurveyRequestReviewChecklistInput Checklist,
     uint ExpectedVersion,
-    string IdempotencyKey)
+    string IdempotencyKey,
+    int? FlightDeadlineDays = null)
     : IRequest<Result<ApproveSurveyRequestResponse>>;

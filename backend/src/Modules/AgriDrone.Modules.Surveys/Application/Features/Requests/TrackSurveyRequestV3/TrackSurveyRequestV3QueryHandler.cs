@@ -64,6 +64,14 @@ internal sealed class TrackSurveyRequestV3QueryHandler(
             quote?.DepositAmount ?? 0m,
             quote?.Currency ?? "VND",
             quote?.EvaluatedAt ?? surveyRequest.CreatedAt,
-            surveyRequest.CreatedAt));
+            surveyRequest.CreatedAt,
+            quote?.DistanceKm,
+            quote?.DistanceSource,
+            quote?.MinimumTripFee,
+            quote?.TravelFee,
+            quote?.DepositServicePart,
+            quote?.EstimatedServiceFee,
+            quote?.PricingConfigId,
+            quote?.PricingConfigVersion));
     }
 }

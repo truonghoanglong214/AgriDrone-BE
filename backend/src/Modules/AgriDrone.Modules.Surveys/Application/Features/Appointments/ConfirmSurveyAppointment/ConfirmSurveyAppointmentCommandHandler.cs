@@ -1,6 +1,8 @@
 using System.Text.Json;
 using AgriDrone.IntegrationContracts.Messaging;
+using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Notifications;
 using AgriDrone.Modules.Surveys.Application.Errors;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.Common;
 using AgriDrone.Modules.Surveys.Domain;
@@ -8,6 +10,7 @@ using AgriDrone.SharedInfrastructure.Auditing;
 using AgriDrone.SharedInfrastructure.Persistence;
 using AgriDrone.SharedKernel.Application;
 using AgriDrone.SharedKernel.Application.Abstractions.Execution;
+using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -20,7 +23,8 @@ internal sealed class ConfirmSurveyAppointmentCommandHandler(
     ISurveyAppointmentSchedulingOutbox outbox,
     IAuditWriter auditWriter,
     IExecutionContext executionContext,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ISurveyCustomerEmailRecipientResolver? customerEmailResolver = null)
     : IRequestHandler<ConfirmSurveyAppointmentCommand,
         Result<ConfirmSurveyAppointmentResponse>>
 {
@@ -183,6 +187,48 @@ internal sealed class ConfirmSurveyAppointmentCommandHandler(
                 appointment,
                 confirmedAt));
         outbox.Add(envelope, order.Id.ToString("D"));
+
+        if (appointment.Purpose == SurveyAppointmentPurpose.Capture && customerEmailResolver is not null)
+        {
+            var recipient = await customerEmailResolver.ResolveForOrderAsync(
+                order.Id,
+                unitOfWork.CurrentTransaction,
+                cancellationToken);
+            if (recipient is not null)
+            {
+                var emailId = Guid.CreateVersion7();
+                var updateEventType = order.Status == SurveyOrderStatus.AwaitingDeposit
+                    ? "CONFIRMED_AWAITING_DEPOSIT"
+                    : "CONFIRMED_READY";
+                var updatedEmail = new EmailNotificationRequestedV1(
+                    NotificationId: emailId,
+                    TemplateKey: EmailTemplateKeys.SurveyAppointmentUpdated,
+                    Recipients: [new EmailRecipientV1(recipient.Email, recipient.DisplayName)],
+                    Variables: new Dictionary<string, string>
+                    {
+                        [EmailTemplateVariableKeys.ApplicantName] = recipient.DisplayName,
+                        [EmailTemplateVariableKeys.OrderNumber] = recipient.OrderNumber,
+                        [EmailTemplateVariableKeys.FarmName] = recipient.FarmName,
+                        [EmailTemplateVariableKeys.SurveyServiceName] = recipient.ServiceName,
+                        [EmailTemplateVariableKeys.UpdateEventType] = updateEventType,
+                        [EmailTemplateVariableKeys.StatusLabel] =
+                            VietnameseEmailFormatting.FormatSurveyOrderStatus(order.Status.ToString()),
+                        [EmailTemplateVariableKeys.AppointmentStartAt] = appointment.ProposedStartAt.ToString("O"),
+                        [EmailTemplateVariableKeys.AppointmentEndAt] = appointment.ProposedEndAt.ToString("O"),
+                        [EmailTemplateVariableKeys.OccurredAt] = confirmedAt.ToString("O")
+                    });
+                var emailEnvelope = IntegrationEventEnvelopeFactory.Create(
+                    IntegrationEventDescriptors.EmailNotificationRequestedV1,
+                    emailId,
+                    executionContext.CorrelationId,
+                    order.TenantId,
+                    actorId,
+                    confirmedAt,
+                    updatedEmail);
+                outbox.Add(emailEnvelope, order.Id.ToString("D"));
+            }
+        }
+
         await unitOfWork.FlushAsync(cancellationToken);
 
         return Result.Success(new ConfirmSurveyAppointmentResponse(

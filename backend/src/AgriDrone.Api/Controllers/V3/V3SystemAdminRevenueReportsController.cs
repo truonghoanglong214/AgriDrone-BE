@@ -16,34 +16,77 @@ public sealed class V3SystemAdminRevenueReportsController(
     RevenueReportSnapshots snapshots) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get([FromQuery] int year, [FromQuery] int month, [FromQuery] string? service, CancellationToken cancellationToken)
+    public async Task<IActionResult> Get(
+        [FromQuery] int year,
+        [FromQuery] int? month = null,
+        [FromQuery] string? service = null,
+        [FromQuery] int? quarter = null,
+        [FromQuery] string? periodType = null,
+        CancellationToken cancellationToken = default)
     {
-        if (!Valid(year, month, service)) return BadRequest("Invalid year/month/service filter.");
-        if (!executionContext.IsInitialized || executionContext.ActorId is not Guid actor || actor == Guid.Empty) return Forbid();
-        var report = await reports.GetAsync(year, month, Normalize(service), cancellationToken);
+        var normalizedService = Normalize(service);
+        if (!ValidService(normalizedService) ||
+            !FinancialReportPeriod.TryResolve(year, month, quarter, periodType, out var period))
+        {
+            return BadRequest("Invalid year/month/quarter/periodType/service filter.");
+        }
+
+        if (!executionContext.IsInitialized || executionContext.ActorId is not Guid actor || actor == Guid.Empty)
+        {
+            return Forbid();
+        }
+
+        var report = await reports.GetByPeriodAsync(period!, normalizedService, cancellationToken);
         return Ok(snapshots.Save(actor, report));
     }
 
     [HttpGet("export")]
     public async Task<IActionResult> Export(
-        [FromQuery] int year, [FromQuery] int month, [FromQuery] string? service,
-        [FromQuery] Guid? snapshotId, CancellationToken cancellationToken)
+        [FromQuery] int year,
+        [FromQuery] int? month = null,
+        [FromQuery] string? service = null,
+        [FromQuery] Guid? snapshotId = null,
+        [FromQuery] int? quarter = null,
+        [FromQuery] string? periodType = null,
+        CancellationToken cancellationToken = default)
     {
-        if (!Valid(year, month, service)) return BadRequest("Invalid year/month/service filter.");
-        if (!executionContext.IsInitialized || executionContext.ActorId is not Guid actor || actor == Guid.Empty || executionContext.CorrelationId == Guid.Empty) return Forbid();
         var normalizedService = Normalize(service);
+        if (!ValidService(normalizedService) ||
+            !FinancialReportPeriod.TryResolve(year, month, quarter, periodType, out var period))
+        {
+            return BadRequest("Invalid year/month/quarter/periodType/service filter.");
+        }
+
+        if (!executionContext.IsInitialized || executionContext.ActorId is not Guid actor || actor == Guid.Empty || executionContext.CorrelationId == Guid.Empty)
+        {
+            return Forbid();
+        }
+
         var report = snapshotId is Guid id
             ? snapshots.Find(actor, id)
-            : await reports.GetAsync(year, month, normalizedService, cancellationToken);
-        if (report is null || report.Year != year || report.Month != month || report.Service != normalizedService)
+            : await reports.GetByPeriodAsync(period!, normalizedService, cancellationToken);
+        if (report is null ||
+            report.Year != period!.Year ||
+            !string.Equals(report.PeriodType, period.PeriodType, StringComparison.OrdinalIgnoreCase) ||
+            report.Month != (period.Month ?? 0) ||
+            report.Quarter != period.Quarter ||
+            report.Service != normalizedService)
         {
             return Problem(statusCode: StatusCodes.Status409Conflict,
                 detail: "Bản báo cáo đang xem đã hết hiệu lực. Vui lòng tải lại báo cáo trước khi xuất Excel.");
         }
+
         var content = RevenueWorkbook.Create(report);
         await reports.AuditExportAsync(report, actor, executionContext.CorrelationId, cancellationToken);
-        return File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"revenue-{year:D4}-{month:D2}.xlsx");
+        var fileName = period.PeriodType switch
+        {
+            FinancialReportPeriod.TypeQuarter => $"revenue-{period.Year:D4}-Q{period.Quarter}.xlsx",
+            FinancialReportPeriod.TypeYear => $"revenue-{period.Year:D4}.xlsx",
+            _ => $"revenue-{period.Year:D4}-{period.Month ?? 1:D2}.xlsx"
+        };
+        return File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
+
     private static string? Normalize(string? service) => string.IsNullOrWhiteSpace(service) ? null : service.Trim().ToUpperInvariant();
-    private static bool Valid(int year, int month, string? service) => year is >= 2000 and <= 9998 && month is >= 1 and <= 12 && Normalize(service) is null or "MAP" or "COMBO";
+    private static bool ValidService(string? normalizedService) => normalizedService is null or "MAP" or "COMBO";
 }

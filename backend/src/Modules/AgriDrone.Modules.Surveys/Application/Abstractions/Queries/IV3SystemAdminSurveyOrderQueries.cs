@@ -21,7 +21,9 @@ public sealed record V3SystemAdminSurveyOrderFilter(
     SurveyOrderStatus? Status = null,
     Guid? TenantId = null,
     Guid? FarmId = null,
-    string? ServiceCode = null);
+    string? ServiceCode = null,
+    DateTimeOffset? CreatedFromUtc = null,
+    DateTimeOffset? CreatedToExclusiveUtc = null);
 
 public sealed record V3SystemAdminSurveyOrderItem(
     Guid SurveyOrderId,
@@ -51,7 +53,19 @@ public sealed record V3SystemAdminSurveyOrderItem(
     decimal PaidAmount,
     decimal? DueAmount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? CurrentManagerAssignmentId = null,
+    SurveyOrderManagerAssignmentStatus? AssignmentStatus = null,
+    int? FlightDeadlineDays = null,
+    DateTimeOffset? CurrentFlightDeadlineAt = null,
+    bool IsDeadlineOverdue = false,
+    Guid? PricingConfigId = null,
+    int? PricingConfigVersion = null,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null,
+    decimal? MinimumTripFee = null,
+    decimal? TravelFee = null,
+    decimal? DepositServicePart = null);
 
 public sealed record V3SystemAdminSurveyOrderDetail(
     Guid SurveyOrderId,
@@ -85,7 +99,25 @@ public sealed record V3SystemAdminSurveyOrderDetail(
     TenantOwnerCurrentAppointmentItem? CurrentAppointment,
     IReadOnlyList<V3OrderFlightItem> Flights,
     Guid? AssignedManagerProfileId,
-    string? AssignedManagerName);
+    string? AssignedManagerName,
+    Guid? CurrentManagerAssignmentId = null,
+    SurveyOrderManagerAssignmentStatus? AssignmentStatus = null,
+    DateTimeOffset? AssignedAt = null,
+    DateTimeOffset? AcceptedAt = null,
+    DateTimeOffset? CheckedOutAt = null,
+    int? FlightDeadlineDays = null,
+    DateTimeOffset? InitialFlightDeadlineAt = null,
+    DateTimeOffset? CurrentFlightDeadlineAt = null,
+    DateOnly? DeadlineLocalDate = null,
+    string? DeadlineTimeZoneId = null,
+    bool IsDeadlineOverdue = false,
+    Guid? PricingConfigId = null,
+    int? PricingConfigVersion = null,
+    decimal? DistanceKm = null,
+    string? DistanceSource = null,
+    decimal? MinimumTripFee = null,
+    decimal? TravelFee = null,
+    decimal? DepositServicePart = null);
 
 public sealed record CaptureAttemptFlightProjection(
     Guid CaptureAttemptId,

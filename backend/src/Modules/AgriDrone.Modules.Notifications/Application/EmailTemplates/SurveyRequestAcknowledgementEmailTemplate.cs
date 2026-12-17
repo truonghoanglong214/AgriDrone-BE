@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.SharedKernel.Application.Abstractions.Notifications;
 
@@ -24,29 +23,35 @@ internal sealed class SurveyRequestAcknowledgementEmailTemplate
             variables,
             EmailTemplateVariableKeys.SurveyServiceName);
 
-        var encodedApplicantName = HtmlEncoder.Default.Encode(applicantName);
-        var encodedRequestNumber = HtmlEncoder.Default.Encode(requestNumber);
-        var encodedServiceName = HtmlEncoder.Default.Encode(serviceName);
+        var encodedApplicantName = VietnameseEmailFormatting.EncodeHtml(applicantName);
+        var encodedRequestNumber = VietnameseEmailFormatting.EncodeHtml(requestNumber);
+        var encodedServiceName = VietnameseEmailFormatting.EncodeHtml(serviceName);
         var subjectRequestNumber = EmailTemplateVariables.ForSubject(
             requestNumber);
 
+        var innerHtml = $"""
+            <p>Xin chào <strong>{encodedApplicantName}</strong>,</p>
+            <p>
+                Hệ thống <strong>AgriDrone</strong> đã tiếp nhận yêu cầu khảo sát
+                <strong>{encodedRequestNumber}</strong> cho dịch vụ
+                <strong>{encodedServiceName}</strong>.
+            </p>
+            <div style="background-color:#f0fdf4;border-left:4px solid #16a34a;padding:12px 16px;margin:16px 0;border-radius:4px;">
+                <div><strong>Trạng thái hiện tại:</strong> Đã tiếp nhận (Chờ kiểm tra)</div>
+                <div>Đội ngũ quản trị viên sẽ xem xét hồ sơ và phản hồi qua email trong thời gian sớm nhất.</div>
+            </div>
+            """;
+
         return new EmailMessage(
             To: recipients,
-            Subject: $"AgriDrone received request {subjectRequestNumber}",
-            HtmlBody: $"""
-            <h2>Survey request received</h2>
-            <p>Hello <strong>{encodedApplicantName}</strong>,</p>
-            <p>
-                We received request <strong>{encodedRequestNumber}</strong>
-                for <strong>{encodedServiceName}</strong>.
-            </p>
-            <p>Its current status is Submitted. Our team will review it.</p>
-            """,
+            Subject: $"[AgriDrone] Đã tiếp nhận yêu cầu khảo sát {subjectRequestNumber}",
+            HtmlBody: VietnameseEmailFormatting.WrapHtmlLayout(
+                "Đã tiếp nhận yêu cầu khảo sát",
+                innerHtml),
             TextBody:
-                $"Hello {applicantName},{Environment.NewLine}" +
-                $"We received request {requestNumber} for {serviceName}." +
-                Environment.NewLine +
-                "Its current status is Submitted. Our team will review it.",
+                $"Xin chào {applicantName},{Environment.NewLine}" +
+                $"Hệ thống AgriDrone đã tiếp nhận yêu cầu khảo sát {requestNumber} cho dịch vụ {serviceName}.{Environment.NewLine}" +
+                "Trạng thái hiện tại: Đã tiếp nhận (Chờ kiểm tra). Đội ngũ quản trị viên sẽ xem xét và phản hồi qua email trong thời gian sớm nhất.",
             MessageId: messageId);
     }
 }

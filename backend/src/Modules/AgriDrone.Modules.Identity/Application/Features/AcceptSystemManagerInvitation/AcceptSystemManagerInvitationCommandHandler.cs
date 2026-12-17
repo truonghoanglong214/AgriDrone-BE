@@ -1,4 +1,4 @@
-﻿using AgriDrone.Modules.Identity.Application.Abstractions.Persistence;
+using AgriDrone.Modules.Identity.Application.Abstractions.Persistence;
 using AgriDrone.Modules.Identity.Application.Abstractions.Services;
 using AgriDrone.Modules.Identity.Application.Errors;
 using AgriDrone.Modules.Identity.Domain.Roles;
@@ -6,6 +6,7 @@ using AgriDrone.Modules.Identity.Domain.SystemManagerInvitations;
 using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.Modules.Identity.Domain.Users;
 using AgriDrone.SharedKernel.Application;
+using AgriDrone.SharedKernel.Domain;
 using MediatR;
 
 namespace AgriDrone.Modules.Identity.Application.Features.AcceptSystemManagerInvitation;
@@ -77,11 +78,25 @@ internal sealed class AcceptSystemManagerInvitationCommandHandler(
                             .RegistrationDetailsRequired());
             }
 
+            if (string.IsNullOrWhiteSpace(request.Phone))
+            {
+                return Result.Failure<
+                    AcceptSystemManagerInvitationResponse>(
+                        SystemManagerInvitationError.PhoneNumberRequired());
+            }
+
+            if (!PhoneNumberNormalizer.TryNormalize(request.Phone, out var normalizedPhone))
+            {
+                return Result.Failure<
+                    AcceptSystemManagerInvitationResponse>(
+                        SystemManagerInvitationError.InvalidPhoneNumber());
+            }
+
             user = User.Create(
                 invitation.Email,
                 passwordService.HashPassword(request.Password),
                 request.FullName.Trim(),
-                NormalizePhone(request.Phone),
+                normalizedPhone,
                 UserStatus.Active,
                 now);
 
@@ -94,6 +109,25 @@ internal sealed class AcceptSystemManagerInvitationCommandHandler(
             return Result.Failure<
                 AcceptSystemManagerInvitationResponse>(
                     SystemManagerInvitationError.UserInactive());
+        }
+        else if (string.IsNullOrWhiteSpace(user.Phone))
+        {
+            if (string.IsNullOrWhiteSpace(request.Phone))
+            {
+                return Result.Failure<
+                    AcceptSystemManagerInvitationResponse>(
+                        SystemManagerInvitationError.PhoneNumberRequired());
+            }
+
+            if (!PhoneNumberNormalizer.TryNormalize(request.Phone, out var normalizedPhone))
+            {
+                return Result.Failure<
+                    AcceptSystemManagerInvitationResponse>(
+                        SystemManagerInvitationError.InvalidPhoneNumber());
+            }
+
+            user.UpdateProfile(user.FullName, normalizedPhone, now);
+            userRepository.Update(user);
         }
 
         var existingProfile =
@@ -146,9 +180,4 @@ internal sealed class AcceptSystemManagerInvitationCommandHandler(
                 profile.Version,
                 accountCreated));
     }
-
-    private static string? NormalizePhone(string? phone) =>
-        string.IsNullOrWhiteSpace(phone)
-            ? null
-            : phone.Trim();
 }

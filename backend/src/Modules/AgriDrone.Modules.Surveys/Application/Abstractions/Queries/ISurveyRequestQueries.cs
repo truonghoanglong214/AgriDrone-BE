@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgriDrone.Modules.Surveys.Application.Features.Requests.Common;
 using AgriDrone.Modules.Surveys.Domain;
 using AgriDrone.SharedKernel.Application.Pagination;
 
@@ -75,7 +76,8 @@ internal sealed record SurveyRequestDetail(
     uint Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<SurveyRequestReviewItem> Reviews);
+    IReadOnlyList<SurveyRequestReviewItem> Reviews,
+    SurveyRequestQuoteResponse? IndicativeQuote = null);
 
 internal sealed record SurveyRequestReviewItem(
     Guid Id,

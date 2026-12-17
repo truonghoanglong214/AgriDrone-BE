@@ -2,7 +2,6 @@ using AgriDrone.IntegrationContracts.Mapping;
 using AgriDrone.IntegrationContracts.Missions;
 using AgriDrone.IntegrationContracts.Notifications;
 using AgriDrone.IntegrationContracts.Health;
-using AgriDrone.IntegrationContracts.HarvestReadiness;
 using AgriDrone.IntegrationContracts.Surveys;
 
 namespace AgriDrone.IntegrationContracts.Messaging;
@@ -13,19 +12,6 @@ public static class IntegrationEventDescriptors
         new(IntegrationEventTypes.PlantHealthPreliminaryResultPublishedV1, IntegrationSchemaVersions.V1, RequiresActorId: true);
     public static IntegrationEventDescriptor<PlantHealthPublicationNotificationRequestedV1> PlantHealthPublicationNotificationRequestedV1 { get; } =
         new(IntegrationEventTypes.PlantHealthPublicationNotificationRequestedV1, IntegrationSchemaVersions.V1, RequiresActorId: true);
-    public static IntegrationEventDescriptor<MappingCandidatesApprovedV1>
-        MappingCandidatesApprovedV1 { get; } =
-        new(
-            IntegrationEventTypes.MappingCandidatesApprovedV1,
-            IntegrationSchemaVersions.V1,
-            RequiresActorId: true);
-
-    public static IntegrationEventDescriptor<ZoneMapPublishedV1>
-        ZoneMapPublishedV1 { get; } =
-        new(
-            IntegrationEventTypes.ZoneMapPublishedV1,
-            IntegrationSchemaVersions.V1,
-            RequiresActorId: true);
 
     public static IntegrationEventDescriptor<TenantInvitationEmailRequestedV1>
         TenantInvitationEmailRequestedV1 { get; } =
@@ -42,64 +28,6 @@ public static class IntegrationEventDescriptors
             RequiresActorId: false,
             RequiresTenantId: false);
 
-    public static IntegrationEventDescriptor<HealthObservationsReadyV1>
-        HealthObservationsReadyV1
-        { get; } =
-        new(
-            IntegrationEventTypes.HealthObservationsReadyV1,
-            IntegrationSchemaVersions.V1,
-            RequiresActorId: false);
-
-    public static IntegrationEventDescriptor<HealthReviewStateChangedV1>
-        HealthReviewStateChangedV1
-        { get; } =
-        new(
-            IntegrationEventTypes.HealthReviewStateChangedV1,
-            IntegrationSchemaVersions.V1,
-            RequiresActorId: false);
-
-    public static IntegrationEventDescriptor<BaselineMappingCandidatesApprovedV2>
-        BaselineMappingCandidatesApprovedV2 { get; } =
-        new(
-            IntegrationEventTypes.BaselineMappingCandidatesApprovedV2,
-            IntegrationSchemaVersions.V2,
-            RequiresActorId: true);
-
-    public static IntegrationEventDescriptor<FarmBaseMapPublishedV2>
-        FarmBaseMapPublishedV2 { get; } =
-        new(
-            IntegrationEventTypes.FarmBaseMapPublishedV2,
-            IntegrationSchemaVersions.V2,
-            RequiresActorId: true);
-
-    public static IntegrationEventDescriptor<HealthObservationsReadyV2>
-        HealthObservationsReadyV2 { get; } =
-        new(
-            IntegrationEventTypes.HealthObservationsReadyV2,
-            IntegrationSchemaVersions.V2,
-            RequiresActorId: false);
-
-    public static IntegrationEventDescriptor<HarvestReadinessAssessmentsReadyV2>
-        HarvestReadinessAssessmentsReadyV2 { get; } =
-        new(
-            IntegrationEventTypes.HarvestReadinessAssessmentsReadyV2,
-            IntegrationSchemaVersions.V2,
-            RequiresActorId: false);
-
-    public static IntegrationEventDescriptor<SurveyResultReviewStateChangedV2>
-        SurveyResultReviewStateChangedV2 { get; } =
-        new(
-            IntegrationEventTypes.SurveyResultReviewStateChangedV2,
-            IntegrationSchemaVersions.V2,
-            RequiresActorId: false);
-
-    public static IntegrationEventDescriptor<BaselineMappingCandidatesReadyV3>
-        BaselineMappingCandidatesReadyV3 { get; } =
-        new(
-            IntegrationEventTypes.BaselineMappingCandidatesReadyV3,
-            IntegrationSchemaVersions.V3,
-            RequiresActorId: false);
-
     public static IntegrationEventDescriptor<MappingCandidatesReadyV4>
         MappingCandidatesReadyV4 { get; } =
         new(
@@ -107,26 +35,12 @@ public static class IntegrationEventDescriptors
             IntegrationSchemaVersions.V4,
             RequiresActorId: false);
 
-    public static IntegrationEventDescriptor<FarmBaseMapPublishedV3>
-        FarmBaseMapPublishedV3 { get; } =
-        new(
-            IntegrationEventTypes.FarmBaseMapPublishedV3,
-            IntegrationSchemaVersions.V3,
-            RequiresActorId: true);
-
     public static IntegrationEventDescriptor<FarmBaseMapInternallyApprovedV1>
         FarmBaseMapInternallyApprovedV1 { get; } =
         new(
             IntegrationEventTypes.FarmBaseMapInternallyApprovedV1,
             IntegrationSchemaVersions.V1,
             RequiresActorId: true);
-
-    public static IntegrationEventDescriptor<PlantHealthAnalysisReadyV3>
-        PlantHealthAnalysisReadyV3 { get; } =
-        new(
-            IntegrationEventTypes.PlantHealthAnalysisReadyV3,
-            IntegrationSchemaVersions.V3,
-            RequiresActorId: false);
 
     public static IntegrationEventDescriptor<PlantHealthAnalysisReadyV4>
         PlantHealthAnalysisReadyV4 { get; } =
@@ -187,13 +101,6 @@ public static class IntegrationEventDescriptors
             IntegrationSchemaVersions.V1,
             RequiresActorId: false);
 
-    public static IntegrationEventDescriptor<SurveyPriceAdjustmentChangedV1>
-        SurveyPriceAdjustmentChangedV1 { get; } =
-        new(
-            IntegrationEventTypes.SurveyPriceAdjustmentChangedV1,
-            IntegrationSchemaVersions.V1,
-            RequiresActorId: true);
-
     public static IntegrationEventDescriptor<SurveyBoundaryCaptureChangedV1>
         SurveyBoundaryCaptureChangedV1 { get; } =
         new(
@@ -219,13 +126,6 @@ public static class IntegrationEventDescriptors
         PaidMissionStartedV1 { get; } =
         new(
             IntegrationEventTypes.PaidMissionStartedV1,
-            IntegrationSchemaVersions.V1,
-            RequiresActorId: false);
-
-    public static IntegrationEventDescriptor<BaselineOrthophotoCompletedV1>
-        BaselineOrthophotoCompletedV1 { get; } =
-        new(
-            IntegrationEventTypes.BaselineOrthophotoCompletedV1,
             IntegrationSchemaVersions.V1,
             RequiresActorId: false);
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using AgriDrone.Modules.Surveys.Domain;
+using AgriDrone.SharedKernel.Domain;
 
 namespace AgriDrone.Modules.Surveys.Application.Abstractions.Requests;
 
@@ -57,6 +58,7 @@ internal sealed record SurveyRequestSubmissionSnapshot(
         EnsureOptionalId(requestedByUserId, nameof(requestedByUserId));
         var normalizedTenantCode = kind switch
         {
+            SurveyRequestKind.NewCustomer when tenantCode is null => null,
             SurveyRequestKind.NewCustomer =>
                 NormalizeTenantCode(tenantCode),
             _ when tenantCode is null => null,
@@ -164,47 +166,8 @@ internal sealed record SurveyRequestSubmissionSnapshot(
         return normalized;
     }
 
-    private static string NormalizePhone(string value)
-    {
-        var normalized = NormalizeRequired(value, nameof(value));
-        var result = new System.Text.StringBuilder(normalized.Length);
-        var digitCount = 0;
-
-        for (var index = 0; index < normalized.Length; index++)
-        {
-            var character = normalized[index];
-            if (character is >= '0' and <= '9')
-            {
-                result.Append(character);
-                digitCount++;
-                continue;
-            }
-
-            if (character == '+' && index == 0)
-            {
-                result.Append(character);
-                continue;
-            }
-
-            if (character is ' ' or '-' or '(' or ')' or '.')
-            {
-                continue;
-            }
-
-            throw new ArgumentException(
-                "Phone number contains unsupported characters.",
-                nameof(value));
-        }
-
-        if (digitCount is < 7 or > 15)
-        {
-            throw new ArgumentException(
-                "Phone number must contain 7 to 15 digits and may start with '+'.",
-                nameof(value));
-        }
-
-        return result.ToString();
-    }
+    private static string NormalizePhone(string value) =>
+        PhoneNumberNormalizer.NormalizeRequired(value, nameof(value));
 
     private static DateTimeOffset? NormalizeTimestamp(DateTimeOffset? value) =>
         value?.ToUniversalTime();
@@ -242,7 +205,6 @@ internal readonly record struct SurveyRequestSubmissionFingerprint
             FormatId(snapshot.FarmId),
             FormatId(snapshot.RequestedByUserId),
             snapshot.SurveyServiceId.ToString("D"),
-            includesApplicantPayload ? snapshot.TenantCode : null,
             includesApplicantPayload ? snapshot.TenantName : null,
             includesApplicantPayload ? snapshot.ApplicantName : null,
             includesApplicantPayload ? snapshot.ApplicantEmail : null,
@@ -290,7 +252,6 @@ internal readonly record struct SurveyRequestSubmissionFingerprint
         string? FarmId,
         string? RequestedByUserId,
         string SurveyServiceId,
-        string? TenantCode,
         string? TenantName,
         string? ApplicantName,
         string? ApplicantEmail,

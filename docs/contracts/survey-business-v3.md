@@ -235,3 +235,37 @@ Web và app hiển thị các mốc theo `Asia/Ho_Chi_Minh`. Nút tự hủy c�
 Sau lỗi này, cập nhật hạn theo phản hồi, vô hiệu hóa nút tự hủy và tải lại đơn. `409 OWNER_CANCELLATION_SCHEDULE_INCONSISTENT` báo đơn có cutoff dương và lịch CAPTURE đã xác nhận nhưng thiếu mốc. Hai lỗi này không tạo yêu cầu xem xét, quyết định hủy hay nghĩa vụ hoàn tiền.
 
 System Admin gửi `ownerCancellationCutoffHours` là số nguyên từ `0` đến `168` trong `POST /api/v3/system-admin/commercial-policies/cancellation-policies`. Số `0` tắt cutoff theo giờ. GET cùng route và phản hồi publish trả giá trị theo từng phiên bản. Web Admin yêu cầu nhập tường minh và giữ `expectedLatestVersion` khi phát hành. Sau khi tạo policy, phát hành bundle tham chiếu policy mới và kích hoạt bundle để áp dụng cho các đơn duyệt tiếp theo.
+
+## 12. Chính sách công ty, Email Tiếng Việt, Trạng thái Rảnh/Bận Manager & Hạn hoàn thành lịch bay (Wave 1–5)
+
+1. **Chuẩn hóa SĐT Việt Nam & Tự sinh mã doanh nghiệp (`TEN-...`)**:
+   - Yêu cầu `NewCustomer` qua `POST /api/v3/public/survey-requests` không cần nhập `tenantCode`; hệ thống tự sinh `TEN-...` khi Admin phê duyệt đơn.
+   - Chống trùng yêu cầu/tài khoản mở theo email (trả `409`) và đính kèm cảnh báo trùng tên công ty chuẩn hóa cho Admin (`hasPotentialDuplicateCompany` / `duplicateCompanyWarning`).
+   - Khách kích hoạt lời mời từ đơn `NewCustomer` (`TenantInvitation.PresetPhone` / `PresetFullName`) chỉ cần nhập mật khẩu nếu đã có thông tin cài sẵn; lời mời thủ công Owner/Manager và cập nhật hồ sơ bắt buộc SĐT chuẩn Việt Nam (10–11 chữ số, quy đổi `+84`/`84` về `0`, chuỗi thô `<= 15` ký tự).
+2. **Email Tiếng Việt (100% GMT+7)**:
+   - Toàn bộ 14 mẫu email (mời tài khoản, phê duyệt, từ chối, đề xuất/cập nhật lịch bay, cọc, hóa đơn, hủy đơn, hoàn tiền, khiếu nại) xuất tiếng Việt UTF-8 theo múi giờ `Asia/Ho_Chi_Minh`, có fallback người nhận từ `survey_requests` khi khách chưa kích hoạt tài khoản.
+3. **Vòng đời phân công & Rảnh/Bận của System Manager (`SurveyOrderManagerAssignment`)**:
+   - `SystemManagerAvailabilityStatus`: `Available`, `Busy`, `Unavailable`.
+   - Giao/duyệt đơn khóa Manager từ `Available` sang `Busy` dưới thứ tự khóa ADR 0020 Rank 1 → Rank 2; Manager phải **Accept** (`POST .../accept`) trước khi đề xuất lịch bay, hoặc **Decline** (`POST .../decline`) để giải phóng về `Available`.
+   - Sau khi hoàn tất bay và đóng gói dữ liệu đầu vào (không có attempt đang bay hoặc chưa đóng), Manager gọi `POST .../checkout` để giải phóng trạng thái về `Available` nhận đơn mới mà vẫn giữ quyền rà soát kết quả / chốt hóa đơn cho đơn cũ.
+4. **Hạn hoàn thành lịch bay Manager (`ManagerFlightDeadlinePolicy` & `ManagerFlightDeadlineOverrun`)**:
+   - Fail-closed `409 MANAGER_FLIGHT_DEADLINE_POLICY_NOT_CONFIGURED` nếu System Admin chưa cấu hình policy tại `/api/v3/system-admin/manager-flight-deadline-policies`.
+   - Phê duyệt/đổi Manager cho phép truyền `flightDeadlineDays` tùy chọn khi `allowPerOrderOverride = true` trong khoảng `[minAllowedDeadlineDays, maxAllowedDeadlineDays]`; mốc deadline tính tại `23:59:59.999999` theo múi giờ policy (mặc định `Asia/Ho_Chi_Minh`).
+   - **Hard Gates**: Chặn đề xuất lịch / đổi lịch / bay lại / bay màn bệnh vượt `CurrentFlightDeadlineAt` (`409 MANAGER_FLIGHT_DEADLINE_EXCEEDED`); chặn checkout quá hạn nếu chưa có `ManagerFlightDeadlineOverrun` kèm tệp minh chứng PNG/JPEG/PDF `<= 5 MB` xác thực tồn tại trên MinIO (`409 MANAGER_DEADLINE_OVERRUN_EVIDENCE_REQUIRED`).
+   - Bảng điều phối lịch Admin (`GET /api/v3/system-admin/managers/availability`, `GET /api/v3/system-admin/managers/{profileId}/schedule`) và lịch cá nhân Manager (`GET /api/v3/system-manager/survey-orders/my-schedule`) trả đầy đủ `CanBeAssignedNewOrder`, `AssignmentBlockReason`, `CanCheckout`, `CheckoutBlockReason`, deadline và danh sách overruns.
+
+## 13. Xác minh hiện trường từ Mobile (`FieldCheckinPolicy` & `CaptureFieldEvidence`)
+
+1. **Chính sách bất biến theo phiên bản (`FieldCheckinPolicy`)**:
+   - System Admin quản lý toàn bộ tham số qua `/api/v3/system-admin/field-checkin-policies` (`POST`, `GET`, `GET /active`): `requireForStartFlight`, `challengeTtlSeconds` (`60..1800`), `challengeReuseMinRemainingSeconds` (`0..challengeTtlSeconds`), `enforceCapturedAfterChallenge`, `maxCaptureAgeSeconds` (`30..1800`), `maxFutureSkewSeconds` (`0..300`), `maxGpsAccuracyMeters` (`5..1000`), `farmBufferMeters` (`10..5000`), `outOfRangeMode` (`STRICT_REJECT` / `FLAG_FOR_REVIEW`), `maxEvidencesPerStagePerAttempt` (`1..20`), `maxFileSizeBytes` (`524288..10485760`).
+   - Hệ thống fail-closed `409 FIELD_CHECKIN_POLICY_NOT_CONFIGURED` khi chưa có bản `effective_to IS NULL`; không hard-code ngưỡng mặc định trong handler/coordinator.
+2. **Challenge Nonce & Kiểm tra chống gian lận (`CaptureFieldCheckinCoordinator`)**:
+   - `POST /api/v3/system-manager/survey-orders/{orderId}/capture-attempts/{attemptId}/field-checkin/challenge` cấp nonce 32 bytes hex (hoặc tái dùng nếu chưa consumed và còn hạn `> challengeReuseMinRemainingSeconds`) dưới khóa ADR 0020 (`Rank 0 Policy` → `Rank 1 Manager` → `Rank 2 Order/Attempt`).
+   - `POST .../field-checkin` (`multipart/form-data`, MVP chỉ nhận `stage = PRE_FLIGHT_CHECKIN`) xác thực magic bytes JPEG/PNG, dung lượng `<= maxFileSizeBytes`, SHA-256 trước khi upload MinIO; kiểm tra `IsTimeSkewInvalid`, `IsCapturedBeforeChallenge`, `isMockLocationDetected`, `horizontalAccuracyMeters`, và khoảng cách PostGIS `ST_Distance` theo chuỗi fallback `APPROVED_BOUNDARY` → `FARM_POLYGON` → `FARM_CENTER_AREA` (`409 FARM_LOCATION_NOT_CONFIGURED` nếu thiếu cả 3).
+   - Lưu ảnh gốc lên MinIO (`capture-field-evidence/{tenantId}/{orderId}/{attemptId}/{guid}.jpg|.png`), ghi `CaptureFieldEvidence` + tiêu thụ nonce + `AuditLog` (`CAPTURE_FIELD_CHECKIN_RECORDED`), phát Web Notification `ADMIN` nếu `FLAGGED_OUT_OF_RANGE`, phát SSE `pg_notify('agridrone_survey_changed', 'SURVEY_ORDER:{orderId}')`, và gọi `DeleteBestEffortAsync` dọn MinIO ngay nếu DB rollback/thất bại.
+   - Hỗ trợ idempotent replay theo `(capture_attempt_id, operation_id)` (`200 OK` với `isReplay = true`, không upload lại MinIO; sai khác payload trả `409 OPERATION_CONFLICT`).
+3. **Chốt chặn cứng `StartFlightAsync` & Truy xuất bằng chứng**:
+   - `SurveyCaptureExecutionCoordinator.StartFlightAsync` khóa Rank 0 `FieldCheckinPolicy`; khi `requireForStartFlight = true`, bắt buộc tồn tại `CaptureFieldEvidence` (`PRE_FLIGHT_CHECKIN` với trạng thái `VERIFIED` hoặc `FLAGGED_OUT_OF_RANGE`), thiếu trả `409 FIELD_CHECKIN_REQUIRED`.
+   - Manager xem danh sách và pre-signed URL (`Cache-Control: no-store`) tại `GET .../capture-attempts/{attemptId}/field-evidences` và `.../field-evidences/{evidenceId}/url`; Admin xem toàn đơn tại `GET /api/v3/system-admin/survey-orders/{orderId}/field-evidences` và `.../field-evidences/{evidenceId}/url`.
+   - `GET /api/v3/system-manager/survey-orders/{orderId}/capture-attempts` trả thêm 3 trường tóm tắt `hasValidFieldCheckin`, `latestFieldCheckinAt`, `latestFieldCheckinStatus`.
+

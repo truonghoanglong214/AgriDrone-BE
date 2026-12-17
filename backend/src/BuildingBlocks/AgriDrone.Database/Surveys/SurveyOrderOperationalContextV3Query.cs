@@ -80,22 +80,9 @@ internal sealed class SurveyOrderOperationalContextV3Query(
                 value.Id == mapId && value.TenantId == order.TenantId &&
                 value.FarmId == order.FarmId && value.Status == FarmBaseMapStatus.Published,
                 cancellationToken);
-        var pendingAdjustment = await db.Set<PriceAdjustment>().AsNoTracking().AnyAsync(value =>
-            value.SurveyOrderId == order.Id &&
-            (value.Status == PriceAdjustmentStatus.Pending ||
-             value.Status == PriceAdjustmentStatus.Approved), cancellationToken);
-
-        var hasPendingSettlement = await db.Set<AdjustmentSettlement>().AsNoTracking().AnyAsync(value =>
-            db.Set<PriceAdjustment>().Any(adj => adj.Id == value.PriceAdjustmentId && adj.SurveyOrderId == order.Id) &&
-            (value.Status == AdjustmentSettlementStatus.Pending ||
-             value.Status == AdjustmentSettlementStatus.Processing ||
-             value.Status == AdjustmentSettlementStatus.Failed),
-            cancellationToken);
-
-        var hasUnapprovedExtraFlight = await db.Set<ExtraFlightRequest>().AsNoTracking().AnyAsync(value =>
-            value.SurveyOrderId == order.Id &&
-            value.Status == ExtraFlightRequestStatus.Pending,
-            cancellationToken);
+        var pendingAdjustment = false;
+        var hasPendingSettlement = false;
+        var hasUnapprovedExtraFlight = false;
 
         var hasFinalizedBoundaryCapture = order.BoundaryCaptureSessionId.HasValue &&
             await db.Set<BoundaryCaptureSession>().AsNoTracking().AnyAsync(value =>
@@ -105,27 +92,9 @@ internal sealed class SurveyOrderOperationalContextV3Query(
                 value.Status == BoundaryCaptureSessionStatus.Finalized,
                 cancellationToken);
 
-        var hasApprovedBaselineRoute = order.BaselineRoutePlanId.HasValue &&
-            await db.Set<BaselineRoutePlanReference>().AsNoTracking().AnyAsync(value =>
-                value.RoutePlanId == order.BaselineRoutePlanId.Value &&
-                value.SurveyOrderId == order.Id &&
-                value.Status == BaselineRoutePlanReferenceStatus.Approved,
-                cancellationToken);
-
-        var isBaselineRouteCurrent = order.BaselineRoutePlanId.HasValue &&
-            await db.Set<BaselineRoutePlanReference>().AsNoTracking().AnyAsync(value =>
-                value.RoutePlanId == order.BaselineRoutePlanId.Value &&
-                value.SurveyOrderId == order.Id &&
-                value.BoundaryCaptureSessionId == order.BoundaryCaptureSessionId &&
-                value.FarmBoundaryVersionId == order.FarmBoundaryVersionId,
-                cancellationToken);
-
-        var isBaselineRouteWithinSafetyInset = order.BaselineRoutePlanId.HasValue &&
-            await db.Set<BaselineRoutePlanReference>().AsNoTracking().AnyAsync(value =>
-                value.RoutePlanId == order.BaselineRoutePlanId.Value &&
-                value.SurveyOrderId == order.Id &&
-                value.IsWithinSafetyInset,
-                cancellationToken);
+        var hasApprovedBaselineRoute = false;
+        var isBaselineRouteCurrent = false;
+        var isBaselineRouteWithinSafetyInset = false;
 
         string? captureSessionStatus = null;
         if (order.BoundaryCaptureSessionId.HasValue)
@@ -137,13 +106,6 @@ internal sealed class SurveyOrderOperationalContextV3Query(
         }
 
         string? baselineRoutePlanStatus = null;
-        if (order.BaselineRoutePlanId.HasValue)
-        {
-            baselineRoutePlanStatus = await db.Set<BaselineRoutePlanReference>().AsNoTracking()
-                .Where(r => r.RoutePlanId == order.BaselineRoutePlanId.Value)
-                .Select(r => r.Status.ToString())
-                .FirstOrDefaultAsync(cancellationToken);
-        }
 
         var isBaselineScope = purpose == SurveyOperationPurpose.BaselineMapping;
         var scopeType = isBaselineScope
@@ -246,7 +208,7 @@ internal sealed class SurveyOrderOperationalContextV3Query(
             scopeZoneIds,
             order.BoundaryCaptureSessionId,
             captureSessionStatus,
-            order.BaselineRoutePlanId,
+            null,
             baselineRoutePlanStatus,
             hasPendingSettlement,
             hasUnapprovedExtraFlight,

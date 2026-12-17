@@ -10,7 +10,8 @@ public sealed record SystemManagerProfileResponse(
     string FullName,
     SystemManagerProfileStatus Status,
     SystemManagerAvailabilityStatus Availability,
-    long Version);
+    long Version,
+    string? Phone = null);
 
 internal static class SystemManagerProfileResponseMapper
 {
@@ -24,5 +25,6 @@ internal static class SystemManagerProfileResponseMapper
             (user ?? profile.User).FullName,
             profile.Status,
             profile.Availability,
-            profile.Version);
+            profile.Version,
+            (user ?? profile.User).Phone);
 }
