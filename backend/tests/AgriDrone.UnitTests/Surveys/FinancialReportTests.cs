@@ -803,6 +803,229 @@ public sealed class FinancialReportTests
         Assert.Equal(DateTimeOffset.Parse("2026-12-05T04:00:00Z", System.Globalization.CultureInfo.InvariantCulture), lineC.PublishedAt);
     }
 
+    [Fact]
+    public void PerOrderOperatingCostsReconcileWithPeriodTotalsForPriorPeriodRefund()
+    {
+        var dec = FinancialReportPeriod.Create(2026, 12);
+        var orderAId = Guid.CreateVersion7();
+        var orderARows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderAId, orderAId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { order_number = "SO-A", scope = "V3", final_price = 5_000_000, status = "COMPLETED", created_at = "2026-12-02T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderAId, orderAId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderAId, orderAId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 5_000_000, published_at = "2026-12-05T03:00:00Z" }), false)
+        };
+        var orderBId = Guid.CreateVersion7();
+        var orderBRows = new[]
+        {
+            new FinancialHistoryRow(4, "survey_orders", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-B", scope = "V3", final_price = 4_000_000, status = "COMPLETED", created_at = "2026-11-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(5, "order_commercial_snapshots", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(6, "original_service_publication", orderBId, orderBId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 4_000_000, published_at = "2026-11-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(7, "survey_refund_obligations", orderBId, orderBId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 1_000_000, completed_at = "2026-12-10T03:00:00Z", origin_kind = "COMPLAINT_REFUND" }), false)
+        };
+
+        var config = new SurveyPricingEstimateOptions
+        {
+            MonthlyFixedCost = 1_940_000m,
+            ManagerCommissionRate = 0.10m,
+            FreeRadiusKm = 20m,
+            LocalCarFuelAllowance = 150_000m,
+            ReflightReservePerFlight = 30_000m
+        };
+        var (costs, lines) = CalculateEnrichedReport([orderARows, orderBRows], dec, dec.EndUtc, service: null,
+            [new FinancialReportCalculator.PricingConfigHistoryEntry(1, "DATABASE", Coverage, config)], config);
+
+        var lineA = Assert.Single(lines, x => x.OrderId == orderAId);
+        var lineB = Assert.Single(lines, x => x.OrderId == orderBId);
+        Assert.Equal(500_000m, lineA.EstimatedManagerCommission);
+        Assert.Equal(-100_000m, lineB.EstimatedManagerCommission);
+        Assert.Equal(400_000m, costs.EstimatedManagerCommission);
+        Assert.Equal(0m, costs.UnallocatedCommissionAdjustment);
+        AssertPerOrderCostIdentities(costs, lines);
+    }
+
+    [Fact]
+    public void PerOrderOperatingCostsReconcileAcrossTwoConfigVersionsInQuarter()
+    {
+        var q4 = FinancialReportPeriod.CreateQuarter(2026, 4);
+        var orderOctId = Guid.CreateVersion7();
+        var orderOctRows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderOctId, orderOctId, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { order_number = "SO-OCT", scope = "V3", final_price = 5_000_000, status = "COMPLETED", created_at = "2026-10-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderOctId, orderOctId, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 0, distance_km = 12 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderOctId, orderOctId, Coverage.AddMonths(9), JsonSerializer.SerializeToElement(new { amount = 5_000_000, published_at = "2026-10-10T03:00:00Z" }), false)
+        };
+        var orderDecId = Guid.CreateVersion7();
+        var orderDecRows = new[]
+        {
+            new FinancialHistoryRow(4, "survey_orders", orderDecId, orderDecId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { order_number = "SO-DEC", scope = "V3", final_price = 3_000_000, status = "COMPLETED", created_at = "2026-12-06T03:00:00Z" }), false),
+            new FinancialHistoryRow(5, "order_commercial_snapshots", orderDecId, orderDecId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 15 }), false),
+            new FinancialHistoryRow(6, "original_service_publication", orderDecId, orderDecId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 3_000_000, published_at = "2026-12-10T03:00:00Z" }), false)
+        };
+
+        var v1 = new FinancialReportCalculator.PricingConfigHistoryEntry(1, "DATABASE", Coverage,
+            new SurveyPricingEstimateOptions { MonthlyFixedCost = 1_940_000m, ManagerCommissionRate = 0.10m, LocalCarFuelAllowance = 150_000m, ReflightReservePerFlight = 30_000m });
+        var v2 = new FinancialReportCalculator.PricingConfigHistoryEntry(2, "DATABASE", new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero),
+            new SurveyPricingEstimateOptions { MonthlyFixedCost = 2_100_000m, ManagerCommissionRate = 0.12m, LocalCarFuelAllowance = 180_000m, ReflightReservePerFlight = 35_000m });
+
+        var (costs, lines) = CalculateEnrichedReport([orderOctRows, orderDecRows], q4, q4.EndUtc, service: null, [v1, v2], v1.Options);
+
+        var lineOct = Assert.Single(lines, x => x.OrderId == orderOctId);
+        var lineDec = Assert.Single(lines, x => x.OrderId == orderDecId);
+        Assert.Equal(500_000m, lineOct.EstimatedManagerCommission);
+        Assert.Equal(150_000m, lineOct.EstimatedTravelAndLocalAllowance);
+        Assert.Equal(60_000m, lineOct.EstimatedReflightReserve);
+        Assert.Equal(360_000m, lineDec.EstimatedManagerCommission);
+        Assert.Equal(180_000m, lineDec.EstimatedTravelAndLocalAllowance);
+        Assert.Equal(35_000m, lineDec.EstimatedReflightReserve);
+        Assert.True(costs.UsesMultipleConfigVersions);
+        AssertPerOrderCostIdentities(costs, lines);
+    }
+
+    [Theory]
+    [InlineData("MAP")]
+    [InlineData("COMBO")]
+    public void PerOrderOperatingCostsReconcileWhenFilteredByService(string serviceFilter)
+    {
+        var dec = FinancialReportPeriod.Create(2026, 12);
+        var mapId = Guid.CreateVersion7();
+        var mapRows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", mapId, mapId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { order_number = "SO-MAP", scope = "V3", final_price = 2_550_000, status = "COMPLETED", created_at = "2026-12-03T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", mapId, mapId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 10 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", mapId, mapId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 2_550_000, published_at = "2026-12-04T03:00:00Z" }), false)
+        };
+        var comboId = Guid.CreateVersion7();
+        var comboRows = new[]
+        {
+            new FinancialHistoryRow(4, "survey_orders", comboId, comboId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { order_number = "SO-COMBO", scope = "V3", final_price = 5_500_000, status = "COMPLETED", created_at = "2026-12-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(5, "order_commercial_snapshots", comboId, comboId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 400_000, distance_km = 60 }), false),
+            new FinancialHistoryRow(6, "original_service_publication", comboId, comboId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 5_500_000, published_at = "2026-12-06T03:00:00Z" }), false)
+        };
+        var config = new SurveyPricingEstimateOptions
+        {
+            MonthlyFixedCost = 1_940_000m,
+            ManagerCommissionRate = 0.10m,
+            FreeRadiusKm = 20m,
+            LocalCarFuelAllowance = 150_000m,
+            ReflightReservePerFlight = 30_000m
+        };
+
+        var (costs, lines) = CalculateEnrichedReport([mapRows, comboRows], dec, dec.EndUtc, service: serviceFilter,
+            [new FinancialReportCalculator.PricingConfigHistoryEntry(1, "DATABASE", Coverage, config)], config);
+
+        Assert.Equal(0m, costs.MonthlyFixedCost);
+        Assert.Single(lines);
+        AssertPerOrderCostIdentities(costs, lines);
+    }
+
+    [Fact]
+    public void NegativeNetRevenueMonthUsesUnallocatedCommissionAdjustmentToReconcile()
+    {
+        var dec = FinancialReportPeriod.Create(2026, 12);
+        var orderId = Guid.CreateVersion7();
+        var rows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", orderId, orderId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { order_number = "SO-NEG", scope = "V3", final_price = 3_000_000, status = "COMPLETED", created_at = "2026-11-05T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", orderId, orderId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 10 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", orderId, orderId, Coverage.AddMonths(10), JsonSerializer.SerializeToElement(new { amount = 3_000_000, published_at = "2026-11-10T03:00:00Z" }), false),
+            new FinancialHistoryRow(4, "survey_refund_obligations", orderId, orderId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 1_000_000, completed_at = "2026-12-10T03:00:00Z", origin_kind = "COMPLAINT_REFUND" }), false)
+        };
+        var config = new SurveyPricingEstimateOptions { MonthlyFixedCost = 1_940_000m, ManagerCommissionRate = 0.10m };
+
+        var (costs, lines) = CalculateEnrichedReport([rows], dec, dec.EndUtc, service: null,
+            [new FinancialReportCalculator.PricingConfigHistoryEntry(1, "DATABASE", Coverage, config)], config);
+
+        var line = Assert.Single(lines);
+        Assert.Equal(-100_000m, line.EstimatedManagerCommission);
+        Assert.Equal(0m, costs.EstimatedManagerCommission);
+        Assert.Equal(100_000m, costs.UnallocatedCommissionAdjustment);
+        AssertPerOrderCostIdentities(costs, lines);
+    }
+
+    [Fact]
+    public void PerOrderOperatingCostsDistinguishOrdersInsideAndOutsideFreeRadiusKm()
+    {
+        var dec = FinancialReportPeriod.Create(2026, 12);
+        var localId = Guid.CreateVersion7();
+        var localRows = new[]
+        {
+            new FinancialHistoryRow(1, "survey_orders", localId, localId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { order_number = "SO-LOCAL", scope = "V3", final_price = 2_550_000, status = "COMPLETED", created_at = "2026-12-02T03:00:00Z" }), false),
+            new FinancialHistoryRow(2, "order_commercial_snapshots", localId, localId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { service_code = "MAP", travel_fee = 0, distance_km = 18 }), false),
+            new FinancialHistoryRow(3, "original_service_publication", localId, localId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 2_550_000, published_at = "2026-12-03T03:00:00Z" }), false)
+        };
+        var remoteId = Guid.CreateVersion7();
+        var remoteRows = new[]
+        {
+            new FinancialHistoryRow(4, "survey_orders", remoteId, remoteId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { order_number = "SO-REMOTE", scope = "V3", final_price = 5_500_000, status = "COMPLETED", created_at = "2026-12-04T03:00:00Z" }), false),
+            new FinancialHistoryRow(5, "order_commercial_snapshots", remoteId, remoteId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { service_code = "COMBO", travel_fee = 400_000, distance_km = 60 }), false),
+            new FinancialHistoryRow(6, "original_service_publication", remoteId, remoteId, Coverage.AddMonths(11), JsonSerializer.SerializeToElement(new { amount = 5_500_000, published_at = "2026-12-05T03:00:00Z" }), false)
+        };
+        var config = new SurveyPricingEstimateOptions
+        {
+            MonthlyFixedCost = 1_940_000m,
+            ManagerCommissionRate = 0.10m,
+            FreeRadiusKm = 20m,
+            LocalCarFuelAllowance = 150_000m,
+            ReflightReservePerFlight = 30_000m
+        };
+
+        var (costs, lines) = CalculateEnrichedReport([localRows, remoteRows], dec, dec.EndUtc, service: null,
+            [new FinancialReportCalculator.PricingConfigHistoryEntry(1, "DATABASE", Coverage, config)], config);
+
+        var localLine = Assert.Single(lines, x => x.OrderId == localId);
+        var remoteLine = Assert.Single(lines, x => x.OrderId == remoteId);
+        Assert.True(localLine.IsLocalOrder);
+        Assert.Equal(1, localLine.FlightCount);
+        Assert.Equal(150_000m, localLine.EstimatedTravelAndLocalAllowance);
+        Assert.Equal(30_000m, localLine.EstimatedReflightReserve);
+        Assert.Equal(255_000m, localLine.EstimatedManagerCommission);
+
+        Assert.False(remoteLine.IsLocalOrder);
+        Assert.Equal(2, remoteLine.FlightCount);
+        Assert.Equal(400_000m, remoteLine.EstimatedTravelAndLocalAllowance);
+        Assert.Equal(60_000m, remoteLine.EstimatedReflightReserve);
+        Assert.Equal(510_000m, remoteLine.EstimatedManagerCommission);
+        AssertPerOrderCostIdentities(costs, lines);
+    }
+
+    private static (MonthlyOperatingCostSummary Costs, IReadOnlyList<FinancialReportLine> Lines) CalculateEnrichedReport(
+        IReadOnlyList<FinancialHistoryRow[]> groupedRows,
+        FinancialReportPeriod period,
+        DateTimeOffset now,
+        string? service,
+        IReadOnlyList<FinancialReportCalculator.PricingConfigHistoryEntry> configs,
+        SurveyPricingEstimateOptions fallback)
+    {
+        var cutoff = period.EndUtc < now ? period.EndUtc : now;
+        var activityPeriod = period with { EndUtc = cutoff };
+        var baseLines = groupedRows
+            .Select(group => FinancialReportCalculator.Calculate(group, activityPeriod, Coverage))
+            .Where(x => x is not null).Select(x => x!)
+            .Where(x => (service is null || x.Service == service) && x.IsRelevantToPeriod)
+            .ToArray();
+        var (costs, _, enrichedLines) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdownWithOrders(
+            groupedRows, period, now, Coverage, service, configs, fallback, baseLines);
+        return (costs, enrichedLines);
+    }
+
+    private static void AssertPerOrderCostIdentities(
+        MonthlyOperatingCostSummary costs,
+        IReadOnlyList<FinancialReportLine> lines)
+    {
+        Assert.Equal(
+            costs.EstimatedManagerCommission,
+            lines.Sum(x => x.EstimatedManagerCommission) + costs.UnallocatedCommissionAdjustment);
+        Assert.Equal(
+            costs.EstimatedTravelAndLocalAllowance,
+            lines.Sum(x => x.EstimatedTravelAndLocalAllowance));
+        Assert.Equal(
+            costs.EstimatedReflightReserve,
+            lines.Sum(x => x.EstimatedReflightReserve));
+        Assert.Equal(
+            costs.EstimatedNetProfit,
+            lines.Sum(x => x.EstimatedContribution) - costs.MonthlyFixedCost - costs.UnallocatedCommissionAdjustment);
+    }
+
     private static FinancialReportLine Calculate(List<FinancialHistoryRow> rows) =>
         FinancialReportCalculator.Calculate(rows.ToArray(), FinancialReportPeriod.Create(2026, 11), Coverage)!;
     private static List<FinancialHistoryRow> BaseRows() =>

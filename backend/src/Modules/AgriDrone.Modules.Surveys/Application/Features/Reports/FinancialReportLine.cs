@@ -34,6 +34,21 @@ public sealed record FinancialReportLine(
     public decimal FundingReversals =>
         CashRefunds - CompletedRefunds - OverpaymentRefunds - CancellationRefunds - ServiceFailureRefunds;
     public decimal NetRevenue => PublishedServiceValue - CompletedRefunds;
+    /// <summary>Tiền công Manager ước tính cho đơn trong kỳ (có thể âm khi đơn công bố kỳ trước phát sinh hoàn khiếu nại trong kỳ).</summary>
+    public decimal EstimatedManagerCommission { get; init; }
+    /// <summary>Chi phí di chuyển T(d) và phụ cấp xăng nội khu ước tính cho đơn công bố trong kỳ.</summary>
+    public decimal EstimatedTravelAndLocalAllowance { get; init; }
+    /// <summary>Dự phòng bay lại ước tính cho đơn công bố trong kỳ (COMBO 2 lượt, MAP 1 lượt).</summary>
+    public decimal EstimatedReflightReserve { get; init; }
+    /// <summary>Tổng chi phí trực tiếp ước tính của đơn trong kỳ (chưa gồm định phí cố định chung).</summary>
+    public decimal EstimatedOperatingCosts =>
+        EstimatedManagerCommission + EstimatedTravelAndLocalAllowance + EstimatedReflightReserve;
+    /// <summary>Lãi góp ước tính của đơn trong kỳ = NetRevenue + CancellationRetention - EstimatedOperatingCosts.</summary>
+    public decimal EstimatedContribution => NetRevenue + CancellationRetention - EstimatedOperatingCosts;
+    /// <summary>Số lượt bay tính dự phòng của đơn trong kỳ (COMBO = 2, MAP = 1, chưa công bố = 0).</summary>
+    public int FlightCount { get; init; }
+    /// <summary>True nếu đơn công bố trong kỳ thuộc phạm vi nội khu được tính phụ cấp xăng xe.</summary>
+    public bool IsLocalOrder { get; init; }
     /// <summary>Đơn có phát sinh giao dịch tài chính trong kỳ báo cáo (công bố kết quả, thu tiền, hoàn tiền, hoặc giữ phí hủy).</summary>
     public bool HasPeriodActivity =>
         PublishedInPeriod

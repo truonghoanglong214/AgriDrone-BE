@@ -66,7 +66,8 @@ public sealed record MonthlyOperatingCostSummary(
     decimal? EstimatedNetProfitMarginPercent,
     int PeriodMonthCount = 1,
     decimal FixedCostPerMonth = 0m,
-    bool UsesMultipleConfigVersions = false);
+    bool UsesMultipleConfigVersions = false,
+    decimal UnallocatedCommissionAdjustment = 0m);
 
 public sealed record FinancialReportMonthlyBreakdownItem(
     int Year,
