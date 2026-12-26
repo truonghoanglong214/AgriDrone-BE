@@ -4,8 +4,9 @@ namespace AgriDrone.Modules.Missions.Application.Features.Processing;
 
 /// <summary>
 /// Matches disease detections to orchard poles using straight flight leg segmentation
-/// (with Arm/Disarm time-gap splitting and wind-wobble smoothing), camera mount offset
-/// compensation, directional corridor filtering, and monotonic row progress.
+/// (with Arm/Disarm time-gap splitting and wind-wobble smoothing), optional Blackbox
+/// telemetry position interpolation, camera mount offset compensation, directional
+/// corridor filtering, and monotonic row progress.
 /// </summary>
 internal static class DirectionalPoleMatcher
 {
@@ -20,6 +21,8 @@ internal static class DirectionalPoleMatcher
     private const double MergeMaxLateralDeviationMeters = 2.0;
     private const double LegEdgeTrimSeconds = 1.0;
     private const double TurnMarginSeconds = 1.5;
+    private const double SessionEdgeMarginSeconds = 6.0;
+    private const double TelemetryPositionMaxGapSeconds = 6.5;
     private const double HeadingSmoothWindowSeconds = 1.0;
 
     internal sealed record FlightLeg(
@@ -31,7 +34,9 @@ internal static class DirectionalPoleMatcher
         double EndLat,
         double EndLon,
         double BearingDeg,
-        double LengthMeters)
+        double LengthMeters,
+        bool StartsAtSessionEdge = false,
+        bool EndsAtSessionEdge = false)
     {
         public double DurationSeconds => Math.Max(0.0, (EndTime - StartTime).TotalSeconds);
     }
@@ -39,6 +44,7 @@ internal static class DirectionalPoleMatcher
     internal sealed record DirectionalMatchMetadata(
         bool DirectionalApplied,
         int? LegIndex,
+        string? PositionSource,
         double? HeadingDeg,
         double? CameraLookDeg,
         double? OffsetMeters,
@@ -217,14 +223,52 @@ internal static class DirectionalPoleMatcher
                 merged.Add(raw);
             }
 
-            foreach (var (i0, i1, legBearing) in merged)
+            for (var m = 0; m < merged.Count; m++)
             {
+                var (i0, i1, legBearing) = merged[m];
+                var startsAtSessionEdge = m == 0;
+                var endsAtSessionEdge = m == merged.Count - 1;
+
+                // Include initial hover right after Arm if still within 2.5m of the row start.
+                if (startsAtSessionEdge && i0 > 0)
+                {
+                    var hoverDist = CalculateHaversineMeters(
+                        session[0].Latitude,
+                        session[0].Longitude,
+                        session[i0].Latitude,
+                        session[i0].Longitude);
+                    if (hoverDist <= 2.5 && (session[i0].RecordedAt - session[0].RecordedAt).TotalSeconds <= 10.0)
+                    {
+                        i0 = 0;
+                    }
+                }
+
+                // Include final hover right before Disarm if still within 2.5m of the row end.
+                if (endsAtSessionEdge && i1 < session.Count - 1)
+                {
+                    var hoverDist = CalculateHaversineMeters(
+                        session[^1].Latitude,
+                        session[^1].Longitude,
+                        session[i1].Latitude,
+                        session[i1].Longitude);
+                    if (hoverDist <= 2.5 && (session[^1].RecordedAt - session[i1].RecordedAt).TotalSeconds <= 10.0)
+                    {
+                        i1 = session.Count - 1;
+                    }
+                }
+
                 var first = session[i0];
                 var last = session[i1];
                 var duration = (last.RecordedAt - first.RecordedAt).TotalSeconds;
                 var lengthM = CalculateHaversineMeters(first.Latitude, first.Longitude, last.Latitude, last.Longitude);
-                var trimStart = duration > 4.0 ? first.RecordedAt.AddSeconds(LegEdgeTrimSeconds) : first.RecordedAt;
-                var trimEnd = duration > 4.0 ? last.RecordedAt.AddSeconds(-LegEdgeTrimSeconds) : last.RecordedAt;
+
+                // Only trim turn-in/turn-out edges for mid-flight U-turns; keep full Arm/Disarm endpoints (Pole 01 / Pole N).
+                var trimStart = (!startsAtSessionEdge && duration > 4.0)
+                    ? first.RecordedAt.AddSeconds(LegEdgeTrimSeconds)
+                    : first.RecordedAt;
+                var trimEnd = (!endsAtSessionEdge && duration > 4.0)
+                    ? last.RecordedAt.AddSeconds(-LegEdgeTrimSeconds)
+                    : last.RecordedAt;
 
                 legs.Add(new FlightLeg(
                     LegIndex: legs.Count + 1,
@@ -235,7 +279,9 @@ internal static class DirectionalPoleMatcher
                     EndLat: last.Latitude,
                     EndLon: last.Longitude,
                     BearingDeg: legBearing,
-                    LengthMeters: lengthM));
+                    LengthMeters: lengthM,
+                    StartsAtSessionEdge: startsAtSessionEdge,
+                    EndsAtSessionEdge: endsAtSessionEdge));
             }
         }
 
@@ -277,8 +323,10 @@ internal static class DirectionalPoleMatcher
                 var shifted = t - offset;
                 foreach (var leg in legs)
                 {
-                    if (shifted >= leg.StartTime.AddSeconds(-TurnMarginSeconds) &&
-                        shifted <= leg.EndTime.AddSeconds(TurnMarginSeconds))
+                    var startMargin = leg.StartsAtSessionEdge ? SessionEdgeMarginSeconds : TurnMarginSeconds;
+                    var endMargin = leg.EndsAtSessionEdge ? SessionEdgeMarginSeconds : TurnMarginSeconds;
+                    if (shifted >= leg.StartTime.AddSeconds(-startMargin) &&
+                        shifted <= leg.EndTime.AddSeconds(endMargin))
                     {
                         hits++;
                         break;
@@ -295,7 +343,6 @@ internal static class DirectionalPoleMatcher
             return TimeSpan.Zero;
         }
 
-        // Try candidate 30-minute increment offsets derived from the median detection vs first leg.
         validTimes.Sort();
         var sampleTime = validTimes[validTimes.Count / 2];
         var bestOffset = TimeSpan.Zero;
@@ -347,6 +394,7 @@ internal static class DirectionalPoleMatcher
                 new DirectionalMatchMetadata(
                     DirectionalApplied: false,
                     LegIndex: null,
+                    PositionSource: "IMAGE_EXIF",
                     HeadingDeg: null,
                     CameraLookDeg: null,
                     OffsetMeters: null,
@@ -359,16 +407,21 @@ internal static class DirectionalPoleMatcher
                     SkipReason: null));
         }
 
-        var maxLegProximityM = Math.Max(15.0, policy.CrossTrackToleranceMeters + policy.CameraOffsetMeters + 10.0);
+        // GoPro internal GPS can drift 15-20m horizontally; when PreferTelemetryPosition is enabled,
+        // keep a wider sanity radius on the raw EXIF point while trusting the Blackbox timestamp & track.
+        var maxLegProximityM = policy.PreferTelemetryPosition
+            ? 35.0
+            : Math.Max(15.0, policy.CrossTrackToleranceMeters + policy.CameraOffsetMeters + 10.0);
+
         var leg = FindMatchingLeg(legs, captureTimeUtc.Value, detectionLat, detectionLon, maxLegProximityM);
         if (leg is null)
         {
-            // Photo was taken during a turn/transition phase or while disarmed between legs.
             return new DirectionalMatchResult(
                 new MissionDiseaseJobProcessor.PoleMatchOutcome(false, null, null, null, null, null, null, null, null, null),
                 new DirectionalMatchMetadata(
                     DirectionalApplied: true,
                     LegIndex: null,
+                    PositionSource: null,
                     HeadingDeg: null,
                     CameraLookDeg: null,
                     OffsetMeters: null,
@@ -381,11 +434,23 @@ internal static class DirectionalPoleMatcher
                     SkipReason: "TURN_PHASE"));
         }
 
+        var baseLat = detectionLat;
+        var baseLon = detectionLon;
+        var positionSource = "IMAGE_EXIF";
+
+        if (policy.PreferTelemetryPosition &&
+            TryInterpolateTelemetryPosition(telemetry, captureTimeUtc.Value, out var telLat, out var telLon))
+        {
+            baseLat = telLat;
+            baseLon = telLon;
+            positionSource = "TELEMETRY_INTERPOLATED";
+        }
+
         var headingDeg = FindSmoothedTelemetryHeading(telemetry, captureTimeUtc.Value) ?? leg.BearingDeg;
         var cameraLookDeg = NormalizeAngleDeg(headingDeg + policy.CameraMountAngleDeg);
         var (compLat, compLon) = OffsetPointMeters(
-            detectionLat,
-            detectionLon,
+            baseLat,
+            baseLon,
             policy.CameraOffsetMeters,
             cameraLookDeg);
 
@@ -393,7 +458,6 @@ internal static class DirectionalPoleMatcher
             ? Math.Clamp((captureTimeUtc.Value - leg.StartTime).TotalSeconds / leg.DurationSeconds, 0.0, 1.0)
             : 0.5;
 
-        // Precompute pole progress along this leg (shifted to the camera-side row axis).
         var legPoleProgress = ComputeLegPoleProgress(
             poles,
             leg,
@@ -473,6 +537,7 @@ internal static class DirectionalPoleMatcher
                 new DirectionalMatchMetadata(
                     DirectionalApplied: true,
                     LegIndex: leg.LegIndex,
+                    PositionSource: positionSource,
                     HeadingDeg: Math.Round(headingDeg, 2),
                     CameraLookDeg: Math.Round(cameraLookDeg, 2),
                     OffsetMeters: policy.CameraOffsetMeters,
@@ -503,6 +568,7 @@ internal static class DirectionalPoleMatcher
             new DirectionalMatchMetadata(
                 DirectionalApplied: true,
                 LegIndex: leg.LegIndex,
+                PositionSource: positionSource,
                 HeadingDeg: Math.Round(headingDeg, 2),
                 CameraLookDeg: Math.Round(cameraLookDeg, 2),
                 OffsetMeters: policy.CameraOffsetMeters,
@@ -513,6 +579,91 @@ internal static class DirectionalPoleMatcher
                 RowProgressTime: Math.Round(rowProgressTime, 4),
                 RowProgressPole: bestPoleProgress.HasValue ? Math.Round(bestPoleProgress.Value, 4) : null,
                 SkipReason: null));
+    }
+
+    internal static bool TryInterpolateTelemetryPosition(
+        IReadOnlyList<TelemetryHeadingPoint> telemetry,
+        DateTimeOffset targetTime,
+        out double latitude,
+        out double longitude)
+    {
+        latitude = 0;
+        longitude = 0;
+
+        if (telemetry.Count == 0)
+        {
+            return false;
+        }
+
+        var lo = 0;
+        var hi = telemetry.Count - 1;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (telemetry[mid].RecordedAt < targetTime)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        var right = telemetry[lo];
+        if (lo == 0)
+        {
+            if (Math.Abs((right.RecordedAt - targetTime).TotalSeconds) > TelemetryPositionMaxGapSeconds)
+            {
+                return false;
+            }
+
+            latitude = right.Latitude;
+            longitude = right.Longitude;
+            return true;
+        }
+
+        var left = telemetry[lo - 1];
+        if (targetTime > right.RecordedAt)
+        {
+            if ((targetTime - right.RecordedAt).TotalSeconds > TelemetryPositionMaxGapSeconds)
+            {
+                return false;
+            }
+
+            latitude = right.Latitude;
+            longitude = right.Longitude;
+            return true;
+        }
+
+        var spanSeconds = (right.RecordedAt - left.RecordedAt).TotalSeconds;
+        if (spanSeconds > MaxTelemetryGapSeconds)
+        {
+            // Do not interpolate across an Arm/Disarm gap; clamp only if close to one side.
+            var leftDiff = Math.Abs((targetTime - left.RecordedAt).TotalSeconds);
+            var rightDiff = Math.Abs((right.RecordedAt - targetTime).TotalSeconds);
+            var nearest = leftDiff <= rightDiff ? left : right;
+            if (Math.Min(leftDiff, rightDiff) > TelemetryPositionMaxGapSeconds)
+            {
+                return false;
+            }
+
+            latitude = nearest.Latitude;
+            longitude = nearest.Longitude;
+            return true;
+        }
+
+        if (spanSeconds <= 1e-6)
+        {
+            latitude = right.Latitude;
+            longitude = right.Longitude;
+            return true;
+        }
+
+        var alpha = Math.Clamp((targetTime - left.RecordedAt).TotalSeconds / spanSeconds, 0.0, 1.0);
+        latitude = left.Latitude + (right.Latitude - left.Latitude) * alpha;
+        longitude = left.Longitude + (right.Longitude - left.Longitude) * alpha;
+        return true;
     }
 
     private static FlightLeg? FindMatchingLeg(
@@ -527,18 +678,29 @@ internal static class DirectionalPoleMatcher
 
         foreach (var leg in legs)
         {
-            var margin = time < leg.StartTime
-                ? (leg.StartTime - time).TotalSeconds
-                : time > leg.EndTime
-                    ? (time - leg.EndTime).TotalSeconds
-                    : 0.0;
+            double margin;
+            double allowedMargin;
+            if (time < leg.StartTime)
+            {
+                margin = (leg.StartTime - time).TotalSeconds;
+                allowedMargin = leg.StartsAtSessionEdge ? SessionEdgeMarginSeconds : TurnMarginSeconds;
+            }
+            else if (time > leg.EndTime)
+            {
+                margin = (time - leg.EndTime).TotalSeconds;
+                allowedMargin = leg.EndsAtSessionEdge ? SessionEdgeMarginSeconds : TurnMarginSeconds;
+            }
+            else
+            {
+                margin = 0.0;
+                allowedMargin = 0.0;
+            }
 
-            if (margin > TurnMarginSeconds)
+            if (margin > allowedMargin)
             {
                 continue;
             }
 
-            // Spatial cross-check against the leg corridor to guard against mis-clocked frames.
             var legRad = leg.BearingDeg * Math.PI / 180.0;
             var alongN = Math.Cos(legRad);
             var alongE = Math.Sin(legRad);
@@ -594,7 +756,6 @@ internal static class DirectionalPoleMatcher
             }
         }
 
-        // Circular mean of HeadingDeg within +/-1.0s around targetTime to reject single-frame wind spikes.
         var sumSin = 0.0;
         var sumCos = 0.0;
         var count = 0;
@@ -650,7 +811,7 @@ internal static class DirectionalPoleMatcher
             }
         }
 
-        return bestDiff <= 2.0 ? telemetry[bestIdx].HeadingDeg : null;
+        return bestDiff <= 4.5 ? telemetry[bestIdx].HeadingDeg : null;
     }
 
     private static Dictionary<MissionDiseaseJobProcessor.PlantMatchTarget, double> ComputeLegPoleProgress(

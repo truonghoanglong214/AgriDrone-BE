@@ -241,6 +241,7 @@ class DiseaseDetectMissionRequest(BaseModel):
     polygon_geojson: Optional[Dict[str, Any]] = None
     images: Optional[List[ImageItem]] = None
     telemetry_points: Optional[List[TelemetryPointItem]] = None
+    prefer_telemetry_position: bool = True
 
     @field_validator("polygon_geojson", mode="before")
     @classmethod

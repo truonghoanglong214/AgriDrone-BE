@@ -410,6 +410,7 @@ public sealed class AgriDroneApiWebFactory : WebApplicationFactory<Program>, IAs
         public Task<DetectMissionDiseasesResult> DetectMissionDiseasesAsync(
             Guid missionId, Guid tenantId, IEnumerable<MetashapeTaskImageItem>? images = null, double confidenceThreshold = 0.25,
             object? polygonGeoJson = null, IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
+            bool preferTelemetryPosition = true,
             CancellationToken cancellationToken = default)
             => Task.FromResult(new DetectMissionDiseasesResult(
                 true, missionId, "combo-v1", 0, 0, new Dictionary<string, int>(), null, []));

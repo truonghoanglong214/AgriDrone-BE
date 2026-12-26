@@ -67,7 +67,8 @@ internal sealed record ComboInferencePolicy(
     double CameraMountAngleDeg = ComboInferencePolicyHelper.DefaultCameraMountAngleDeg,
     double TurnAngleThresholdDeg = ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg,
     double RowProgressTolerance = ComboInferencePolicyHelper.DefaultRowProgressTolerance,
-    bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching);
+    bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching,
+    bool PreferTelemetryPosition = ComboInferencePolicyHelper.DefaultPreferTelemetryPosition);
 
 internal sealed record V3ComboInferenceContext(
     Guid OrderId,
@@ -262,6 +263,9 @@ internal sealed class MissionDiseaseJobProcessor(
         var telemetryPoints = await dataAccess.ListMissionTelemetryPointsAsync(job.MissionId, cancellationToken);
 
         var startedAt = timeProvider.GetUtcNow();
+        var preferTelemetryPosition = ctx.V3Context?.Policy.PreferTelemetryPosition
+            ?? ComboInferencePolicyHelper.DefaultPreferTelemetryPosition;
+
         var result = await metashapeService.DetectMissionDiseasesAsync(
             job.MissionId,
             job.TenantId,
@@ -269,6 +273,7 @@ internal sealed class MissionDiseaseJobProcessor(
             ctx.V3Context?.Policy.Confidence ?? input.ConfidenceThreshold,
             ctx.V3Context is null ? input.PolygonGeoJson : null,
             telemetryPoints,
+            preferTelemetryPosition,
             cancellationToken);
 
         if (!result.IsSuccess)
@@ -852,9 +857,11 @@ internal sealed class MissionDiseaseJobProcessor(
         for (var i = 0; i < detections.Count; i++)
         {
             var src = sources.Find(detections[i]);
-            rawCaptureTimes[i] = src?.CapturedAt is { } mediaCapturedAt
-                ? mediaCapturedAt.AddMilliseconds(src.TelemetryTimeOffsetMs ?? 0)
-                : detections[i].CapturedAt;
+            // Ưu tiên thời gian đã hiệu chỉnh TelemetryTimeOffsetMs tường minh; nếu không có thì ưu tiên
+            // EXIF GPSTimeStamp UTC từ detector (chung hệ giờ vệ tinh với Blackbox) rồi mới fallback CapturedAt của media.
+            rawCaptureTimes[i] = (src?.CapturedAt is { } mediaCapturedAt && src.TelemetryTimeOffsetMs.HasValue)
+                ? mediaCapturedAt.AddMilliseconds(src.TelemetryTimeOffsetMs.Value)
+                : detections[i].CapturedAt ?? src?.CapturedAt;
         }
 
         var tzOffset = effectivePolicy.EnableDirectionalMatching
@@ -971,6 +978,7 @@ internal sealed class MissionDiseaseJobProcessor(
                 mapping_candidate_record_id = item.MappingCandidateRecordId,
                 directional_matching = item.DirectionalMetadata.DirectionalApplied,
                 flight_leg_index = item.DirectionalMetadata.LegIndex,
+                position_source = item.DirectionalMetadata.PositionSource,
                 heading_deg = item.DirectionalMetadata.HeadingDeg,
                 camera_look_deg = item.DirectionalMetadata.CameraLookDeg,
                 camera_offset_m = item.DirectionalMetadata.OffsetMeters,

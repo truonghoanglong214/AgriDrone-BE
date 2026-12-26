@@ -83,6 +83,9 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                 var effectiveEnableDirectionalMatching = request.EnableDirectionalMatching
                     ?? currentPolicy?.EnableDirectionalMatching
                     ?? ComboInferencePolicyHelper.DefaultEnableDirectionalMatching;
+                var effectivePreferTelemetryPosition = request.PreferTelemetryPosition
+                    ?? currentPolicy?.PreferTelemetryPosition
+                    ?? ComboInferencePolicyHelper.DefaultPreferTelemetryPosition;
 
                 if (currentPolicy is not null)
                 {
@@ -99,7 +102,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                         Math.Abs(currentPolicy.CameraMountAngleDeg - effectiveCameraMountAngle) < Tolerance &&
                         Math.Abs(currentPolicy.TurnAngleThresholdDeg - effectiveTurnAngleThreshold) < Tolerance &&
                         Math.Abs(currentPolicy.RowProgressTolerance - effectiveRowProgressTolerance) < Tolerance &&
-                        currentPolicy.EnableDirectionalMatching == effectiveEnableDirectionalMatching;
+                        currentPolicy.EnableDirectionalMatching == effectiveEnableDirectionalMatching &&
+                        currentPolicy.PreferTelemetryPosition == effectivePreferTelemetryPosition;
 
                     if (sameValues && string.Equals(currentPolicy.Version, trimmedVersion, StringComparison.Ordinal))
                     {
@@ -137,7 +141,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     effectiveCameraMountAngle,
                     effectiveTurnAngleThreshold,
                     effectiveRowProgressTolerance,
-                    effectiveEnableDirectionalMatching);
+                    effectiveEnableDirectionalMatching,
+                    effectivePreferTelemetryPosition);
 
                 using var oldData = currentPolicy is null
                     ? null
@@ -156,7 +161,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                         cameraMountAngleDeg = currentPolicy.CameraMountAngleDeg,
                         turnAngleThresholdDeg = currentPolicy.TurnAngleThresholdDeg,
                         rowProgressTolerance = currentPolicy.RowProgressTolerance,
-                        enableDirectionalMatching = currentPolicy.EnableDirectionalMatching
+                        enableDirectionalMatching = currentPolicy.EnableDirectionalMatching,
+                        preferTelemetryPosition = currentPolicy.PreferTelemetryPosition
                     });
 
                 using var newData = JsonSerializer.SerializeToDocument(new
@@ -174,7 +180,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     cameraMountAngleDeg = effectiveCameraMountAngle,
                     turnAngleThresholdDeg = effectiveTurnAngleThreshold,
                     rowProgressTolerance = effectiveRowProgressTolerance,
-                    enableDirectionalMatching = effectiveEnableDirectionalMatching
+                    enableDirectionalMatching = effectiveEnableDirectionalMatching,
+                    preferTelemetryPosition = effectivePreferTelemetryPosition
                 });
 
                 model.UpdateComboInferencePolicy(updatedMetrics, now);
@@ -207,7 +214,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     effectiveCameraMountAngle,
                     effectiveTurnAngleThreshold,
                     effectiveRowProgressTolerance,
-                    effectiveEnableDirectionalMatching);
+                    effectiveEnableDirectionalMatching,
+                    effectivePreferTelemetryPosition);
 
                 return Result.Success(ComboInferencePolicyHelper.ToResponse(model, updatedPolicy));
             },

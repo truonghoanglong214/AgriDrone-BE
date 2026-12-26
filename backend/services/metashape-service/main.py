@@ -1329,6 +1329,48 @@ def _to_exif_gps_dms(decimal_degree: float):
     return ((degrees, 1), (minutes, 1), (seconds, 10000))
 
 
+def _read_exif_gps_datetime(image_path: str) -> Optional[str]:
+    """
+    Read satellite UTC timestamp (GPSDateStamp + GPSTimeStamp) from EXIF GPS IFD (0x8825).
+    Returns ISO-8601 UTC string (e.g. '2026-12-25T02:41:11Z') or None if unavailable.
+    """
+    from datetime import datetime, timedelta
+    from PIL import Image
+    try:
+        with Image.open(image_path) as img:
+            exif = img.getexif()
+            if not exif:
+                return None
+            gps_ifd = exif.get_ifd(0x8825) or {}
+            gps_date = gps_ifd.get(29)
+            gps_time = gps_ifd.get(7)
+            if not gps_date or not gps_time or len(gps_time) < 3:
+                return None
+            if isinstance(gps_date, bytes):
+                gps_date = gps_date.decode("utf-8", errors="ignore")
+            date_str = str(gps_date).strip().strip("\x00")
+            base_dt = None
+            for fmt in ("%Y:%m:%d", "%Y-%m-%d", "%Y/%m/%d"):
+                try:
+                    base_dt = datetime.strptime(date_str, fmt)
+                    break
+                except ValueError:
+                    continue
+            if base_dt is None:
+                return None
+            hh = int(float(gps_time[0]))
+            mm = int(float(gps_time[1]))
+            ss = float(gps_time[2])
+            if not (0 <= hh <= 23 and 0 <= mm <= 59 and 0.0 <= ss < 60.0):
+                return None
+            dt = base_dt + timedelta(hours=hh, minutes=mm, seconds=ss)
+            if dt.microsecond:
+                return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+            return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception:
+        return None
+
+
 def _read_image_capture_times(image_path: str) -> tuple[Optional[str], Optional[str]]:
     """Return (DateTimeOriginal, 0th.DateTime) using Pillow without modifying the file."""
     from PIL import Image
@@ -1352,23 +1394,30 @@ def _read_image_capture_times(image_path: str) -> tuple[Optional[str], Optional[
 def geotag_local_images_from_telemetry(
     image_paths: List[str],
     telemetry_points: Optional[List[TelemetryPointItem]],
-    max_diff_seconds: float = 3.0,
+    max_diff_seconds: float = 6.5,
+    overwrite_existing: bool = False,
+    write_exif: bool = True,
 ) -> Dict[str, tuple[float, float, float]]:
     """
-    Geotags ONLY local temporary image copies (never mutating MinIO objects) using flight telemetry.
-    Preserves images that already contain valid EXIF GPS and returns {local_path: (lat, lon, alt)}
-    for every newly matched image as an in-memory fallback.
+    Interpolates GPS positions from flight telemetry for local temporary image copies (never mutating MinIO objects).
+    Prefers satellite UTC GPSTimeStamp + GPSDateStamp (same GPS UTC timebase as INAV Blackbox), falling back to
+    DateTimeOriginal / 0th.DateTime with automatic 30-minute timezone offset alignment.
+    When overwrite_existing=False, only geotags images missing EXIF GPS (preserving ODM mapping behavior).
+    When overwrite_existing=True, computes interpolated Blackbox GPS for every matched image in memory.
     """
     matched_by_path: Dict[str, tuple[float, float, float]] = {}
     if not image_paths or not telemetry_points or len(telemetry_points) < 2:
         return matched_by_path
 
+    import bisect
     from datetime import timedelta
-    try:
-        import piexif  # type: ignore
-    except ImportError:
-        piexif = None
-        logger.warning("piexif is not installed; using in-memory GPS overrides without rewriting EXIF headers.")
+    piexif = None
+    if write_exif:
+        try:
+            import piexif as _piexif  # type: ignore
+            piexif = _piexif
+        except ImportError:
+            logger.warning("piexif is not installed; using in-memory GPS overrides without rewriting EXIF headers.")
 
     log_records = []
     for pt in telemetry_points:
@@ -1382,42 +1431,80 @@ def geotag_local_images_from_telemetry(
         return matched_by_path
 
     log_records.sort(key=lambda r: r["time"])
+    log_times = [r["time"] for r in log_records]
 
-    # Filter to images that actually lack EXIF GPS
-    missing_paths = [p for p in image_paths if os.path.exists(p) and extract_exif_gps(p) is None]
-    if not missing_paths:
+    if overwrite_existing:
+        target_paths = [p for p in image_paths if os.path.exists(p)]
+    else:
+        target_paths = [p for p in image_paths if os.path.exists(p) and extract_exif_gps(p) is None]
+
+    if not target_paths:
         logger.info("All %d local images already contain valid EXIF GPS; skipping telemetry geotagging.", len(image_paths))
         return matched_by_path
 
-    # Detect GoPro timelapse static DateTimeOriginal behavior
+    # Detect GoPro timelapse static DateTimeOriginal behavior (for fallback local clock)
     use_0th_datetime = False
-    if len(missing_paths) >= 2:
-        dto0, dt0_0 = _read_image_capture_times(missing_paths[0])
-        dto1, dt0_1 = _read_image_capture_times(missing_paths[1])
+    if len(target_paths) >= 2:
+        dto0, dt0_0 = _read_image_capture_times(target_paths[0])
+        dto1, dt0_1 = _read_image_capture_times(target_paths[1])
         if dto0 and dto1 and dto0 == dto1 and dt0_0 and dt0_1 and dt0_0 != dt0_1:
             use_0th_datetime = True
             logger.info("Detected static DateTimeOriginal (GoPro timelapse); using 0th.DateTime per frame.")
 
-    def pick_time_str(path: str) -> Optional[str]:
+    def pick_local_time_str(path: str) -> Optional[str]:
         dto, dt0 = _read_image_capture_times(path)
         if use_0th_datetime and dt0:
             return dt0
         return dto or dt0
 
-    # Auto-detect camera timezone offset (in 30-minute increments, e.g. +7.0h = +25200s)
+    def interpolate_telemetry(target_dt) -> Optional[tuple[float, float, float]]:
+        idx = bisect.bisect_left(log_times, target_dt)
+        if idx == 0:
+            r0 = log_records[0]
+            if abs((r0["time"] - target_dt).total_seconds()) > max_diff_seconds:
+                return None
+            return r0["lat"], r0["lon"], r0["alt"]
+        if idx >= len(log_records):
+            rn = log_records[-1]
+            if abs((target_dt - rn["time"]).total_seconds()) > max_diff_seconds:
+                return None
+            return rn["lat"], rn["lon"], rn["alt"]
+        left = log_records[idx - 1]
+        right = log_records[idx]
+        span_s = (right["time"] - left["time"]).total_seconds()
+        if span_s > 5.0:
+            # Do not interpolate across an Arm/Disarm gap; clamp only if close to one edge.
+            ld = abs((target_dt - left["time"]).total_seconds())
+            rd = abs((right["time"] - target_dt).total_seconds())
+            if min(ld, rd) > max_diff_seconds:
+                return None
+            pick = left if ld <= rd else right
+            return pick["lat"], pick["lon"], pick["alt"]
+        if span_s <= 1e-6:
+            return right["lat"], right["lon"], right["alt"]
+        alpha = max(0.0, min(1.0, (target_dt - left["time"]).total_seconds() / span_s))
+        return (
+            left["lat"] + (right["lat"] - left["lat"]) * alpha,
+            left["lon"] + (right["lon"] - left["lon"]) * alpha,
+            left["alt"] + (right["alt"] - left["alt"]) * alpha,
+        )
+
+    # Auto-detect camera timezone offset (in 30-minute increments, e.g. +7.0h = +25200s) for local-clock fallback
     effective_offset = 0.0
-    for sample_path in missing_paths[:5]:
-        t_str = pick_time_str(sample_path)
+    for sample_path in target_paths[:5]:
+        if _read_exif_gps_datetime(sample_path):
+            continue
+        t_str = pick_local_time_str(sample_path)
         if not t_str:
             continue
         try:
             s_dt = _parse_telemetry_or_exif_time(t_str)
-            min_diff_0 = min(abs((r["time"] - s_dt).total_seconds()) for r in log_records)
+            min_diff_0 = min(abs((t - s_dt).total_seconds()) for t in log_times)
             if min_diff_0 > max_diff_seconds:
-                raw_delta = (s_dt - log_records[0]["time"]).total_seconds()
+                raw_delta = (s_dt - log_times[0]).total_seconds()
                 candidate_offset = round(raw_delta / 1800.0) * 1800.0
                 shifted_dt = s_dt - timedelta(seconds=candidate_offset)
-                min_diff_cand = min(abs((r["time"] - shifted_dt).total_seconds()) for r in log_records)
+                min_diff_cand = min(abs((t - shifted_dt).total_seconds()) for t in log_times)
                 if min_diff_cand <= max_diff_seconds:
                     effective_offset = float(candidate_offset)
                     logger.info(
@@ -1430,35 +1517,46 @@ def geotag_local_images_from_telemetry(
             continue
 
     tagged_exif_count = 0
-    for filepath in missing_paths:
-        t_str = pick_time_str(filepath)
-        if not t_str:
-            continue
-        try:
-            img_dt = _parse_telemetry_or_exif_time(t_str)
-        except Exception:
+    gps_clock_hits = 0
+    for filepath in target_paths:
+        gps_dt_str = _read_exif_gps_datetime(filepath)
+        if gps_dt_str:
+            try:
+                target_dt = _parse_telemetry_or_exif_time(gps_dt_str)
+                img_dt = target_dt
+                gps_clock_hits += 1
+            except Exception:
+                continue
+        else:
+            t_str = pick_local_time_str(filepath)
+            if not t_str:
+                continue
+            try:
+                img_dt = _parse_telemetry_or_exif_time(t_str)
+            except Exception:
+                continue
+            target_dt = img_dt - timedelta(seconds=effective_offset)
+
+        interp = interpolate_telemetry(target_dt)
+        if interp is None:
             continue
 
-        target_dt = img_dt - timedelta(seconds=effective_offset)
-        nearest = min(log_records, key=lambda r: abs((r["time"] - target_dt).total_seconds()))
-        diff_s = abs((nearest["time"] - target_dt).total_seconds())
-        if diff_s > max_diff_seconds:
-            continue
-
-        lat, lon, alt = nearest["lat"], nearest["lon"], nearest["alt"]
+        lat, lon, alt = interp
         matched_by_path[filepath] = (lat, lon, alt)
 
-        if piexif is not None and filepath.lower().endswith((".jpg", ".jpeg")):
+        if write_exif and piexif is not None and filepath.lower().endswith((".jpg", ".jpeg")):
             try:
                 exif_dict = piexif.load(filepath)
-                exif_dict["GPS"] = {
+                gps_dict = exif_dict.get("GPS") if isinstance(exif_dict.get("GPS"), dict) else {}
+                gps_dict.update({
                     piexif.GPSIFD.GPSLatitudeRef: b"N" if lat >= 0 else b"S",
                     piexif.GPSIFD.GPSLatitude: _to_exif_gps_dms(abs(lat)),
                     piexif.GPSIFD.GPSLongitudeRef: b"E" if lon >= 0 else b"W",
                     piexif.GPSIFD.GPSLongitude: _to_exif_gps_dms(abs(lon)),
                     piexif.GPSIFD.GPSAltitudeRef: 0 if alt >= 0 else 1,
                     piexif.GPSIFD.GPSAltitude: (int(abs(alt) * 100), 100),
-                }
+                })
+                exif_dict["GPS"] = gps_dict
                 formatted_time = img_dt.strftime("%Y:%m:%d %H:%M:%S").encode("utf-8")
                 if "Exif" not in exif_dict or not isinstance(exif_dict["Exif"], dict):
                     exif_dict["Exif"] = {}
@@ -1470,9 +1568,11 @@ def geotag_local_images_from_telemetry(
                 logger.warning("piexif insert skipped for %s (using in-memory GPS fallback): %s", filepath, ex)
 
     logger.info(
-        "Local temp geotagging summary: %d/%d missing-GPS images matched telemetry (%d EXIF headers written).",
+        "Local telemetry geotagging summary: %d/%d images matched (overwrite=%s, gps_utc_clock=%d, exif_written=%d).",
         len(matched_by_path),
-        len(missing_paths),
+        len(target_paths),
+        overwrite_existing,
+        gps_clock_hits,
         tagged_exif_count,
     )
     return matched_by_path
@@ -1541,8 +1641,8 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
     # Mỗi lần chạy một thư mục MinIO riêng: chạy lại không ghi đè ảnh bằng chứng (đã đăng ký media) của lần trước.
     run_prefix = f"tenants/{request.tenant_id}/media/{request.mission_id}/disease/{uuid.uuid4().hex}"
 
-    # (đường dẫn cục bộ, tên nội bộ img_XXXX, GPS, khóa MinIO gốc — None khi lấy từ thư mục cục bộ)
-    local_image_items: list[tuple[str, str, Optional[tuple[float, float]], Optional[str]]] = []
+    # (đường dẫn cục bộ, tên nội bộ img_XXXX, GPS, khóa MinIO gốc, captured_at UTC ISO)
+    local_image_items: list[tuple[str, str, Optional[tuple[float, float]], Optional[str], Optional[str]]] = []
     image_outcomes: list[ImageInferenceOutcome] = []
 
     # 1. Thu thập ảnh: từ request.images (MinIO hoặc disk)
@@ -1575,6 +1675,9 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
             telemetry_gps_map = geotag_local_images_from_telemetry(
                 [item[0] for item in downloaded_candidates],
                 request.telemetry_points,
+                max_diff_seconds=6.5,
+                overwrite_existing=request.prefer_telemetry_position,
+                write_exif=not request.prefer_telemetry_position,
             )
 
         # Detect GoPro timelapse static DateTimeOriginal so per-frame EXIF time is preserved.
@@ -1586,22 +1689,27 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
                 use_0th_dt = True
 
         for local_path, img_filename, storage_key in downloaded_candidates:
-            gps_coords = extract_exif_gps(local_path)
-            if gps_coords is None and local_path in telemetry_gps_map:
-                lat, lon, _ = telemetry_gps_map[local_path]
-                gps_coords = (lat, lon)
+            exif_gps = extract_exif_gps(local_path)
+            tel_gps = (telemetry_gps_map[local_path][0], telemetry_gps_map[local_path][1]) if local_path in telemetry_gps_map else None
+            if request.prefer_telemetry_position:
+                gps_coords = tel_gps if tel_gps is not None else exif_gps
+            else:
+                gps_coords = exif_gps if exif_gps is not None else tel_gps
             if gps_coords is None:
                 image_outcomes.append(ImageInferenceOutcome(storage_key=storage_key, status="FAILED", error_message="Missing or invalid EXIF GPS"))
                 continue
 
-            captured_at_iso = None
-            dto, dt0 = _read_image_capture_times(local_path)
-            raw_t = (dt0 if (use_0th_dt and dt0) else (dto or dt0))
-            if raw_t:
-                try:
-                    captured_at_iso = _parse_telemetry_or_exif_time(raw_t).strftime("%Y-%m-%dT%H:%M:%SZ")
-                except Exception:
-                    captured_at_iso = None
+            # Ưu tiên GPSTimeStamp + GPSDateStamp (giờ vệ tinh UTC, chung hệ thời gian với Blackbox INAV).
+            # Chỉ fallback sang DateTimeOriginal / 0th.DateTime khi ảnh không có GPSTimeStamp.
+            captured_at_iso = _read_exif_gps_datetime(local_path)
+            if not captured_at_iso:
+                dto, dt0 = _read_image_capture_times(local_path)
+                raw_t = (dt0 if (use_0th_dt and dt0) else (dto or dt0))
+                if raw_t:
+                    try:
+                        captured_at_iso = _parse_telemetry_or_exif_time(raw_t).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    except Exception:
+                        captured_at_iso = None
 
             # Giữ khóa MinIO gốc: tên nội bộ img_XXXX không khớp được media đã đăng ký phía .NET.
             local_image_items.append((local_path, img_filename, gps_coords, storage_key, captured_at_iso))

@@ -1,0 +1,40 @@
+=== KET QUA KIEM CHUNG GHEP ANH (GPSTimeStamp UTC) VOI BLACKBOX TELEMETRY ===
+Tong so anh: 314 | Khop vao 4 Leg: 313/314 (99.7%) | Ngoai Leg: 1 ['h1_17_T_2s.JPG']
+  Leg #1 (Seg_04): 100 anh | 02:41:07.171 .. 02:42:59.920Z | len=45.4m | brg=285.2 deg
+  Leg #2 (Seg_05): 94 anh | 02:43:53.844 .. 02:45:37.708Z | len=47.9m | brg=104.3 deg
+  Leg #3 (Seg_06): 80 anh | 02:46:06.629 .. 02:47:27.174Z | len=43.4m | brg=282.6 deg
+  Leg #4 (Seg_08): 39 anh | 02:48:42.095 .. 02:49:52.500Z | len=40.0m | brg=103.7 deg
+
+Do lech thoi gian toi diem Telemetry gan nhat (trong khung bay thang, n=303 anh):
+  Min    = 0.2 ms
+  Median = 30.1 ms
+  Mean   = 31.1 ms
+  Max    = 166.1 ms
+  (Ngoai ra co 10 anh chup sau/truoc luc tat/mo Arm 0.3s..5.5s duoc giu lai o mep Leg)
+
+Quy doi sai so vi tri (met) theo toc do bay thuc te cua tung diem:
+  Tai dung do lech lay mau (dt_ms):     median = 0.014 m | mean = 0.061 m
+  Cong them lam tron EXIF TB (500 ms):  median = 0.240 m | mean = 0.259 m
+  Cong them lam tron EXIF Max (1000ms): median = 0.480 m | mean = 0.519 m
+
+=== MAU 10 ANH DAU TIEN + CAC ANH DAU/CUOI HANG (h1/h2/h3) ===
+STT | TenAnh          | GPSTimeStamp UTC     | Leg | Seq  | Telemetry Time UTC       | Lech(ms) |   Spd | TrangThai
+-------------------------------------------------------------------------------------------------------------------
+  1 | h2-01_P.JPG     | 2026-12-25T02:41:11Z |   1 |   80 | 2026-12-25T02:41:10.949Z |    +50.1 |  0.63 | MATCHED_IN_LEG
+  2 | LIWC1222.JPG    | 2026-12-25T02:41:14Z |   1 |  105 | 2026-12-25T02:41:14.063Z |    -63.1 |  0.33 | MATCHED_IN_LEG
+  3 | EFZX4021.JPG    | 2026-12-25T02:41:15Z |   1 |  113 | 2026-12-25T02:41:15.068Z |    -68.5 |  0.42 | MATCHED_IN_LEG
+  4 | WGAT1749.JPG    | 2026-12-25T02:41:16Z |   1 |  121 | 2026-12-25T02:41:15.932Z |    +67.2 |  0.22 | MATCHED_IN_LEG
+  5 | LPPG7716.JPG    | 2026-12-25T02:41:17Z |   1 |  130 | 2026-12-25T02:41:17.058Z |    -58.3 |  0.12 | MATCHED_IN_LEG
+  6 | PQZR9657.JPG    | 2026-12-25T02:41:18Z |   1 |  138 | 2026-12-25T02:41:17.943Z |    +56.5 |  0.34 | MATCHED_IN_LEG
+  7 | KEII5546.JPG    | 2026-12-25T02:41:19Z |   1 |  147 | 2026-12-25T02:41:19.068Z |    -68.3 |  0.82 | MATCHED_IN_LEG
+  8 | AVOV9154.JPG    | 2026-12-25T02:41:20Z |   1 |  156 | 2026-12-25T02:41:20.051Z |    -51.9 |  0.30 | MATCHED_IN_LEG
+  9 | KHKB6987.JPG    | 2026-12-25T02:41:21Z |   1 |  163 | 2026-12-25T02:41:21.058Z |    -58.2 |  0.69 | MATCHED_IN_LEG
+ 10 | REBI8729.JPG    | 2026-12-25T02:41:22Z |   1 |  172 | 2026-12-25T02:41:22.062Z |    -62.9 |  0.50 | MATCHED_IN_LEG
+...
+100 | h2_17_P.JPG     | 2026-12-25T02:42:52Z |   1 |  874 | 2026-12-25T02:42:51.950Z |    +49.8 |  0.44 | MATCHED_IN_LEG
+101 | h2_17_T.JPG     | 2026-12-25T02:44:04Z |   2 | 1007 | 2026-12-25T02:44:03.981Z |    +18.7 |  0.10 | MATCHED_IN_LEG
+194 | h2_01_T.JPG     | 2026-12-25T02:45:38Z |   2 | 1705 | 2026-12-25T02:45:37.708Z |   +291.2 |  0.34 | MATCHED_SESSION_EDGE (0.3s)
+195 | h3_01_P.JPG     | 2026-12-25T02:46:13Z |   3 | 1761 | 2026-12-25T02:46:13.030Z |    -30.6 |  0.59 | MATCHED_IN_LEG
+274 | h3_17_P.JPG     | 2026-12-25T02:47:32Z |   3 | 2332 | 2026-12-25T02:47:27.174Z |  +4825.5 |  0.40 | MATCHED_SESSION_EDGE (4.8s)
+275 | h1_17_T_2s.JPG  | 2026-12-25T02:48:34Z |     | 2400 | 2026-12-25T02:48:33.102Z |   +898.0 |  0.03 | OUTSIDE_LEG
+314 | h1_01_T_2s.JPG  | 2026-12-25T02:49:58Z |   4 | 2961 | 2026-12-25T02:49:52.500Z |  +5499.1 |  0.82 | MATCHED_SESSION_EDGE (5.5s)

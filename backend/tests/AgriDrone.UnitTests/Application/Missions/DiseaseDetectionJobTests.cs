@@ -580,6 +580,7 @@ public sealed class DiseaseDetectionJobTests
             double confidenceThreshold = 0.25,
             object? polygonGeoJson = null,
             IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
+            bool preferTelemetryPosition = true,
             CancellationToken cancellationToken = default)
         {
             DetectDiseaseCalls++;

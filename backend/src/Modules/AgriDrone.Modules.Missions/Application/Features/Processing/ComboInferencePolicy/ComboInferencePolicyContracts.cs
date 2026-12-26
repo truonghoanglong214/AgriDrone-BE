@@ -23,7 +23,8 @@ public sealed record ComboInferencePolicyResponse(
     double CameraMountAngleDeg = ComboInferencePolicyHelper.DefaultCameraMountAngleDeg,
     double TurnAngleThresholdDeg = ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg,
     double RowProgressTolerance = ComboInferencePolicyHelper.DefaultRowProgressTolerance,
-    bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching);
+    bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching,
+    bool PreferTelemetryPosition = ComboInferencePolicyHelper.DefaultPreferTelemetryPosition);
 
 public sealed record GetActiveComboInferencePolicyQuery()
     : IRequest<Result<ComboInferencePolicyResponse>>;
@@ -42,7 +43,8 @@ public sealed record UpdateComboInferencePolicyCommand(
     double? CameraMountAngleDeg = null,
     double? TurnAngleThresholdDeg = null,
     double? RowProgressTolerance = null,
-    bool? EnableDirectionalMatching = null)
+    bool? EnableDirectionalMatching = null,
+    bool? PreferTelemetryPosition = null)
     : IRequest<Result<ComboInferencePolicyResponse>>;
 
 internal static class ComboInferencePolicyHelper
@@ -57,6 +59,7 @@ internal static class ComboInferencePolicyHelper
     public const double DefaultTurnAngleThresholdDeg = 15.0;
     public const double DefaultRowProgressTolerance = 0.25;
     public const bool DefaultEnableDirectionalMatching = true;
+    public const bool DefaultPreferTelemetryPosition = true;
 
     public static ComboInferencePolicy? Read(AiModelVersion model)
     {
@@ -137,6 +140,17 @@ internal static class ComboInferencePolicyHelper
             enableDirectionalMatching = enableDirProp.GetBoolean();
         }
 
+        var preferTelemetryPosition = DefaultPreferTelemetryPosition;
+        if (policy.TryGetProperty("preferTelemetryPosition", out var preferTelProp))
+        {
+            if (preferTelProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return null;
+            }
+
+            preferTelemetryPosition = preferTelProp.GetBoolean();
+        }
+
         return new ComboInferencePolicy(
             model.Id,
             policyVersion.Trim(),
@@ -152,7 +166,8 @@ internal static class ComboInferencePolicyHelper
             cameraMountAngleDeg,
             turnAngleThresholdDeg,
             rowProgressTolerance,
-            enableDirectionalMatching);
+            enableDirectionalMatching,
+            preferTelemetryPosition);
 
         bool ReadNumber(string name, out double value)
         {
@@ -203,7 +218,8 @@ internal static class ComboInferencePolicyHelper
             CameraMountAngleDeg: policy.CameraMountAngleDeg,
             TurnAngleThresholdDeg: policy.TurnAngleThresholdDeg,
             RowProgressTolerance: policy.RowProgressTolerance,
-            EnableDirectionalMatching: policy.EnableDirectionalMatching);
+            EnableDirectionalMatching: policy.EnableDirectionalMatching,
+            PreferTelemetryPosition: policy.PreferTelemetryPosition);
 
     public static JsonDocument BuildMetricsWithPolicy(
         JsonDocument existingMetrics,
@@ -220,7 +236,8 @@ internal static class ComboInferencePolicyHelper
         double cameraMountAngleDeg = DefaultCameraMountAngleDeg,
         double turnAngleThresholdDeg = DefaultTurnAngleThresholdDeg,
         double rowProgressTolerance = DefaultRowProgressTolerance,
-        bool enableDirectionalMatching = DefaultEnableDirectionalMatching)
+        bool enableDirectionalMatching = DefaultEnableDirectionalMatching,
+        bool preferTelemetryPosition = DefaultPreferTelemetryPosition)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -253,6 +270,7 @@ internal static class ComboInferencePolicyHelper
             writer.WriteNumber("turnAngleThresholdDeg", turnAngleThresholdDeg);
             writer.WriteNumber("rowProgressTolerance", rowProgressTolerance);
             writer.WriteBoolean("enableDirectionalMatching", enableDirectionalMatching);
+            writer.WriteBoolean("preferTelemetryPosition", preferTelemetryPosition);
             writer.WriteEndObject();
 
             writer.WriteEndObject();

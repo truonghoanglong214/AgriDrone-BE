@@ -712,6 +712,7 @@ public sealed class MetashapeService(
         double confidenceThreshold = 0.25,
         object? polygonGeoJson = null,
         IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
+        bool preferTelemetryPosition = true,
         CancellationToken cancellationToken = default)
     {
         var imageList = images?.ToList() ?? new List<MetashapeTaskImageItem>();
@@ -721,6 +722,7 @@ public sealed class MetashapeService(
             ["tenant_id"] = tenantId.ToString("D"),
             ["confidence_threshold"] = confidenceThreshold,
             ["polygon_geojson"] = CleanPolygonGeoJson(polygonGeoJson),
+            ["prefer_telemetry_position"] = preferTelemetryPosition,
             ["images"] = imageList.Select(img => new
             {
                 storage_key = img.StorageKey,

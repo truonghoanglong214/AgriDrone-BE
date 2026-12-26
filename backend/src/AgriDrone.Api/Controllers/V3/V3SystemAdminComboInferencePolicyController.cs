@@ -53,7 +53,8 @@ public sealed class V3SystemAdminComboInferencePolicyController(ISender sender) 
                 request.CameraMountAngleDeg,
                 request.TurnAngleThresholdDeg,
                 request.RowProgressTolerance,
-                request.EnableDirectionalMatching),
+                request.EnableDirectionalMatching,
+                request.PreferTelemetryPosition),
             cancellationToken);
 
         return result.ToHttpResult(HttpContext, Results.Ok);

@@ -125,6 +125,7 @@ public interface IMetashapeService
         double confidenceThreshold = 0.25,
         object? polygonGeoJson = null,
         IReadOnlyList<MissionTelemetryPointItem>? telemetryPoints = null,
+        bool preferTelemetryPosition = true,
         CancellationToken cancellationToken = default);
 
     Task<(byte[] Bytes, string FileName)?> DownloadDiseasesCsvAsync(
