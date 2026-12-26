@@ -285,6 +285,13 @@ internal static class FinancialReportCalculator
         return matched ?? earliest!;
     }
 
+    internal sealed record OrderOperatingCostBreakdown(
+        decimal EstimatedManagerCommission,
+        decimal EstimatedTravelAndLocalAllowance,
+        decimal EstimatedReflightReserve,
+        int FlightCount,
+        bool IsLocalOrder);
+
     internal static (MonthlyOperatingCostSummary PeriodOperatingCosts, IReadOnlyList<FinancialReportMonthlyBreakdownItem> MonthlyBreakdown)
         CalculatePeriodOperatingCostsAndBreakdown(
             IReadOnlyList<FinancialHistoryRow[]> groupedOrderRows,
@@ -295,10 +302,30 @@ internal static class FinancialReportCalculator
             IReadOnlyList<PricingConfigHistoryEntry> configHistory,
             SurveyPricingEstimateOptions fallbackOptions)
     {
+        var result = CalculatePeriodOperatingCostsAndBreakdownWithOrders(
+            groupedOrderRows, period, now, coverage, service, configHistory, fallbackOptions, reportLines: null);
+        return (result.PeriodOperatingCosts, result.MonthlyBreakdown);
+    }
+
+    internal static (
+        MonthlyOperatingCostSummary PeriodOperatingCosts,
+        IReadOnlyList<FinancialReportMonthlyBreakdownItem> MonthlyBreakdown,
+        IReadOnlyList<FinancialReportLine> EnrichedLines)
+        CalculatePeriodOperatingCostsAndBreakdownWithOrders(
+            IReadOnlyList<FinancialHistoryRow[]> groupedOrderRows,
+            FinancialReportPeriod period,
+            DateTimeOffset now,
+            DateTimeOffset coverage,
+            string? service,
+            IReadOnlyList<PricingConfigHistoryEntry> configHistory,
+            SurveyPricingEstimateOptions fallbackOptions,
+            IReadOnlyList<FinancialReportLine>? reportLines)
+    {
         var operatingSince = ResolveOperatingSinceUtc(groupedOrderRows, coverage);
         var subPeriods = period.GetMonthSubPeriods();
         var items = new List<FinancialReportMonthlyBreakdownItem>(subPeriods.Count);
         var monthCostResults = new List<(MonthlyOperatingCostSummary Costs, PricingConfigHistoryEntry Config, bool Started, decimal NetRevenue, decimal CancellationRetention)>(subPeriods.Count);
+        var orderCostTotals = new Dictionary<Guid, OrderOperatingCostBreakdown>();
 
         foreach (var monthPeriod in subPeriods)
         {
@@ -321,6 +348,43 @@ internal static class FinancialReportCalculator
             else
             {
                 monthLines = [];
+            }
+
+            foreach (var monthLine in monthLines)
+            {
+                var linePublishedTravelFee = monthLine.PublishedInPeriod ? Math.Max(0m, monthLine.TravelFee) : 0m;
+                var lineIsLocal = monthLine.PublishedInPeriod &&
+                    monthLine.TravelFee <= 0m &&
+                    (!monthLine.DistanceKm.HasValue || monthLine.DistanceKm.Value <= resolvedConfig.Options.FreeRadiusKm);
+                var lineFlights = monthLine.PublishedInPeriod
+                    ? (string.Equals(monthLine.Service, "COMBO", StringComparison.OrdinalIgnoreCase) ? 2 : 1)
+                    : 0;
+                var lineCommission = Math.Round(
+                    (monthLine.NetRevenue - linePublishedTravelFee) * resolvedConfig.Options.ManagerCommissionRate,
+                    0,
+                    MidpointRounding.AwayFromZero);
+                var lineTravelAndLocal = linePublishedTravelFee +
+                    (lineIsLocal ? resolvedConfig.Options.LocalCarFuelAllowance : 0m);
+                var lineReflight = lineFlights * resolvedConfig.Options.ReflightReservePerFlight;
+
+                if (orderCostTotals.TryGetValue(monthLine.OrderId, out var existing))
+                {
+                    orderCostTotals[monthLine.OrderId] = new OrderOperatingCostBreakdown(
+                        EstimatedManagerCommission: existing.EstimatedManagerCommission + lineCommission,
+                        EstimatedTravelAndLocalAllowance: existing.EstimatedTravelAndLocalAllowance + lineTravelAndLocal,
+                        EstimatedReflightReserve: existing.EstimatedReflightReserve + lineReflight,
+                        FlightCount: existing.FlightCount + lineFlights,
+                        IsLocalOrder: existing.IsLocalOrder || lineIsLocal);
+                }
+                else
+                {
+                    orderCostTotals[monthLine.OrderId] = new OrderOperatingCostBreakdown(
+                        EstimatedManagerCommission: lineCommission,
+                        EstimatedTravelAndLocalAllowance: lineTravelAndLocal,
+                        EstimatedReflightReserve: lineReflight,
+                        FlightCount: lineFlights,
+                        IsLocalOrder: lineIsLocal);
+                }
             }
 
             var publishedServiceValue = monthLines.Sum(x => x.PublishedServiceValue);
@@ -391,6 +455,25 @@ internal static class FinancialReportCalculator
             ? Math.Round((totalNetProfit / totalIncome) * 100m, 1, MidpointRounding.AwayFromZero)
             : null;
 
+        var enrichedLines = reportLines is null
+            ? Array.Empty<FinancialReportLine>()
+            : reportLines.Select(line =>
+                orderCostTotals.TryGetValue(line.OrderId, out var cost)
+                    ? line with
+                    {
+                        EstimatedManagerCommission = cost.EstimatedManagerCommission,
+                        EstimatedTravelAndLocalAllowance = cost.EstimatedTravelAndLocalAllowance,
+                        EstimatedReflightReserve = cost.EstimatedReflightReserve,
+                        FlightCount = cost.FlightCount,
+                        IsLocalOrder = cost.IsLocalOrder
+                    }
+                    : line).ToArray();
+
+        var sumLineCommissions = reportLines is null
+            ? orderCostTotals.Values.Sum(x => x.EstimatedManagerCommission)
+            : enrichedLines.Sum(x => x.EstimatedManagerCommission);
+        var unallocatedCommissionAdjustment = totalManagerCommission - sumLineCommissions;
+
         var periodOperatingCosts = new MonthlyOperatingCostSummary(
             PricingConfigVersion: displayMonth.Config.VersionNumber,
             PricingConfigSource: displayMonth.Config.Source,
@@ -410,9 +493,10 @@ internal static class FinancialReportCalculator
             EstimatedNetProfitMarginPercent: totalMarginPercent,
             PeriodMonthCount: totalPeriodMonthCount,
             FixedCostPerMonth: displayMonth.Config.Options.MonthlyFixedCost,
-            UsesMultipleConfigVersions: distinctStartedConfigVersions > 1);
+            UsesMultipleConfigVersions: distinctStartedConfigVersions > 1,
+            UnallocatedCommissionAdjustment: unallocatedCommissionAdjustment);
 
-        return (periodOperatingCosts, items);
+        return (periodOperatingCosts, items, enrichedLines);
     }
 
     public static IReadOnlyList<FinancialReportMonthlyBreakdownItem> CalculateMonthlyBreakdown(

@@ -188,17 +188,19 @@ internal sealed class MonthlyFinancialReportQuery(
                 SurveyPricingConfigResponse.ToEstimateOptions(c)))
             .ToArray();
 
-        var (operatingCosts, monthlyBreakdown) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdown(
+        var (operatingCosts, monthlyBreakdown, enrichedLines) = FinancialReportCalculator.CalculatePeriodOperatingCostsAndBreakdownWithOrders(
             groupedRows,
             period,
             now,
             coverage,
             service,
             configHistory,
-            fallbackOptions);
+            fallbackOptions,
+            report.Lines);
 
         return report with
         {
+            Lines = enrichedLines,
             OperatingCosts = operatingCosts,
             MonthlyBreakdown = monthlyBreakdown
         };
