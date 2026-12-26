@@ -22,7 +22,8 @@ public sealed record DiseaseDetectionItem(
     string? AnnotatedStorageKey = null,
     string? CropStorageKey = null,
     string? AnnotatedSha256 = null,
-    string? CropSha256 = null);
+    string? CropSha256 = null,
+    DateTimeOffset? CapturedAt = null);
 
 /// <summary>
 /// Individual inference outcome for a single raw image input.

@@ -47,7 +47,13 @@ public sealed class V3SystemAdminComboInferencePolicyController(ISender sender) 
                 request.MinClusterTrees!.Value,
                 request.BoundaryReviewThresholdMeters,
                 request.MaxSnapDistanceMeters,
-                request.MatchingToleranceMeters),
+                request.MatchingToleranceMeters,
+                request.CrossTrackToleranceMeters,
+                request.CameraOffsetMeters,
+                request.CameraMountAngleDeg,
+                request.TurnAngleThresholdDeg,
+                request.RowProgressTolerance,
+                request.EnableDirectionalMatching),
             cancellationToken);
 
         return result.ToHttpResult(HttpContext, Results.Ok);

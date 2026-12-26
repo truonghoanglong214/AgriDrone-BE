@@ -331,6 +331,21 @@ internal sealed class MissionDiseaseJobDataAccess(
                 farmId)
                 .ToListAsync(cancellationToken);
 
+        public Task<List<TelemetryHeadingPoint>> ListMissionTelemetryHeadingPointsAsync(
+            Guid missionId,
+            CancellationToken cancellationToken) =>
+            dbContext.MissionTelemetryPoints
+                .AsNoTracking()
+                .Where(point => point.MissionId == missionId)
+                .OrderBy(point => point.RecordedAt)
+                .Select(point => new TelemetryHeadingPoint(
+                    point.RecordedAt,
+                    point.Location.Y,
+                    point.Location.X,
+                    point.HeadingDeg.HasValue ? (double?)point.HeadingDeg.Value : null,
+                    point.SpeedMps.HasValue ? (double?)point.SpeedMps.Value : null))
+                .ToListAsync(cancellationToken);
+
         public Task<List<DiseaseGuideItem>> ListActiveDiseaseGuidesAsync(
             IReadOnlyCollection<string> suspectedClassCodes,
             DateTimeOffset evaluatedAt,

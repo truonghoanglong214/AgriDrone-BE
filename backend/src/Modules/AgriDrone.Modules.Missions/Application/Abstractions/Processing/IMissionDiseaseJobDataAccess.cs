@@ -6,6 +6,13 @@ using AgriDrone.Modules.Missions.Domain.Processing;
 
 namespace AgriDrone.Modules.Missions.Application.Abstractions.Processing;
 
+internal sealed record TelemetryHeadingPoint(
+    DateTimeOffset RecordedAt,
+    double Latitude,
+    double Longitude,
+    double? HeadingDeg,
+    double? SpeedMps);
+
 internal sealed record ComboCommercialSnapshotRow(
     string ServiceCode,
     bool ScreensDisease,
@@ -166,6 +173,10 @@ internal interface IMissionDiseaseJobSaveSession
 
     Task<List<MissionDiseaseJobProcessor.PlantMatchTarget>> LoadFarmPlantMatchTargetsAsync(
         Guid farmId,
+        CancellationToken cancellationToken);
+
+    Task<List<TelemetryHeadingPoint>> ListMissionTelemetryHeadingPointsAsync(
+        Guid missionId,
         CancellationToken cancellationToken);
 
     Task<List<DiseaseGuideItem>> ListActiveDiseaseGuidesAsync(

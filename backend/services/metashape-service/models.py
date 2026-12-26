@@ -230,6 +230,7 @@ class DiseaseDetectionItem(BaseModel):
     # SHA-256 (hex) của file đã upload — .NET cần checksum để đăng ký media.
     annotated_sha256: Optional[str] = None
     crop_sha256: Optional[str] = None
+    captured_at: Optional[str] = None
 
 
 class DiseaseDetectMissionRequest(BaseModel):

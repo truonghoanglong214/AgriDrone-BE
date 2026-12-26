@@ -41,5 +41,25 @@ internal sealed class UpdateComboInferencePolicyCommandValidator
         RuleFor(c => c.MatchingToleranceMeters)
             .Must(v => !v.HasValue || (double.IsFinite(v.Value) && v.Value is > 0 and <= 1000))
             .WithMessage("MatchingToleranceMeters must be greater than 0 and at most 1000.");
+
+        RuleFor(c => c.CrossTrackToleranceMeters)
+            .Must(v => !v.HasValue || (double.IsFinite(v.Value) && v.Value is > 0 and <= 1000))
+            .WithMessage("CrossTrackToleranceMeters must be greater than 0 and at most 1000.");
+
+        RuleFor(c => c.CameraOffsetMeters)
+            .Must(v => !v.HasValue || (double.IsFinite(v.Value) && v.Value is >= 0 and <= 50))
+            .WithMessage("CameraOffsetMeters must be between 0 and 50.");
+
+        RuleFor(c => c.CameraMountAngleDeg)
+            .Must(v => !v.HasValue || (double.IsFinite(v.Value) && v.Value is >= -180 and <= 180))
+            .WithMessage("CameraMountAngleDeg must be between -180 and 180.");
+
+        RuleFor(c => c.TurnAngleThresholdDeg)
+            .Must(v => !v.HasValue || (double.IsFinite(v.Value) && v.Value is >= 1 and <= 90))
+            .WithMessage("TurnAngleThresholdDeg must be between 1 and 90.");
+
+        RuleFor(c => c.RowProgressTolerance)
+            .Must(v => !v.HasValue || (double.IsFinite(v.Value) && v.Value is >= 0.05 and <= 1.0))
+            .WithMessage("RowProgressTolerance must be between 0.05 and 1.0.");
     }
 }

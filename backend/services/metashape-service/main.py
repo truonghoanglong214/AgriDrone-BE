@@ -1577,6 +1577,14 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
                 request.telemetry_points,
             )
 
+        # Detect GoPro timelapse static DateTimeOriginal so per-frame EXIF time is preserved.
+        use_0th_dt = False
+        if len(downloaded_candidates) >= 2:
+            dto0, dt0_0 = _read_image_capture_times(downloaded_candidates[0][0])
+            dto1, dt0_1 = _read_image_capture_times(downloaded_candidates[1][0])
+            if dto0 and dto1 and dto0 == dto1 and dt0_0 and dt0_1 and dt0_0 != dt0_1:
+                use_0th_dt = True
+
         for local_path, img_filename, storage_key in downloaded_candidates:
             gps_coords = extract_exif_gps(local_path)
             if gps_coords is None and local_path in telemetry_gps_map:
@@ -1586,8 +1594,17 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
                 image_outcomes.append(ImageInferenceOutcome(storage_key=storage_key, status="FAILED", error_message="Missing or invalid EXIF GPS"))
                 continue
 
+            captured_at_iso = None
+            dto, dt0 = _read_image_capture_times(local_path)
+            raw_t = (dt0 if (use_0th_dt and dt0) else (dto or dt0))
+            if raw_t:
+                try:
+                    captured_at_iso = _parse_telemetry_or_exif_time(raw_t).strftime("%Y-%m-%dT%H:%M:%SZ")
+                except Exception:
+                    captured_at_iso = None
+
             # Giữ khóa MinIO gốc: tên nội bộ img_XXXX không khớp được media đã đăng ký phía .NET.
-            local_image_items.append((local_path, img_filename, gps_coords, storage_key))
+            local_image_items.append((local_path, img_filename, gps_coords, storage_key, captured_at_iso))
 
     # Fallback: kiểm tra nếu ảnh đã có trong thư mục images
     elif os.path.exists(images_dir):
@@ -1595,7 +1612,7 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
             if fn.lower().endswith((".jpg", ".jpeg", ".png")):
                 local_path = os.path.join(images_dir, fn)
                 gps_coords = extract_exif_gps(local_path)
-                local_image_items.append((local_path, fn, gps_coords, None))
+                local_image_items.append((local_path, fn, gps_coords, None, None))
 
     if not local_image_items:
         if not request.images or len(request.images) == 0:
@@ -1638,7 +1655,7 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
                        f"({len(gps_errors)} ảnh thiếu GPS, {len(minio_errors)} ảnh lỗi MinIO)."
             )
 
-    missing_gps = [filename for _, filename, gps, _ in local_image_items if gps is None]
+    missing_gps = [filename for _, filename, gps, _, _ in local_image_items if gps is None]
     if missing_gps:
         raise HTTPException(
             status_code=422,
@@ -1663,7 +1680,7 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
     annotated_image_urls: list[str] = []
     det_idx = 0
 
-    for det_pos, (img_path, img_filename, gps_coords, source_storage_key) in enumerate(local_image_items):
+    for det_pos, (img_path, img_filename, gps_coords, source_storage_key, captured_at_iso) in enumerate(local_image_items):
         _set_disease_progress(request.mission_id, "DETECTING", det_pos, total_scanned)
         img_lat, img_lon = gps_coords
 
@@ -1789,6 +1806,7 @@ def _run_disease_detection(request: DiseaseDetectMissionRequest):
                     crop_storage_key=crop_storage_key,
                     annotated_sha256=annotated_sha256,
                     crop_sha256=crop_sha256,
+                    captured_at=captured_at_iso,
                 )
             )
             disease_counter[cls_name] = disease_counter.get(cls_name, 0) + 1

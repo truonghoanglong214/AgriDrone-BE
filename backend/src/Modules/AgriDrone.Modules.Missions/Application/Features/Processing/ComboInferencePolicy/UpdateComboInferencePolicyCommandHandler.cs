@@ -65,6 +65,24 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                 var effectiveMatchingTolerance = request.MatchingToleranceMeters
                     ?? currentPolicy?.MatchingToleranceMeters
                     ?? ComboInferencePolicyHelper.DefaultMatchingToleranceMeters;
+                var effectiveCrossTrackTolerance = request.CrossTrackToleranceMeters
+                    ?? currentPolicy?.CrossTrackToleranceMeters
+                    ?? ComboInferencePolicyHelper.DefaultCrossTrackToleranceMeters;
+                var effectiveCameraOffset = request.CameraOffsetMeters
+                    ?? currentPolicy?.CameraOffsetMeters
+                    ?? ComboInferencePolicyHelper.DefaultCameraOffsetMeters;
+                var effectiveCameraMountAngle = request.CameraMountAngleDeg
+                    ?? currentPolicy?.CameraMountAngleDeg
+                    ?? ComboInferencePolicyHelper.DefaultCameraMountAngleDeg;
+                var effectiveTurnAngleThreshold = request.TurnAngleThresholdDeg
+                    ?? currentPolicy?.TurnAngleThresholdDeg
+                    ?? ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg;
+                var effectiveRowProgressTolerance = request.RowProgressTolerance
+                    ?? currentPolicy?.RowProgressTolerance
+                    ?? ComboInferencePolicyHelper.DefaultRowProgressTolerance;
+                var effectiveEnableDirectionalMatching = request.EnableDirectionalMatching
+                    ?? currentPolicy?.EnableDirectionalMatching
+                    ?? ComboInferencePolicyHelper.DefaultEnableDirectionalMatching;
 
                 if (currentPolicy is not null)
                 {
@@ -75,7 +93,13 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                         currentPolicy.MinClusterTrees == request.MinClusterTrees &&
                         Math.Abs(currentPolicy.BoundaryReviewThresholdMeters - effectiveBoundaryThreshold) < Tolerance &&
                         Math.Abs(currentPolicy.MaxSnapDistanceMeters - effectiveMaxSnapDistance) < Tolerance &&
-                        Math.Abs(currentPolicy.MatchingToleranceMeters - effectiveMatchingTolerance) < Tolerance;
+                        Math.Abs(currentPolicy.MatchingToleranceMeters - effectiveMatchingTolerance) < Tolerance &&
+                        Math.Abs(currentPolicy.CrossTrackToleranceMeters - effectiveCrossTrackTolerance) < Tolerance &&
+                        Math.Abs(currentPolicy.CameraOffsetMeters - effectiveCameraOffset) < Tolerance &&
+                        Math.Abs(currentPolicy.CameraMountAngleDeg - effectiveCameraMountAngle) < Tolerance &&
+                        Math.Abs(currentPolicy.TurnAngleThresholdDeg - effectiveTurnAngleThreshold) < Tolerance &&
+                        Math.Abs(currentPolicy.RowProgressTolerance - effectiveRowProgressTolerance) < Tolerance &&
+                        currentPolicy.EnableDirectionalMatching == effectiveEnableDirectionalMatching;
 
                     if (sameValues && string.Equals(currentPolicy.Version, trimmedVersion, StringComparison.Ordinal))
                     {
@@ -107,7 +131,13 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     request.MinClusterTrees,
                     effectiveBoundaryThreshold,
                     effectiveMaxSnapDistance,
-                    effectiveMatchingTolerance);
+                    effectiveMatchingTolerance,
+                    effectiveCrossTrackTolerance,
+                    effectiveCameraOffset,
+                    effectiveCameraMountAngle,
+                    effectiveTurnAngleThreshold,
+                    effectiveRowProgressTolerance,
+                    effectiveEnableDirectionalMatching);
 
                 using var oldData = currentPolicy is null
                     ? null
@@ -120,7 +150,13 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                         minClusterTrees = currentPolicy.MinClusterTrees,
                         boundaryReviewThresholdMeters = currentPolicy.BoundaryReviewThresholdMeters,
                         maxSnapDistanceMeters = currentPolicy.MaxSnapDistanceMeters,
-                        matchingToleranceMeters = currentPolicy.MatchingToleranceMeters
+                        matchingToleranceMeters = currentPolicy.MatchingToleranceMeters,
+                        crossTrackToleranceMeters = currentPolicy.CrossTrackToleranceMeters,
+                        cameraOffsetMeters = currentPolicy.CameraOffsetMeters,
+                        cameraMountAngleDeg = currentPolicy.CameraMountAngleDeg,
+                        turnAngleThresholdDeg = currentPolicy.TurnAngleThresholdDeg,
+                        rowProgressTolerance = currentPolicy.RowProgressTolerance,
+                        enableDirectionalMatching = currentPolicy.EnableDirectionalMatching
                     });
 
                 using var newData = JsonSerializer.SerializeToDocument(new
@@ -132,7 +168,13 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     minClusterTrees = request.MinClusterTrees,
                     boundaryReviewThresholdMeters = effectiveBoundaryThreshold,
                     maxSnapDistanceMeters = effectiveMaxSnapDistance,
-                    matchingToleranceMeters = effectiveMatchingTolerance
+                    matchingToleranceMeters = effectiveMatchingTolerance,
+                    crossTrackToleranceMeters = effectiveCrossTrackTolerance,
+                    cameraOffsetMeters = effectiveCameraOffset,
+                    cameraMountAngleDeg = effectiveCameraMountAngle,
+                    turnAngleThresholdDeg = effectiveTurnAngleThreshold,
+                    rowProgressTolerance = effectiveRowProgressTolerance,
+                    enableDirectionalMatching = effectiveEnableDirectionalMatching
                 });
 
                 model.UpdateComboInferencePolicy(updatedMetrics, now);
@@ -159,7 +201,13 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     request.MinClusterTrees,
                     effectiveBoundaryThreshold,
                     effectiveMaxSnapDistance,
-                    effectiveMatchingTolerance);
+                    effectiveMatchingTolerance,
+                    effectiveCrossTrackTolerance,
+                    effectiveCameraOffset,
+                    effectiveCameraMountAngle,
+                    effectiveTurnAngleThreshold,
+                    effectiveRowProgressTolerance,
+                    effectiveEnableDirectionalMatching);
 
                 return Result.Success(ComboInferencePolicyHelper.ToResponse(model, updatedPolicy));
             },

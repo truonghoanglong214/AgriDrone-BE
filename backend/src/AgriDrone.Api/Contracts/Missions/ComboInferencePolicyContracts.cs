@@ -10,4 +10,10 @@ public sealed record UpdateComboInferencePolicyRequest(
     [param: Required, Range(1, 1000)] int? MinClusterTrees,
     [param: Range(0.0001, 1000.0)] double? BoundaryReviewThresholdMeters = null,
     [param: Range(0.0001, 1000.0)] double? MaxSnapDistanceMeters = null,
-    [param: Range(0.0001, 1000.0)] double? MatchingToleranceMeters = null);
+    [param: Range(0.0001, 1000.0)] double? MatchingToleranceMeters = null,
+    [param: Range(0.0001, 1000.0)] double? CrossTrackToleranceMeters = null,
+    [param: Range(0.0, 50.0)] double? CameraOffsetMeters = null,
+    [param: Range(-180.0, 180.0)] double? CameraMountAngleDeg = null,
+    [param: Range(1.0, 90.0)] double? TurnAngleThresholdDeg = null,
+    [param: Range(0.05, 1.0)] double? RowProgressTolerance = null,
+    bool? EnableDirectionalMatching = null);

@@ -796,7 +796,8 @@ public sealed class MetashapeService(
                         OptionalString(item, "annotated_storage_key"),
                         OptionalString(item, "crop_storage_key"),
                         OptionalString(item, "annotated_sha256"),
-                        OptionalString(item, "crop_sha256")));
+                        OptionalString(item, "crop_sha256"),
+                        OptionalUtcTimestamp(item, "captured_at")));
                 }
             }
 
@@ -903,6 +904,18 @@ public sealed class MetashapeService(
     private static string? OptionalString(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
             ? value.GetString() : null;
+
+    private static DateTimeOffset? OptionalUtcTimestamp(JsonElement item, string name)
+    {
+        var raw = OptionalString(item, name);
+        return raw is not null && DateTimeOffset.TryParse(
+            raw,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+            out var parsed)
+            ? parsed
+            : null;
+    }
 
     private static string ExtractFastApiErrorMessage(string responseBody, int statusCode)
     {

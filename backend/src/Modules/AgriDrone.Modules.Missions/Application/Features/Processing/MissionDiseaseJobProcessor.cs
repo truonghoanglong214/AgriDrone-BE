@@ -61,7 +61,13 @@ internal sealed record ComboInferencePolicy(
     int MinClusterTrees = MissionDiseaseJobProcessor.DefaultMinClusterTrees,
     double BoundaryReviewThresholdMeters = ComboInferencePolicyHelper.DefaultBoundaryReviewThresholdMeters,
     double MaxSnapDistanceMeters = ComboInferencePolicyHelper.DefaultMaxSnapDistanceMeters,
-    double MatchingToleranceMeters = ComboInferencePolicyHelper.DefaultMatchingToleranceMeters);
+    double MatchingToleranceMeters = ComboInferencePolicyHelper.DefaultMatchingToleranceMeters,
+    double CrossTrackToleranceMeters = ComboInferencePolicyHelper.DefaultCrossTrackToleranceMeters,
+    double CameraOffsetMeters = ComboInferencePolicyHelper.DefaultCameraOffsetMeters,
+    double CameraMountAngleDeg = ComboInferencePolicyHelper.DefaultCameraMountAngleDeg,
+    double TurnAngleThresholdDeg = ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg,
+    double RowProgressTolerance = ComboInferencePolicyHelper.DefaultRowProgressTolerance,
+    bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching);
 
 internal sealed record V3ComboInferenceContext(
     Guid OrderId,
@@ -539,7 +545,7 @@ internal sealed class MissionDiseaseJobProcessor(
 
                 var matched = await MatchDetectionsAsync(
                     session, trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources,
-                    derived.MediaIds, matchingToleranceM, v3Context, ct);
+                    derived.MediaIds, matchingToleranceM, v3Context.Policy, v3Context, ct);
 
                 var boundaryWkb = await session.GetFarmBoundaryEwkbAsync(
                     trackingJob.TenantId, trackingJob.FarmId, v3Context.CaptureMap.BoundaryId, ct);
@@ -646,9 +652,20 @@ internal sealed class MissionDiseaseJobProcessor(
                     ? input.MatchingToleranceMeters.Value
                     : ComboInferencePolicyHelper.DefaultMatchingToleranceMeters;
 
+                var legacyPolicy = ComboInferencePolicyHelper.Read(model) is { } activePolicy
+                    ? activePolicy with { MatchingToleranceMeters = matchingToleranceM }
+                    : new ComboInferencePolicy(
+                        model.Id,
+                        model.Version,
+                        input.ConfidenceThreshold,
+                        ClusterRadiusMeters: 15.0,
+                        BufferMeters: 3.0,
+                        DefaultMinClusterTrees,
+                        MatchingToleranceMeters: matchingToleranceM);
+
                 var matched = await MatchDetectionsAsync(
                     session, trackingJob.FarmId, trackingJob.TenantId, trackingJob.MissionId, result.Detections, sources,
-                    derived.MediaIds, matchingToleranceM, v3Context: null, ct);
+                    derived.MediaIds, matchingToleranceM, legacyPolicy, v3Context: null, ct);
 
                 var observations = BuildObservations(
                     trackingJob.FarmId, trackingJob.MissionId, aiJob.Id, model,
@@ -718,7 +735,8 @@ internal sealed class MissionDiseaseJobProcessor(
         decimal? MatchConf,
         MissionMedia? Source,
         Guid? AnnotatedMediaId,
-        Guid? CropMediaId);
+        Guid? CropMediaId,
+        DirectionalPoleMatcher.DirectionalMatchMetadata DirectionalMetadata);
 
     internal sealed record ZoneFindingCandidate(
         Guid FindingId,
@@ -817,10 +835,31 @@ internal sealed class MissionDiseaseJobProcessor(
         DetectMissionDiseasesCommandHandler.DetectionSourceIndex sources,
         Dictionary<string, Guid> derivedMediaIds,
         double matchingToleranceM,
+        ComboInferencePolicy policy,
         V3ComboInferenceContext? v3Context,
         CancellationToken cancellationToken)
     {
         var farmPlants = await LoadMatchTargetsAsync(session, farmId, tenantId, v3Context, cancellationToken);
+        var effectivePolicy = policy with { MatchingToleranceMeters = matchingToleranceM };
+        var telemetry = effectivePolicy.EnableDirectionalMatching
+            ? await session.ListMissionTelemetryHeadingPointsAsync(missionId, cancellationToken)
+            : [];
+        var flightLegs = effectivePolicy.EnableDirectionalMatching
+            ? DirectionalPoleMatcher.BuildFlightLegs(telemetry, effectivePolicy.TurnAngleThresholdDeg)
+            : [];
+
+        var rawCaptureTimes = new DateTimeOffset?[detections.Count];
+        for (var i = 0; i < detections.Count; i++)
+        {
+            var src = sources.Find(detections[i]);
+            rawCaptureTimes[i] = src?.CapturedAt is { } mediaCapturedAt
+                ? mediaCapturedAt.AddMilliseconds(src.TelemetryTimeOffsetMs ?? 0)
+                : detections[i].CapturedAt;
+        }
+
+        var tzOffset = effectivePolicy.EnableDirectionalMatching
+            ? DirectionalPoleMatcher.EstimateBatchTimezoneOffset(rawCaptureTimes, flightLegs)
+            : TimeSpan.Zero;
 
         Guid? DerivedId(string? key) => key is not null && derivedMediaIds.TryGetValue(key, out var id) ? id : null;
 
@@ -828,18 +867,31 @@ internal sealed class MissionDiseaseJobProcessor(
         var prepared = new List<PreparedDetection>();
         var infectedKeys = new HashSet<Guid>();
 
-        foreach (var detection in detections)
+        for (var i = 0; i < detections.Count; i++)
         {
+            var detection = detections[i];
             var isDisease = IsSuspectedDiseaseLabel(detection.ClassName);
+            var source = sources.Find(detection);
+            DateTimeOffset? captureTimeUtc = rawCaptureTimes[i] is { } rawTime
+                ? rawTime - tzOffset
+                : null;
 
-            var match = MatchDetectionToPoles(detection.Lat, detection.Lon, farmPlants, matchingToleranceM);
+            var directionalResult = DirectionalPoleMatcher.MatchDetection(
+                detection.Lat,
+                detection.Lon,
+                captureTimeUtc,
+                farmPlants,
+                telemetry,
+                flightLegs,
+                effectivePolicy);
+
+            var match = directionalResult.Outcome;
 
             if (match.IsWithinThreshold && isDisease && (match.PlantProfileId ?? match.MatchedPlantId) is Guid infectedKey)
             {
                 infectedKeys.Add(infectedKey);
             }
 
-            var source = sources.Find(detection);
             var annotatedMediaId = DerivedId(detection.AnnotatedStorageKey);
             var cropMediaId = DerivedId(detection.CropStorageKey);
             var findingId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -854,8 +906,8 @@ internal sealed class MissionDiseaseJobProcessor(
                 zoneFindings.Add(new ZoneFindingCandidate(
                     findingId,
                     detection.ClassName,
-                    detection.Lat,
-                    detection.Lon,
+                    directionalResult.Metadata.CompensatedLat ?? detection.Lat,
+                    directionalResult.Metadata.CompensatedLon ?? detection.Lon,
                     (decimal)detection.Confidence,
                     match.PlantProfileId,
                     match.MappingCandidateId,
@@ -876,7 +928,8 @@ internal sealed class MissionDiseaseJobProcessor(
                 match.MatchConf,
                 source,
                 annotatedMediaId,
-                cropMediaId));
+                cropMediaId,
+                directionalResult.Metadata));
         }
 
         return (prepared, zoneFindings, infectedKeys.Count);
@@ -915,7 +968,19 @@ internal sealed class MissionDiseaseJobProcessor(
                 col = item.Col,
                 plant_profile_id = item.PlantProfileId,
                 mapping_candidate_id = item.MappingCandidateId,
-                mapping_candidate_record_id = item.MappingCandidateRecordId
+                mapping_candidate_record_id = item.MappingCandidateRecordId,
+                directional_matching = item.DirectionalMetadata.DirectionalApplied,
+                flight_leg_index = item.DirectionalMetadata.LegIndex,
+                heading_deg = item.DirectionalMetadata.HeadingDeg,
+                camera_look_deg = item.DirectionalMetadata.CameraLookDeg,
+                camera_offset_m = item.DirectionalMetadata.OffsetMeters,
+                compensated_lat = item.DirectionalMetadata.CompensatedLat,
+                compensated_lon = item.DirectionalMetadata.CompensatedLon,
+                along_track_m = item.DirectionalMetadata.AlongTrackMeters,
+                cross_track_m = item.DirectionalMetadata.CrossTrackMeters,
+                row_progress_time = item.DirectionalMetadata.RowProgressTime,
+                row_progress_pole = item.DirectionalMetadata.RowProgressPole,
+                match_skip_reason = item.DirectionalMetadata.SkipReason
             }));
 
             observations.Add(MissionPlantObservation.Create(

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -138,10 +138,7 @@ internal sealed class BlackboxTelemetryLogNormalizer(
                 "UTC timestamps are derived from the log clock; " +
                 "verify them against the actual mission.",
 
-                "GPS altitude reference is unverified and is marked Unknown.",
-
-                "GPS ground course is not aircraft heading; " +
-                "headingDeg is left null."
+                "GPS altitude reference is unverified and is marked Unknown."
             };
 
             if (diagnostics.Contains(
@@ -177,15 +174,39 @@ internal sealed class BlackboxTelemetryLogNormalizer(
                 return Invalid("The decoder did not produce GPS data.");
 
             var segments = new List<NormalizedTelemetrySegment>();
+            var anyMissingHeading = false;
 
             foreach (var file in gpsFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
+                var mainCsvPath = Path.Combine(workspace, $"flight.{file.Index:D2}.csv");
+                if (!File.Exists(mainCsvPath))
+                {
+                    mainCsvPath = Path.Combine(workspace, $"flight.{file.Index}.csv");
+                }
+
+                var headingSamples = File.Exists(mainCsvPath)
+                    ? TryReadMainCsvHeadings(mainCsvPath, cancellationToken)
+                    : null;
+
+                if (headingSamples is null || headingSamples.Count == 0)
+                {
+                    anyMissingHeading = true;
+                }
+
                 segments.Add(ParseGpsCsv(
                     file.Path,
                     file.Index,
+                    headingSamples,
                     cancellationToken));
+            }
+
+            if (anyMissingHeading)
+            {
+                warnings.Add(
+                    "GPS ground course is not aircraft heading; " +
+                    "headingDeg is left null for segments without attitude[2].");
             }
 
             if (segments.All(segment => segment.Points.Count < 2))
@@ -431,6 +452,7 @@ internal sealed class BlackboxTelemetryLogNormalizer(
     private static NormalizedTelemetrySegment ParseGpsCsv(
         string path,
         int segmentIndex,
+        IReadOnlyList<(DateTimeOffset Time, decimal HeadingDeg)>? headingSamples,
         CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(path);
@@ -557,6 +579,8 @@ internal sealed class BlackboxTelemetryLogNormalizer(
                     $"in segment {segmentIndex}.");
             }
 
+            var headingDeg = FindNearestHeadingDeg(headingSamples, recordedAt);
+
             points.Add(new ImportTelemetryPoint(
                 SequenceNumber: points.Count,
                 RecordedAt: recordedAt,
@@ -564,7 +588,7 @@ internal sealed class BlackboxTelemetryLogNormalizer(
                 Latitude: (double)latitude,
                 AltitudeM: altitude,
                 AltitudeReference: AltitudeReference.Unknown,
-                HeadingDeg: null,
+                HeadingDeg: headingDeg,
                 SpeedMps: speed,
                 HorizontalAccuracyM: accuracy));
 
@@ -597,6 +621,145 @@ internal sealed class BlackboxTelemetryLogNormalizer(
             rejectedCount,
             points,
             warnings);
+    }
+
+    private static List<(DateTimeOffset Time, decimal HeadingDeg)>? TryReadMainCsvHeadings(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var reader = new StreamReader(path, Encoding.UTF8);
+            var headerLine = reader.ReadLine();
+            if (string.IsNullOrWhiteSpace(headerLine))
+            {
+                return null;
+            }
+
+            var columns = headerLine.Split(',');
+            var timeIndex = -1;
+            var yawIndex = -1;
+
+            for (var i = 0; i < columns.Length; i++)
+            {
+                var name = columns[i].Trim();
+                if (timeIndex < 0 &&
+                    (string.Equals(name, "dateTime", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(name, "time (dateTime)", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(name, "time", StringComparison.OrdinalIgnoreCase)))
+                {
+                    timeIndex = i;
+                }
+                else if (yawIndex < 0 &&
+                         name.StartsWith("attitude[2]", StringComparison.OrdinalIgnoreCase))
+                {
+                    yawIndex = i;
+                }
+            }
+
+            if (timeIndex < 0 || yawIndex < 0)
+            {
+                return null;
+            }
+
+            var samples = new List<(DateTimeOffset Time, decimal HeadingDeg)>();
+            DateTimeOffset? lastKeptTime = null;
+            string? line;
+
+            while ((line = reader.ReadLine()) is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                var parts = line.Split(',');
+                if (parts.Length <= Math.Max(timeIndex, yawIndex))
+                {
+                    continue;
+                }
+
+                if (!DateTimeOffset.TryParse(
+                        parts[timeIndex].Trim(),
+                        Invariant,
+                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                        out var timestamp))
+                {
+                    continue;
+                }
+
+                // Downsample high-rate main CSV (~100 Hz) to ~20 Hz (50 ms) for fast nearest lookup.
+                if (lastKeptTime.HasValue && (timestamp - lastKeptTime.Value).TotalMilliseconds < 50)
+                {
+                    continue;
+                }
+
+                if (!decimal.TryParse(parts[yawIndex].Trim(), NumberStyles.Float, Invariant, out var rawDecideg))
+                {
+                    continue;
+                }
+
+                var deg = ((rawDecideg / 10m) % 360m + 360m) % 360m;
+                if (deg >= 360m)
+                {
+                    deg = 0m;
+                }
+
+                samples.Add((timestamp, Math.Round(deg, 3, MidpointRounding.AwayFromZero)));
+                lastKeptTime = timestamp;
+            }
+
+            return samples;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static decimal? FindNearestHeadingDeg(
+        IReadOnlyList<(DateTimeOffset Time, decimal HeadingDeg)>? samples,
+        DateTimeOffset targetTime)
+    {
+        if (samples is null || samples.Count == 0)
+        {
+            return null;
+        }
+
+        var lo = 0;
+        var hi = samples.Count - 1;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (samples[mid].Time < targetTime)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        var bestIdx = lo;
+        var bestDiffMs = Math.Abs((samples[lo].Time - targetTime).TotalMilliseconds);
+        if (lo > 0)
+        {
+            var prevDiffMs = Math.Abs((samples[lo - 1].Time - targetTime).TotalMilliseconds);
+            if (prevDiffMs < bestDiffMs)
+            {
+                bestIdx = lo - 1;
+                bestDiffMs = prevDiffMs;
+            }
+        }
+
+        return bestDiffMs <= 500.0 ? samples[bestIdx].HeadingDeg : null;
     }
 
     private static Result<NormalizedTelemetryLog> Invalid(

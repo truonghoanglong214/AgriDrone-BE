@@ -17,7 +17,13 @@ public sealed record ComboInferencePolicyResponse(
     DateTimeOffset UpdatedAt,
     double BoundaryReviewThresholdMeters = ComboInferencePolicyHelper.DefaultBoundaryReviewThresholdMeters,
     double MaxSnapDistanceMeters = ComboInferencePolicyHelper.DefaultMaxSnapDistanceMeters,
-    double MatchingToleranceMeters = ComboInferencePolicyHelper.DefaultMatchingToleranceMeters);
+    double MatchingToleranceMeters = ComboInferencePolicyHelper.DefaultMatchingToleranceMeters,
+    double CrossTrackToleranceMeters = ComboInferencePolicyHelper.DefaultCrossTrackToleranceMeters,
+    double CameraOffsetMeters = ComboInferencePolicyHelper.DefaultCameraOffsetMeters,
+    double CameraMountAngleDeg = ComboInferencePolicyHelper.DefaultCameraMountAngleDeg,
+    double TurnAngleThresholdDeg = ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg,
+    double RowProgressTolerance = ComboInferencePolicyHelper.DefaultRowProgressTolerance,
+    bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching);
 
 public sealed record GetActiveComboInferencePolicyQuery()
     : IRequest<Result<ComboInferencePolicyResponse>>;
@@ -30,7 +36,13 @@ public sealed record UpdateComboInferencePolicyCommand(
     int MinClusterTrees,
     double? BoundaryReviewThresholdMeters = null,
     double? MaxSnapDistanceMeters = null,
-    double? MatchingToleranceMeters = null)
+    double? MatchingToleranceMeters = null,
+    double? CrossTrackToleranceMeters = null,
+    double? CameraOffsetMeters = null,
+    double? CameraMountAngleDeg = null,
+    double? TurnAngleThresholdDeg = null,
+    double? RowProgressTolerance = null,
+    bool? EnableDirectionalMatching = null)
     : IRequest<Result<ComboInferencePolicyResponse>>;
 
 internal static class ComboInferencePolicyHelper
@@ -39,6 +51,12 @@ internal static class ComboInferencePolicyHelper
     public const double DefaultBoundaryReviewThresholdMeters = 0.3;
     public const double DefaultMaxSnapDistanceMeters = 5.0;
     public const double DefaultMatchingToleranceMeters = 2.5;
+    public const double DefaultCrossTrackToleranceMeters = 1.2;
+    public const double DefaultCameraOffsetMeters = 0.5;
+    public const double DefaultCameraMountAngleDeg = -90.0;
+    public const double DefaultTurnAngleThresholdDeg = 15.0;
+    public const double DefaultRowProgressTolerance = 0.25;
+    public const bool DefaultEnableDirectionalMatching = true;
 
     public static ComboInferencePolicy? Read(AiModelVersion model)
     {
@@ -83,6 +101,42 @@ internal static class ComboInferencePolicyHelper
             return null;
         }
 
+        if (!TryReadOptionalPositiveNumber("crossTrackToleranceMeters", DefaultCrossTrackToleranceMeters, out var crossTrackTolerance))
+        {
+            return null;
+        }
+
+        if (!TryReadOptionalRangeNumber("cameraOffsetMeters", DefaultCameraOffsetMeters, 0.0, 50.0, out var cameraOffsetMeters))
+        {
+            return null;
+        }
+
+        if (!TryReadOptionalRangeNumber("cameraMountAngleDeg", DefaultCameraMountAngleDeg, -180.0, 180.0, out var cameraMountAngleDeg))
+        {
+            return null;
+        }
+
+        if (!TryReadOptionalRangeNumber("turnAngleThresholdDeg", DefaultTurnAngleThresholdDeg, 1.0, 90.0, out var turnAngleThresholdDeg))
+        {
+            return null;
+        }
+
+        if (!TryReadOptionalRangeNumber("rowProgressTolerance", DefaultRowProgressTolerance, 0.05, 1.0, out var rowProgressTolerance))
+        {
+            return null;
+        }
+
+        var enableDirectionalMatching = DefaultEnableDirectionalMatching;
+        if (policy.TryGetProperty("enableDirectionalMatching", out var enableDirProp))
+        {
+            if (enableDirProp.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                return null;
+            }
+
+            enableDirectionalMatching = enableDirProp.GetBoolean();
+        }
+
         return new ComboInferencePolicy(
             model.Id,
             policyVersion.Trim(),
@@ -92,7 +146,13 @@ internal static class ComboInferencePolicyHelper
             minClusterTrees,
             boundaryThreshold,
             maxSnapDistance,
-            matchingTolerance);
+            matchingTolerance,
+            crossTrackTolerance,
+            cameraOffsetMeters,
+            cameraMountAngleDeg,
+            turnAngleThresholdDeg,
+            rowProgressTolerance,
+            enableDirectionalMatching);
 
         bool ReadNumber(string name, out double value)
         {
@@ -103,7 +163,10 @@ internal static class ComboInferencePolicyHelper
                 double.IsFinite(value);
         }
 
-        bool TryReadOptionalPositiveNumber(string name, double fallback, out double value)
+        bool TryReadOptionalPositiveNumber(string name, double fallback, out double value) =>
+            TryReadOptionalRangeNumber(name, fallback, double.Epsilon, 1000.0, out value);
+
+        bool TryReadOptionalRangeNumber(string name, double fallback, double minInclusive, double maxInclusive, out double value)
         {
             value = fallback;
             if (!policy.TryGetProperty(name, out var property))
@@ -114,7 +177,8 @@ internal static class ComboInferencePolicyHelper
             return property.ValueKind == JsonValueKind.Number &&
                 property.TryGetDouble(out value) &&
                 double.IsFinite(value) &&
-                value is > 0 and <= 1000;
+                value >= minInclusive &&
+                value <= maxInclusive;
         }
     }
 
@@ -133,7 +197,13 @@ internal static class ComboInferencePolicyHelper
             UpdatedAt: model.UpdatedAt,
             BoundaryReviewThresholdMeters: policy.BoundaryReviewThresholdMeters,
             MaxSnapDistanceMeters: policy.MaxSnapDistanceMeters,
-            MatchingToleranceMeters: policy.MatchingToleranceMeters);
+            MatchingToleranceMeters: policy.MatchingToleranceMeters,
+            CrossTrackToleranceMeters: policy.CrossTrackToleranceMeters,
+            CameraOffsetMeters: policy.CameraOffsetMeters,
+            CameraMountAngleDeg: policy.CameraMountAngleDeg,
+            TurnAngleThresholdDeg: policy.TurnAngleThresholdDeg,
+            RowProgressTolerance: policy.RowProgressTolerance,
+            EnableDirectionalMatching: policy.EnableDirectionalMatching);
 
     public static JsonDocument BuildMetricsWithPolicy(
         JsonDocument existingMetrics,
@@ -144,7 +214,13 @@ internal static class ComboInferencePolicyHelper
         int minClusterTrees,
         double boundaryReviewThresholdMeters,
         double maxSnapDistanceMeters,
-        double matchingToleranceMeters)
+        double matchingToleranceMeters,
+        double crossTrackToleranceMeters = DefaultCrossTrackToleranceMeters,
+        double cameraOffsetMeters = DefaultCameraOffsetMeters,
+        double cameraMountAngleDeg = DefaultCameraMountAngleDeg,
+        double turnAngleThresholdDeg = DefaultTurnAngleThresholdDeg,
+        double rowProgressTolerance = DefaultRowProgressTolerance,
+        bool enableDirectionalMatching = DefaultEnableDirectionalMatching)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -171,6 +247,12 @@ internal static class ComboInferencePolicyHelper
             writer.WriteNumber("boundaryReviewThresholdMeters", boundaryReviewThresholdMeters);
             writer.WriteNumber("maxSnapDistanceMeters", maxSnapDistanceMeters);
             writer.WriteNumber("matchingToleranceMeters", matchingToleranceMeters);
+            writer.WriteNumber("crossTrackToleranceMeters", crossTrackToleranceMeters);
+            writer.WriteNumber("cameraOffsetMeters", cameraOffsetMeters);
+            writer.WriteNumber("cameraMountAngleDeg", cameraMountAngleDeg);
+            writer.WriteNumber("turnAngleThresholdDeg", turnAngleThresholdDeg);
+            writer.WriteNumber("rowProgressTolerance", rowProgressTolerance);
+            writer.WriteBoolean("enableDirectionalMatching", enableDirectionalMatching);
             writer.WriteEndObject();
 
             writer.WriteEndObject();
