@@ -105,7 +105,7 @@ public sealed class AdminPublishCommercialPolicyTests
     }
 
     [Fact]
-    public async Task PublishSurveyServiceRevisionClosesPredecessorAndSavesInTransaction()
+    public async Task PublishSurveyServiceRevisionKeepsPredecessorEffectiveForTheActiveBundle()
     {
         using var context = CreateContext();
         var serviceRepo = new SurveyServiceRepository(context);
@@ -170,10 +170,11 @@ public sealed class AdminPublishCommercialPolicyTests
         Assert.Equal(res1.Value.RevisionId, res2.Value.PredecessorVersionId);
         Assert.Equal(T2, res2.Value.EffectiveFrom);
 
-        // Verify previous revision was closed at T2
+        // The active bundle may still reference revision 1.
         var rev1 = await context.SurveyServiceRevisions.FindAsync(res1.Value.RevisionId);
         Assert.NotNull(rev1);
-        Assert.Equal(T2, rev1.EffectiveTo);
+        Assert.Null(rev1.EffectiveTo);
+        Assert.True(rev1.IsEffectiveAt(T2));
     }
 
     [Fact]
@@ -320,7 +321,8 @@ public sealed class AdminPublishCommercialPolicyTests
 
         var dep1 = await context.SurveyDepositPolicies.FindAsync(res1.Value.PolicyId);
         Assert.NotNull(dep1);
-        Assert.Equal(T2, dep1.EffectiveTo);
+        Assert.Null(dep1.EffectiveTo);
+        Assert.True(dep1.IsEffectiveAt(T2));
     }
 
     [Fact]
@@ -590,6 +592,7 @@ public sealed class AdminPublishCommercialPolicyTests
 
         var handler = new TransitionBusinessPolicyActivationCommandHandler(
             policyRepo,
+            new SurveyServiceRepository(context),
             context,
             auditWriter,
             new FakeExecutionContext(ActorId),
@@ -613,6 +616,7 @@ public sealed class AdminPublishCommercialPolicyTests
         // Transition with correct ExpectedLastDecisionId
         var handler2 = new TransitionBusinessPolicyActivationCommandHandler(
             policyRepo,
+            new SurveyServiceRepository(context),
             context,
             auditWriter,
             new FakeExecutionContext(ActorId),
@@ -639,6 +643,71 @@ public sealed class AdminPublishCommercialPolicyTests
     }
 
     [Fact]
+    public async Task TransitionBusinessPolicyActivationAppliesServiceMetadataFromTheActivatedBundle()
+    {
+        using var context = CreateContext();
+        var policyRepo = new BusinessPolicyRepository(context);
+        var serviceRepo = new SurveyServiceRepository(context);
+        var service = SurveyService.CreateV3("MAP", "Old name", "Old description", T0);
+        service.Activate(T0, expectedVersion: 0);
+        serviceRepo.Add(service);
+
+        var firstRevision = SurveyServiceRevision.Create(
+            Guid.NewGuid(), service.Id, 1, null, "Old name", "Old description", true, false, T0, null, ActorId, T0, "INIT");
+        var renamedRevision = SurveyServiceRevision.Create(
+            Guid.NewGuid(), service.Id, 2, firstRevision.Id, "New name", "New description", true, false, T1, null, ActorId, T1, "RENAME");
+        policyRepo.AddRevision(firstRevision);
+        policyRepo.AddRevision(renamedRevision);
+
+        var firstBundle = BusinessPolicyVersion.Create(
+            Guid.NewGuid(), "STREAM", 1, null, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            [firstRevision.Id], CurrencyCode.Vnd, T0, null, ActorId, T0, "INIT");
+        var renamedBundle = BusinessPolicyVersion.Create(
+            Guid.NewGuid(), "STREAM", 2, firstBundle.Id, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            [renamedRevision.Id], CurrencyCode.Vnd, T1, null, ActorId, T1, "RENAME");
+        policyRepo.AddBundleVersion(firstBundle);
+        policyRepo.AddBundleVersion(renamedBundle);
+        await context.SaveChangesAsync();
+
+        var handler = new TransitionBusinessPolicyActivationCommandHandler(
+            policyRepo,
+            serviceRepo,
+            context,
+            new FakeAuditWriter(),
+            new FakeExecutionContext(ActorId),
+            new FixedTimeProvider(T2));
+
+        var initial = await handler.Handle(
+            new TransitionBusinessPolicyActivationCommand(
+                BusinessPolicyVersionId: firstBundle.Id,
+                PublicIntakeEnabled: false,
+                CaptureEnabled: false,
+                ReleaseEnabled: false,
+                ExpectedLastDecisionId: null,
+                ReasonCode: "INITIAL"),
+            CancellationToken.None);
+        Assert.True(initial.IsSuccess);
+        Assert.Equal("Old name", service.Name);
+
+        var renamed = await handler.Handle(
+            new TransitionBusinessPolicyActivationCommand(
+                BusinessPolicyVersionId: renamedBundle.Id,
+                PublicIntakeEnabled: true,
+                CaptureEnabled: true,
+                ReleaseEnabled: true,
+                ExpectedLastDecisionId: initial.Value.LastDecisionId,
+                ReasonCode: "RENAME"),
+            CancellationToken.None);
+        Assert.True(renamed.IsSuccess);
+
+        context.ChangeTracker.Clear();
+        var saved = await serviceRepo.GetByIdAsync(service.Id);
+        Assert.NotNull(saved);
+        Assert.Equal("New name", saved.Name);
+        Assert.Equal("New description", saved.Description);
+    }
+
+    [Fact]
     public async Task TransitionBusinessPolicyActivationMismatchedDecisionFails()
     {
         using var context = CreateContext();
@@ -658,6 +727,7 @@ public sealed class AdminPublishCommercialPolicyTests
 
         var handler = new TransitionBusinessPolicyActivationCommandHandler(
             policyRepo,
+            new SurveyServiceRepository(context),
             context,
             auditWriter,
             new FakeExecutionContext(ActorId),

@@ -12,6 +12,7 @@ namespace AgriDrone.Modules.Surveys.Application.Features.Policies.TransitionBusi
 
 internal sealed class TransitionBusinessPolicyActivationCommandHandler(
     IBusinessPolicyRepository policyRepository,
+    ISurveyServiceRepository serviceRepository,
     ISurveysUnitOfWork unitOfWork,
     IAuditWriter auditWriter,
     IExecutionContext executionContext,
@@ -126,6 +127,7 @@ internal sealed class TransitionBusinessPolicyActivationCommandHandler(
                 createData,
                 now);
 
+            await SyncServiceMetadataAsync(bundle, now, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
 
             return Result.Success(new TransitionBusinessPolicyActivationResponse(
@@ -201,6 +203,7 @@ internal sealed class TransitionBusinessPolicyActivationCommandHandler(
             newStateData,
             now);
 
+        await SyncServiceMetadataAsync(bundle, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return Result.Success(new TransitionBusinessPolicyActivationResponse(
@@ -213,5 +216,39 @@ internal sealed class TransitionBusinessPolicyActivationCommandHandler(
             activation.ActivatedAt,
             activation.ReasonCode,
             activation.EvidenceReference));
+    }
+
+    // Orders, emails and reports read the service name, so it follows the activated bundle.
+    private async Task SyncServiceMetadataAsync(
+        BusinessPolicyVersion bundle,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        foreach (var revisionId in bundle.ServiceRevisionIds)
+        {
+            var revision = await policyRepository.GetRevisionByIdAsync(
+                revisionId,
+                cancellationToken);
+            if (revision is null || !revision.IsEffectiveAt(now))
+            {
+                continue;
+            }
+
+            var service = await serviceRepository.GetByIdAsync(
+                revision.SurveyServiceId,
+                cancellationToken);
+            if (service is null ||
+                service.Status == SurveyServiceStatus.Retired ||
+                (service.Name == revision.Name && service.Description == revision.Description))
+            {
+                continue;
+            }
+
+            service.UpdateMetadata(
+                revision.Name,
+                revision.Description,
+                now,
+                service.Version);
+        }
     }
 }

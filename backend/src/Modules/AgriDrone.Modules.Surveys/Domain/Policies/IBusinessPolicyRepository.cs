@@ -7,8 +7,13 @@ internal interface IBusinessPolicyRepository
         Guid surveyServiceId,
         CancellationToken cancellationToken = default);
 
-    Task<SurveyServiceRevision?> GetEffectiveRevisionAsync(
+    /// <summary>
+    /// Finds the effective revision pinned by a bundle. Newer published revisions
+    /// stay out of use until a bundle containing them is activated.
+    /// </summary>
+    Task<SurveyServiceRevision?> GetEffectiveBundleRevisionAsync(
         Guid surveyServiceId,
+        IReadOnlyCollection<Guid> bundleRevisionIds,
         DateTimeOffset evaluatedAt,
         CancellationToken cancellationToken = default);
 

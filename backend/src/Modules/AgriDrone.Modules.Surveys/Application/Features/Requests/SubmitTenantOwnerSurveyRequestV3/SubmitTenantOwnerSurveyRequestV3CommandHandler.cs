@@ -261,12 +261,13 @@ internal sealed class SubmitTenantOwnerSurveyRequestV3CommandHandler(
                 SurveyRequestError.ServiceUnavailable());
         }
 
-        var revision = await businessPolicyRepository.GetEffectiveRevisionAsync(
+        var revision = await businessPolicyRepository.GetEffectiveBundleRevisionAsync(
             service.Id,
+            bundle.ServiceRevisionIds,
             now,
             cancellationToken);
 
-        if (revision is null || !bundle.ServiceRevisionIds.Contains(revision.Id))
+        if (revision is null)
         {
             return Result.Failure<SubmitTenantOwnerSurveyRequestV3Response>(
                 SurveyRequestError.ServiceUnavailable());

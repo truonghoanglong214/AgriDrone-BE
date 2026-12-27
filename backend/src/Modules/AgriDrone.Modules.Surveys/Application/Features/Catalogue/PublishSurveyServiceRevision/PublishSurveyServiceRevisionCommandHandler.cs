@@ -100,19 +100,7 @@ internal sealed class PublishSurveyServiceRevisionCommandHandler(
         var nextVersionNumber = currentLatestVersion + 1;
         var predecessorId = latestRevision?.Id;
 
-        if (latestRevision is not null && !latestRevision.EffectiveTo.HasValue)
-        {
-            try
-            {
-                latestRevision.CloseAt(now);
-            }
-            catch (SurveyDomainException ex)
-            {
-                return Result.Failure<PublishSurveyServiceRevisionResponse>(
-                    BusinessPolicyError.ConcurrentUpdate(ex.Message));
-            }
-        }
-
+        // The active bundle can still reference the predecessor after publication.
         SurveyServiceRevision newRevision;
         try
         {
