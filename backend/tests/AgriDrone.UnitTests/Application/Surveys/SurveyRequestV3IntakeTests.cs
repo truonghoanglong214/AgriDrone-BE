@@ -256,6 +256,98 @@ public sealed class SurveyRequestV3IntakeTests
         Assert.Equal(result.Value.TrackingToken, TokenProtector.Unprotect(tracking.EncryptedToken));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IntakeUsesActiveBundleRevisionWhileANewerRevisionAwaitsActivation(bool tenantOwner)
+    {
+        using var context = CreateContext();
+        var (service, bundle) = await SeedPoliciesAsync(context, enablePublicIntake: true);
+        var activeRevisionId = Assert.Single(bundle.ServiceRevisionIds);
+
+        var requestRepo = new SurveyRequestRepository(context);
+        var serviceRepo = new SurveyServiceRepository(context);
+        var policyRepo = new BusinessPolicyRepository(context);
+        policyRepo.AddRevision(SurveyServiceRevision.Create(
+            Guid.NewGuid(), service.Id, 2, activeRevisionId, "Renamed service", "New desc", true, false,
+            T0.AddHours(1), null, ActorId, T0.AddHours(1), "RENAME"));
+        await context.SaveChangesAsync();
+
+        var idempotencyResolver = new SurveyRequestIdempotencyResolver(requestRepo);
+        Guid quotedRevisionId;
+        if (tenantOwner)
+        {
+            var handler = new SubmitTenantOwnerSurveyRequestV3CommandHandler(
+                new FakeFarmReferenceQuery(),
+                new FakeTenantOwnerReferenceQuery(new TenantOwnerRequestReference(
+                    TenantId, ActorId, "Owner Name", "owner@example.com", "0908888888")),
+                requestRepo,
+                serviceRepo,
+                policyRepo,
+                idempotencyResolver,
+                new FakeNumberGenerator("REQ-PENDING-OWNER"),
+                new FakeOutbox(),
+                context,
+                new FakeExecutionContext(TenantId, ActorId),
+                new FixedTimeProvider(T1),
+                new FakeV3FollowUpBaselineQuery());
+            var result = await handler.Handle(
+                new SubmitTenantOwnerSurveyRequestV3Command(
+                    "key-pending-owner",
+                    service.Id,
+                    FarmId: null,
+                    FarmName: "Owner New Farm",
+                    FarmAddress: "New Farm Location",
+                    ApproximateAreaHa: 12.0m,
+                    Longitude: 106.4,
+                    Latitude: 10.6,
+                    EstimatedPoleCount: 75,
+                    PreferredStartAt: null,
+                    PreferredEndAt: null,
+                    Notes: null),
+                CancellationToken.None);
+            Assert.True(result.IsSuccess);
+            quotedRevisionId = result.Value.IndicativeQuote.SurveyServiceRevisionId;
+        }
+        else
+        {
+            var handler = new SubmitNewCustomerSurveyRequestV3CommandHandler(
+                requestRepo,
+                serviceRepo,
+                policyRepo,
+                idempotencyResolver,
+                new FakeNumberGenerator("REQ-PENDING-NEW"),
+                new FakeDuplicateCheckQuery(),
+                new FakeOutbox(),
+                context,
+                TokenProtector,
+                new FakeExecutionContext(TenantId, ActorId),
+                new FixedTimeProvider(T1));
+            var result = await handler.Handle(
+                new SubmitNewCustomerSurveyRequestV3Command(
+                    RequestIdempotency.Create("public:test", "key-pending-new"),
+                    service.Id,
+                    "New Farm Corp",
+                    "Nguyen Van A",
+                    "nva@example.com",
+                    "0901234567",
+                    "Farm A",
+                    "123 Farm Road",
+                    10.5m,
+                    106.6,
+                    10.8,
+                    EstimatedPoleCount: 100,
+                    PreferredStartAt: null,
+                    PreferredEndAt: null,
+                    Notes: null),
+                CancellationToken.None);
+            Assert.True(result.IsSuccess);
+            quotedRevisionId = result.Value.IndicativeQuote.SurveyServiceRevisionId;
+        }
+
+        Assert.Equal(activeRevisionId, quotedRevisionId);
+    }
+
     [Fact]
     public async Task NewCustomerIdempotentReplayReturnsSameTrackingTokenAndQuote()
     {

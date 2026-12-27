@@ -16,13 +16,15 @@ internal sealed class BusinessPolicyRepository(SurveysDbContext context)
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public Task<SurveyServiceRevision?> GetEffectiveRevisionAsync(
+    public Task<SurveyServiceRevision?> GetEffectiveBundleRevisionAsync(
         Guid surveyServiceId,
+        IReadOnlyCollection<Guid> bundleRevisionIds,
         DateTimeOffset evaluatedAt,
         CancellationToken cancellationToken = default)
     {
         return context.SurveyServiceRevisions
             .Where(r => r.SurveyServiceId == surveyServiceId &&
+                        bundleRevisionIds.Contains(r.Id) &&
                         r.EffectiveFrom <= evaluatedAt &&
                         (!r.EffectiveTo.HasValue || evaluatedAt < r.EffectiveTo.Value))
             .OrderByDescending(r => r.EffectiveFrom)
