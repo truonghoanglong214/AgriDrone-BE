@@ -59,6 +59,8 @@ jobs:
         run: dotnet build backend/AgriDrone.sln --no-restore --nologo -c Release
 
       - name: Run Unit Tests
+        id: unit-tests
+        continue-on-error: true
         run: |
           dotnet test backend/tests/AgriDrone.UnitTests/AgriDrone.UnitTests.csproj \
             -c Release --no-build --nologo \
@@ -66,6 +68,8 @@ jobs:
             --results-directory TestResults
 
       - name: Run Architecture & API Contract Tests
+        id: arch-tests
+        continue-on-error: true
         run: |
           dotnet test backend/tests/AgriDrone.ArchitectureTests/AgriDrone.ArchitectureTests.csproj \
             -c Release --no-build --nologo \
@@ -111,6 +115,12 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Enforce Test Gate
+        if: steps.unit-tests.outcome != 'success' || steps.arch-tests.outcome != 'success'
+        run: |
+          echo "Test gate failed (unit-tests=${{ steps.unit-tests.outcome }}, arch-tests=${{ steps.arch-tests.outcome }})." >&2
+          exit 1
 
   # ============================================================================
   # Job 2: Validate Docker Compose, Caddyfile & Deployment Shell Scripts

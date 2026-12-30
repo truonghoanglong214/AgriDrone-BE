@@ -51,7 +51,7 @@ public sealed class VietnameseEmailTemplatesTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] =
+                ["ConnectionStrings:AgriDrone"] =
                     "Host=localhost;Database=agridrone_test;Username=postgres;Password=postgres"
             })
             .Build();
