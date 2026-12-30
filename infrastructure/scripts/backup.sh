@@ -19,8 +19,8 @@ if [ ! -f "${ENV_FILE}" ]; then
 fi
 
 # Load database configuration without printing secrets
-POSTGRES_USER="$(grep '^POSTGRES_USER=' "${ENV_FILE}" | cut -d '=' -f2-)"
-POSTGRES_DB="$(grep '^POSTGRES_DB=' "${ENV_FILE}" | cut -d '=' -f2-)"
+POSTGRES_USER="$(grep '^POSTGRES_USER=' "${ENV_FILE}" | head -n 1 | cut -d '=' -f2- | tr -d '\r')"
+POSTGRES_DB="$(grep '^POSTGRES_DB=' "${ENV_FILE}" | head -n 1 | cut -d '=' -f2- | tr -d '\r')"
 
 PREFIX="daily"
 if [ "${IS_PRE_DEPLOY}" = "--pre-deploy" ]; then

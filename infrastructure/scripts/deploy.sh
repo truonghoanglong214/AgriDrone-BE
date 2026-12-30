@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # AgriDrone — Automated Deployment Script with Lock, Pre-deploy Backup & Rollback
-# Usage: ./deploy.sh <GIT_SHA_OR_TAG>
-# Example: ./deploy.sh c04d3e5
+# Usage: sudo ./deploy.sh <GIT_SHA_OR_IMAGE_TAG> [REPO_NAME]
+# Example: sudo ./deploy.sh latest truonghoanglong214/agridrone-be
 # ==============================================================================
 
 set -euo pipefail
@@ -14,12 +14,18 @@ CURRENT_RELEASE_FILE="${BASE_DIR}/releases/current_release.txt"
 PREVIOUS_RELEASE_FILE="${BASE_DIR}/releases/previous_release.txt"
 
 if [ $# -lt 1 ]; then
-    echo "Usage: $0 <GIT_SHA_OR_IMAGE_TAG> [REPO_NAME]"
+    echo "Usage: $0 <GIT_SHA_OR_IMAGE_TAG> [REPO_NAME]" >&2
     exit 1
 fi
 
 TARGET_TAG="$1"
 REPO_NAME="${2:-truonghoanglong214/agridrone-be}"
+
+if [ ! -f "${ENV_FILE}" ]; then
+    echo "ERROR: Production env file not found at ${ENV_FILE}" >&2
+    echo "Create it from infrastructure/env/.env.production.example (chmod 600) before deploying." >&2
+    exit 1
+fi
 
 # 1. Acquire Deployment Lock (Prevent concurrent deployments)
 exec 200>"${LOCK_FILE}"
@@ -32,16 +38,20 @@ echo "========================================================================"
 echo "AgriDrone Deploy: Deploying Release [${TARGET_TAG}] from [${REPO_NAME}] at $(date)"
 echo "========================================================================"
 
+mkdir -p "${BASE_DIR}/releases" "${BASE_DIR}/backups"
+
 # Save current release for rollback reference if available
 PREVIOUS_TAG=""
 if [ -f "${CURRENT_RELEASE_FILE}" ]; then
-    PREVIOUS_TAG="$(cat "${CURRENT_RELEASE_FILE}")"
-    echo "${PREVIOUS_TAG}" > "${PREVIOUS_RELEASE_FILE}"
+    PREVIOUS_TAG="$(tr -d '\r\n' < "${CURRENT_RELEASE_FILE}")"
+    if [ -n "${PREVIOUS_TAG}" ]; then
+        echo "${PREVIOUS_TAG}" > "${PREVIOUS_RELEASE_FILE}"
+    fi
 fi
 
 cd "${BASE_DIR}"
 
-# Sync latest configs from local git cache if available
+# Sync latest configs from local git cache if present (legacy fallback when not using CD SCP bundle)
 if [ -d "/tmp/agridrone-repo/.git" ]; then
     echo "===> Syncing latest configs from /tmp/agridrone-repo..."
     git -C /tmp/agridrone-repo pull origin main || true
@@ -56,10 +66,14 @@ if [ -d "/tmp/agridrone-repo/.git" ]; then
     fi
 fi
 
-# 2. Pre-deploy Safety Backup
+# 2. Pre-deploy Safety Backup (Skip cleanly on first-time deploy when postgres is not running yet)
 echo "===> [1/6] Running pre-deployment database backup..."
 if [ -f "${BASE_DIR}/scripts/backup.sh" ]; then
-    bash "${BASE_DIR}/scripts/backup.sh" --pre-deploy
+    if docker compose --env-file "${ENV_FILE}" -f compose.production.yaml ps --status running --services postgres 2>/dev/null | grep -qx "postgres"; then
+        bash "${BASE_DIR}/scripts/backup.sh" --pre-deploy
+    else
+        echo "Postgres container is not running yet (first-time deploy). Skipping pre-deploy backup."
+    fi
 fi
 
 # 3. Pull new images from GHCR
@@ -86,7 +100,7 @@ kill_stale_pulls() {
     [ -z "$pids" ] && return 0
 
     printf '[%s] Killing stale docker pull process(es): %s\n' \
-        "$(date -Is)" "$(echo $pids)"
+        "$(date -Is)" "${pids//$'\n'/ }"
     # shellcheck disable=SC2086
     kill $pids 2>/dev/null || true
     sleep 5
@@ -137,7 +151,7 @@ pull_image "$MIGRATOR_IMAGE"
 echo "===> [3/6] Starting core data services (Postgres, RabbitMQ, Redis, MinIO)..."
 docker compose --env-file "${ENV_FILE}" -f compose.production.yaml up -d postgres rabbitmq redis minio
 
-# Run MinIO initialization (Private bucket setup; waits for minio healthy automatically via depends_on)
+# Run MinIO initialization (Private bucket setup)
 docker compose --env-file "${ENV_FILE}" -f compose.production.yaml run --rm minio-init
 
 # 5. One-Shot Database Migration
@@ -158,13 +172,18 @@ sleep 5
 
 if ! bash "${BASE_DIR}/scripts/smoke-test.sh"; then
     echo "========================================================================"
-    echo "WARNING: Smoke test failed! Initiating rollback..."
+    echo "WARNING: Smoke test failed! Collecting recent API/Caddy logs..."
+    echo "========================================================================"
+    docker compose --env-file "${ENV_FILE}" -f compose.production.yaml logs --tail=60 api caddy || true
+
+    echo "========================================================================"
+    echo "Initiating automatic rollback..."
     echo "========================================================================"
     if [ -n "${PREVIOUS_TAG}" ]; then
         echo "Rolling back to previous known-good release: ${PREVIOUS_TAG}"
         export API_IMAGE="ghcr.io/${REPO_NAME}/agridrone-api:${PREVIOUS_TAG}"
         docker compose --env-file "${ENV_FILE}" -f compose.production.yaml up -d --no-deps api
-        echo "Rollback completed. Please inspect logs!"
+        echo "Rollback completed. Please inspect logs above!"
     else
         echo "No previous release recorded for rollback."
     fi
