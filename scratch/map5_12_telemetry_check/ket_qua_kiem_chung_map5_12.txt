@@ -1,0 +1,37 @@
+=== KET QUA KIEM CHUNG DONG BO THOI GIAN: map5_12 (211 anh) vs Map_05.12.TXT ===
+Tong so anh khop: 211/211 (100.0%) | Nguon gio anh: DateTimeOriginal (-7h) [Khong co GPSTimeStamp]
+Khung gio anh (UTC):      01:27:39 .. 01:31:09Z (dur=210.0s)
+Khung gio Blackbox (UTC): 01:27:12.240 .. 01:32:11.480Z (dur=299.2s)
+Tan so GPS Blackbox:      TB 8.32 Hz (chu ky TB 120.2 ms, median 120.6 ms)
+Chat luong GPS khi chup:  eph TB = 0.51 m (min 0.45m, max 0.55m) | Do cao bay: median=14.0m (min=7m, max=34m)
+Toc do bay khi chup:      median=1.06 m/s | mean=1.05 m/s | P90=1.26 m/s | max=1.60 m/s
+
+1. Do lech thoi gian toi diem Blackbox gan nhat (dt_ms):
+   Min=0.4 ms | Median=34.7 ms | Mean=34.1 ms | P90=57.7 ms | Max=83.5 ms
+
+2. Quy doi sai so vi tri (met) theo toc do bay thuc te cua tung anh:
+   - Tai dung dt lay mau (~35 ms):           Median = 0.034 m | Mean = 0.036 m | Max = 0.089 m
+   - Cong lam tron EXIF TB (500 ms = 0.5s):  Median = 0.530 m | Mean = 0.527 m | P90 = 0.630 m | Max = 0.800 m
+   - Cong lam tron EXIF Max (1000ms = 1.0s): Median = 1.060 m | Mean = 1.054 m | P90 = 1.260 m | Max = 1.600 m
+
+3. Neu cong them sai so lech dong ho thach anh GoPro (neu chua sync truoc khi bay):
+   - Gia su lech 1s -> dich TB 1.05 m | Gia su lech 2s -> 2.11 m | Gia su lech 3s -> 3.16 m
+
+=== MAU 10 ANH DAU & 5 ANH CUOI ===
+STT | TenAnh         | Photo UTC (-7h)      | Seq  | Telemetry Time UTC       | Lech(ms) |  Spd |  Alt | Err_500ms | Err_1000ms
+--------------------------------------------------------------------------------------------------------------------
+  1 | NEXO5628.JPG   | 2026-12-05T01:27:39Z |  191 | 2026-12-05T01:27:38.960Z |    +39.9 | 1.08 |  7.0 |    0.540m |     1.080m
+  2 | LMLO0595.JPG   | 2026-12-05T01:27:40Z |  200 | 2026-12-05T01:27:39.943Z |    +56.1 | 1.37 |  7.0 |    0.685m |     1.370m
+  3 | BJBW4342.JPG   | 2026-12-05T01:27:41Z |  208 | 2026-12-05T01:27:40.949Z |    +51.0 | 1.16 |  7.0 |    0.580m |     1.160m
+  4 | SSDM6715.JPG   | 2026-12-05T01:27:42Z |  217 | 2026-12-05T01:27:41.953Z |    +46.6 | 1.02 |  8.0 |    0.510m |     1.020m
+  5 | FKGR6170.JPG   | 2026-12-05T01:27:43Z |  225 | 2026-12-05T01:27:42.937Z |    +62.5 | 1.08 |  8.0 |    0.540m |     1.080m
+  6 | OXII0233.JPG   | 2026-12-05T01:27:44Z |  234 | 2026-12-05T01:27:43.942Z |    +57.4 | 1.25 |  8.0 |    0.625m |     1.250m
+  7 | SMYV4459.JPG   | 2026-12-05T01:27:45Z |  242 | 2026-12-05T01:27:44.949Z |    +50.9 | 1.03 |  8.0 |    0.515m |     1.030m
+  8 | WYSQ4545.JPG   | 2026-12-05T01:27:46Z |  251 | 2026-12-05T01:27:45.953Z |    +46.9 | 1.03 |  8.0 |    0.515m |     1.030m
+  9 | NKTQ5452.JPG   | 2026-12-05T01:27:47Z |  259 | 2026-12-05T01:27:46.936Z |    +63.8 | 1.14 |  9.0 |    0.570m |     1.140m
+ 10 | CWQT0217.JPG   | 2026-12-05T01:27:48Z |  269 | 2026-12-05T01:27:48.059Z |    -59.5 | 0.92 |  9.0 |    0.460m |     0.920m
+207 | IYYD6401.JPG   | 2026-12-05T01:31:05Z | 1939 | 2026-12-05T01:31:05.042Z |    -42.1 | 1.13 | 32.0 |    0.565m |     1.130m
+208 | MINC4721.JPG   | 2026-12-05T01:31:06Z | 1948 | 2026-12-05T01:31:06.025Z |    -25.0 | 0.93 | 32.0 |    0.465m |     0.930m
+209 | NTJP2324.JPG   | 2026-12-05T01:31:07Z | 1956 | 2026-12-05T01:31:07.029Z |    -29.5 | 0.78 | 33.0 |    0.390m |     0.780m
+210 | BPRS0055.JPG   | 2026-12-05T01:31:08Z | 1965 | 2026-12-05T01:31:08.034Z |    -34.4 | 1.07 | 33.0 |    0.535m |     1.070m
+211 | EZWV1231.JPG   | 2026-12-05T01:31:09Z | 1973 | 2026-12-05T01:31:09.039Z |    -40.0 | 1.13 | 34.0 |    0.565m |     1.130m
