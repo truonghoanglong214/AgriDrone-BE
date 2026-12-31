@@ -3,6 +3,8 @@
 Hệ thống quản lý vườn thanh long bằng drone và AI, với hai dịch vụ **Map** và **Combo** theo proposal v3.
 
 - [Bắt đầu đọc tài liệu](Codex-Plan/README.md).
+- [Hướng dẫn Deploy & CI/CD (Local & AWS Lightsail)](docs/DEPLOYMENT_GUIDE.md).
+- [Tài liệu tích hợp API đã deploy cho Frontend](docs/DEPLOYED_API_FRONTEND_GUIDE.md).
 - [Business Rules đã chốt](Codex-Plan/Business-Rules-v3.md).
 - [Kế hoạch triển khai](Codex-Plan/BE1-Core-Business-Implementation-Plan.md).
 - [Danh mục tài liệu](docs/README.md).

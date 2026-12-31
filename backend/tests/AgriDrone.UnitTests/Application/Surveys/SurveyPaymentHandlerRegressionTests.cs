@@ -202,7 +202,7 @@ public sealed class SurveyPaymentHandlerRegressionTests
         order.BindDepositObligation(obligation.Id);
         order.TransitionToAwaitingDepositV3(Start.AddHours(1));
 
-        var payment = NewPayment(order, 100_000m, PaymentPurpose.OrderDeposit);
+        var payment = NewPayment(order, 100_000m, PaymentPurpose.OrderDeposit, obligation.Id);
         var repository = new Repository(order, payment, obligation);
         var outbox = new Outbox();
         var resolver = new StaticEmailResolver(new SurveyCustomerEmailContext(
@@ -266,10 +266,14 @@ public sealed class SurveyPaymentHandlerRegressionTests
         return order;
     }
 
-    private static SurveyPayment NewPayment(SurveyOrder order, decimal amount, PaymentPurpose purpose)
+    private static SurveyPayment NewPayment(
+        SurveyOrder order,
+        decimal amount,
+        PaymentPurpose purpose,
+        Guid? depositObligationId = null)
     {
         var payment = SurveyPayment.Create(order.Id, Money.Create(amount, CurrencyCode.Vnd), "sepay",
-            Start.AddHours(5), purpose);
+            Start.AddHours(5), purpose, depositObligationId);
         payment.StartProcessing("REFERENCE", Start.AddHours(5));
         return payment;
     }

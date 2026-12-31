@@ -102,6 +102,18 @@ public static class DependencyInjection
                 client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
                 client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geoapifyOptions.TimeoutSeconds, 2, 15));
             });
+        services.AddHttpClient<IAddressGeocodingService, GeoapifyAddressGeocodingService>(
+            (serviceProvider, client) =>
+            {
+                var geoapifyOptions = serviceProvider
+                    .GetRequiredService<IOptions<GeoapifyOptions>>()
+                    .Value;
+                var baseUrl = string.IsNullOrWhiteSpace(geoapifyOptions.BaseUrl)
+                    ? "https://api.geoapify.com"
+                    : geoapifyOptions.BaseUrl.Trim();
+                client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
+                client.Timeout = TimeSpan.FromSeconds(Math.Clamp(geoapifyOptions.TimeoutSeconds, 2, 15));
+            });
         services.AddSingleton<IValidateOptions<SurveyPaymentProviderOptions>,
             SurveyPaymentProviderOptionsValidator>();
         services.AddScoped<ISurveyPaymentGateway, SurveyPaymentGateway>();

@@ -179,7 +179,7 @@ public sealed class SurveyScopeBaselineRemediationTests
             CurrentPublishedBaseMapVersionId: null,
             ConfirmedActivePoleCount: null);
 
-        var approvalHarness = new RemediationApprovalTestHarness(unadoptedBaseline);
+        var approvalHarness = new RemediationApprovalTestHarness(unadoptedBaseline, ContractScope.V3);
         var approvalRequest = approvalHarness.CreateExistingFarmRequest(ContractScope.V3, TenantId, FarmId, OwnerUserId);
         approvalHarness.RequestRepository.Request = approvalRequest;
 
@@ -287,7 +287,7 @@ public sealed class SurveyScopeBaselineRemediationTests
             CurrentPublishedBaseMapVersionId: null,
             ConfirmedActivePoleCount: null);
 
-        var approvalHarness = new RemediationApprovalTestHarness(withdrawnApprovalBaseline);
+        var approvalHarness = new RemediationApprovalTestHarness(withdrawnApprovalBaseline, ContractScope.V3);
         var approvalRequest = approvalHarness.CreateExistingFarmRequest(ContractScope.V3, TenantId, FarmId, OwnerUserId);
         approvalHarness.RequestRepository.Request = approvalRequest;
 
@@ -364,7 +364,7 @@ public sealed class SurveyScopeBaselineRemediationTests
             CurrentPublishedBaseMapVersionId: deliveredBaseMapId,
             ConfirmedActivePoleCount: 120);
 
-        var approvalHarness = new RemediationApprovalTestHarness(validApprovalBaseline);
+        var approvalHarness = new RemediationApprovalTestHarness(validApprovalBaseline, ContractScope.V3);
         var approvalRequest = approvalHarness.CreateExistingFarmRequest(ContractScope.V3, TenantId, FarmId, OwnerUserId);
         approvalHarness.RequestRepository.Request = approvalRequest;
 
@@ -392,7 +392,7 @@ public sealed class SurveyScopeBaselineRemediationTests
             CurrentPublishedBaseMapVersionId: null,
             ConfirmedActivePoleCount: null);
 
-        var harness = new RemediationApprovalTestHarness(lostEligibilityBaseline);
+        var harness = new RemediationApprovalTestHarness(lostEligibilityBaseline, ContractScope.V3);
         var request = harness.CreateExistingFarmRequest(ContractScope.V3, TenantId, FarmId, OwnerUserId);
         harness.RequestRepository.Request = request;
 
