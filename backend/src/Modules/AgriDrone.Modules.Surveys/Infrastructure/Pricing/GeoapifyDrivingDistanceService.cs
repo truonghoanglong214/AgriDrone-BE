@@ -50,10 +50,11 @@ public sealed class GeoapifyDrivingDistanceService(
         {
             try
             {
-                // Geoapify Route Matrix expects [longitude, latitude]
+                // Geoapify Route Matrix expects [longitude, latitude]; "short" prefers the shortest drivable car route
                 var payload = new
                 {
                     mode = "drive",
+                    type = "short",
                     sources = new[] { new { location = new[] { originLng, originLat } } },
                     targets = new[] { new { location = new[] { destinationLng, destinationLat } } }
                 };
@@ -129,7 +130,7 @@ public sealed class GeoapifyDrivingDistanceService(
         double destinationLng) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"geoapify:drive:{Math.Round(originLat, 4):F4},{Math.Round(originLng, 4):F4}->{Math.Round(destinationLat, 4):F4},{Math.Round(destinationLng, 4):F4}");
+            $"geoapify:drive:short:{Math.Round(originLat, 4):F4},{Math.Round(originLng, 4):F4}->{Math.Round(destinationLat, 4):F4},{Math.Round(destinationLng, 4):F4}");
 
     internal static decimal CalculateHaversineKm(double lat1, double lon1, double lat2, double lon2)
     {

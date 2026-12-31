@@ -1,7 +1,9 @@
 using AgriDrone.Api.Contracts.Surveys.V3;
 using AgriDrone.Api.Surveys;
+using AgriDrone.Modules.Surveys.Application.Abstractions.Pricing;
 using AgriDrone.Modules.Surveys.Application.Features.Catalogue.GetPublicCatalogueV3;
 using AgriDrone.Modules.Surveys.Application.Features.Pricing.EstimateSurveyPricingV3;
+using AgriDrone.Modules.Surveys.Application.Features.Pricing.SearchFarmAddressV3;
 using AgriDrone.SharedInfrastructure.Http;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -75,5 +77,22 @@ public sealed class V3CatalogController(ISender sender) : ControllerBase
                 estimate.EstimatedRemainingBalance,
                 estimate.Currency,
                 estimate.TaxAndPaymentNote)));
+    }
+
+    /// <summary>Tìm kiếm gợi ý địa chỉ tại Việt Nam qua Geoapify Autocomplete để chọn nhanh vị trí vườn / trạm trên bản đồ.</summary>
+    [HttpGet("geocode-search")]
+    [EnableRateLimiting(V3PublicRateLimitPolicies.PricingEstimate)]
+    [ProducesResponseType<IReadOnlyList<GeocodeSuggestion>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IResult> SearchAddress(
+        [FromQuery] string? q,
+        [FromQuery] int limit = 5,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await sender.Send(
+            new SearchFarmAddressV3Query(q, limit),
+            cancellationToken);
+
+        return result.ToHttpResult(HttpContext, Results.Ok);
     }
 }
