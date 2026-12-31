@@ -54,10 +54,10 @@ internal static class ComboInferencePolicyHelper
     public const double DefaultMaxSnapDistanceMeters = 5.0;
     public const double DefaultMatchingToleranceMeters = 2.5;
     public const double DefaultCrossTrackToleranceMeters = 1.2;
-    public const double DefaultCameraOffsetMeters = 0.5;
+    public const double DefaultCameraOffsetMeters = 0.0;
     public const double DefaultCameraMountAngleDeg = -90.0;
     public const double DefaultTurnAngleThresholdDeg = 15.0;
-    public const double DefaultRowProgressTolerance = 0.25;
+    public const double DefaultRowProgressTolerance = 0.15;
     public const bool DefaultEnableDirectionalMatching = true;
     public const bool DefaultPreferTelemetryPosition = true;
 

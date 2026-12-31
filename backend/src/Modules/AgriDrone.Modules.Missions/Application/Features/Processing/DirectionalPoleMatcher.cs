@@ -516,7 +516,10 @@ internal static class DirectionalPoleMatcher
 
             var normAlong = dAlong / policy.MatchingToleranceMeters;
             var normCross = dCross / policy.CrossTrackToleranceMeters;
-            var score = Math.Sqrt(normAlong * normAlong + normCross * normCross);
+            var normProgress = poleProgress.HasValue && policy.RowProgressTolerance > 0.0
+                ? 0.35 * ((poleProgress.Value - rowProgressTime) / policy.RowProgressTolerance)
+                : 0.0;
+            var score = Math.Sqrt(normAlong * normAlong + normCross * normCross + normProgress * normProgress);
 
             if (score < bestScore)
             {
@@ -840,6 +843,10 @@ internal static class DirectionalPoleMatcher
         var crossNorth = -alongEast;
         var crossEast = alongNorth;
 
+        var corridorPoles = new List<(MissionDiseaseJobProcessor.PlantMatchTarget Pole, double Along)>();
+        var minAlong = double.MaxValue;
+        var maxAlong = double.MinValue;
+
         foreach (var pole in poles)
         {
             var (dNorth, dEast) = DeltaMeters(shiftedStartLat, shiftedStartLon, pole.Latitude, pole.Longitude);
@@ -850,9 +857,21 @@ internal static class DirectionalPoleMatcher
                 along >= -matchingToleranceM &&
                 along <= leg.LengthMeters + matchingToleranceM)
             {
-                var progress = Math.Clamp(along / leg.LengthMeters, 0.0, 1.0);
-                result[pole] = progress;
+                corridorPoles.Add((pole, along));
+                if (along < minAlong) minAlong = along;
+                if (along > maxAlong) maxAlong = along;
             }
+        }
+
+        var poleSpan = maxAlong - minAlong;
+        var usePoleSpan = corridorPoles.Count >= 2 && poleSpan >= 1.0;
+
+        foreach (var (pole, along) in corridorPoles)
+        {
+            var progress = usePoleSpan
+                ? Math.Clamp((along - minAlong) / poleSpan, 0.0, 1.0)
+                : Math.Clamp(along / leg.LengthMeters, 0.0, 1.0);
+            result[pole] = progress;
         }
 
         return result;
