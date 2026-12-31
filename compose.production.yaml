@@ -25,6 +25,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"
     volumes:
       - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -32,9 +33,9 @@ services:
     networks:
       - edge
     environment:
-      APP_DOMAIN: ${APP_DOMAIN:-agridrone.vn}
-      API_DOMAIN: ${API_DOMAIN:-api.${APP_DOMAIN:-agridrone.vn}}
-      MEDIA_DOMAIN: ${MEDIA_DOMAIN:-media.${APP_DOMAIN:-agridrone.vn}}
+      APP_DOMAIN: ${APP_DOMAIN:-app.agridrone.vn}
+      API_DOMAIN: ${API_DOMAIN:-api.agridrone.vn}
+      MEDIA_DOMAIN: ${MEDIA_DOMAIN:-media.agridrone.vn}
       ACME_EMAIL: ${ACME_EMAIL:-admin@agridrone.vn}
     depends_on:
       api:
@@ -54,9 +55,9 @@ services:
     env_file:
       - ${ENV_FILE:-secrets/.env.production}
     environment:
-      Identity__SystemManagerInvitations__AcceptUrl: https://${APP_DOMAIN:-agridrone.vn}/accept-system-manager-invitation
-      Identity__TenantInvitations__AcceptUrl: https://${APP_DOMAIN:-agridrone.vn}/accept-invitation
-      Identity__PasswordReset__ResetUrl: https://${APP_DOMAIN:-agridrone.vn}/reset-password
+      Identity__SystemManagerInvitations__AcceptUrl: ${Identity__SystemManagerInvitations__AcceptUrl:-https://${APP_DOMAIN:-app.agridrone.vn}/accept-system-manager-invitation}
+      Identity__TenantInvitations__AcceptUrl: ${Identity__TenantInvitations__AcceptUrl:-https://${APP_DOMAIN:-app.agridrone.vn}/accept-invitation}
+      Identity__PasswordReset__ResetUrl: ${Identity__PasswordReset__ResetUrl:-https://${APP_DOMAIN:-app.agridrone.vn}/reset-password}
     networks:
       - edge
       - internal
@@ -209,9 +210,9 @@ services:
     image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
     environment:
+      MINIO_SERVER_URL: https://${MEDIA_DOMAIN:-media.agridrone.vn}
       MINIO_ROOT_USER: ${ObjectStorage__AccessKey}
       MINIO_ROOT_PASSWORD: ${ObjectStorage__SecretKey}
-      MINIO_SERVER_URL: https://${MEDIA_DOMAIN:-media.${APP_DOMAIN:-agridrone.vn}}
       MINIO_BROWSER: "off"
     command: server /data --console-address ":9001"
     volumes:
@@ -264,11 +265,13 @@ services:
     networks:
       - internal
     environment:
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_ACCESS_KEY: ${ObjectStorage__AccessKey}
-      MINIO_SECRET_KEY: ${ObjectStorage__SecretKey}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${ObjectStorage__AccessKey}
+      MINIO_ROOT_PASSWORD: ${ObjectStorage__SecretKey}
       MINIO_BUCKET: ${ObjectStorage__Bucket:-agridrone-media}
-      ODM_ENDPOINT: http://nodeodm:3000
+      MINIO_SECURE: "false"
+      NODEODM_HOST: nodeodm
+      NODEODM_PORT: "3000"
     volumes:
       - metashape_temp:/app/temp_assets
     healthcheck:

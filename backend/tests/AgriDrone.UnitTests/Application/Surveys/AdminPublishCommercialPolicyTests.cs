@@ -669,15 +669,15 @@ public sealed class AdminPublishCommercialPolicyTests
         policyRepo.AddBundleVersion(renamedBundle);
         await context.SaveChangesAsync();
 
-        var handler = new TransitionBusinessPolicyActivationCommandHandler(
+        var initialHandler = new TransitionBusinessPolicyActivationCommandHandler(
             policyRepo,
             serviceRepo,
             context,
             new FakeAuditWriter(),
             new FakeExecutionContext(ActorId),
-            new FixedTimeProvider(T2));
+            new FixedTimeProvider(T1));
 
-        var initial = await handler.Handle(
+        var initial = await initialHandler.Handle(
             new TransitionBusinessPolicyActivationCommand(
                 BusinessPolicyVersionId: firstBundle.Id,
                 PublicIntakeEnabled: false,
@@ -689,7 +689,15 @@ public sealed class AdminPublishCommercialPolicyTests
         Assert.True(initial.IsSuccess);
         Assert.Equal("Old name", service.Name);
 
-        var renamed = await handler.Handle(
+        var renamedHandler = new TransitionBusinessPolicyActivationCommandHandler(
+            policyRepo,
+            serviceRepo,
+            context,
+            new FakeAuditWriter(),
+            new FakeExecutionContext(ActorId),
+            new FixedTimeProvider(T2));
+
+        var renamed = await renamedHandler.Handle(
             new TransitionBusinessPolicyActivationCommand(
                 BusinessPolicyVersionId: renamedBundle.Id,
                 PublicIntakeEnabled: true,

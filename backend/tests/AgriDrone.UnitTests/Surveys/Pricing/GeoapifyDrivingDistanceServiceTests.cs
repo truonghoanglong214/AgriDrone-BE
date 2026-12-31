@@ -48,6 +48,7 @@ public sealed class GeoapifyDrivingDistanceServiceTests
         Assert.Contains("/v1/routematrix?apiKey=test-key-123", capturedUri!.PathAndQuery, StringComparison.Ordinal);
         Assert.NotNull(capturedBody);
         Assert.Contains("\"mode\":\"drive\"", capturedBody!, StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"short\"", capturedBody!, StringComparison.Ordinal);
         Assert.Contains("106.7009,10.7769", capturedBody!, StringComparison.Ordinal);
     }
 

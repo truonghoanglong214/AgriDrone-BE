@@ -35,8 +35,8 @@ if [ -f "${DUMP_PATH}.sha256" ]; then
     echo "Checksum verified: OK"
 fi
 
-POSTGRES_USER="$(grep '^POSTGRES_USER=' "${ENV_FILE}" | cut -d '=' -f2-)"
-ACTIVE_DB="$(grep '^POSTGRES_DB=' "${ENV_FILE}" | cut -d '=' -f2-)"
+POSTGRES_USER="$(grep '^POSTGRES_USER=' "${ENV_FILE}" | head -n 1 | cut -d '=' -f2- | tr -d '\r')"
+ACTIVE_DB="$(grep '^POSTGRES_DB=' "${ENV_FILE}" | head -n 1 | cut -d '=' -f2- | tr -d '\r')"
 
 if [ "${TARGET_DB}" = "${ACTIVE_DB}" ]; then
     echo "WARNING: Target database is the LIVE production database (${ACTIVE_DB})!"

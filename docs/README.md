@@ -20,6 +20,7 @@ Current policy: **v3, approved 2026-11-10**. Start at the [Codex-Plan index](../
 
 ## Runtime and compatibility references
 
+- [Deployment & CI/CD Guide (Local & AWS Lightsail)](DEPLOYMENT_GUIDE.md) and [Deployed API Frontend Guide](DEPLOYED_API_FRONTEND_GUIDE.md).
 - [OpenAPI index](openapi/README.md): retained Step 7 export and target V3 intent.
 - [Plant Health V4 schema and fixtures](contracts/plant-health-v4/README.md), [review](contracts/plant-health-review.md), [approval](contracts/plant-health-result-approval.md), [publication](contracts/plant-health-result-publication.md), [output handoff](contracts/plant-health-phase7e-output-handoff.md).
 - [Mission prepare-to-finalize guide](testing/mission-prepare-to-finalize.md).

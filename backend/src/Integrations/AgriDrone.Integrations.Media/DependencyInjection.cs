@@ -14,6 +14,8 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddLogging();
+
         services
             .AddOptions<MinioStorageOptions>()
             .Bind(

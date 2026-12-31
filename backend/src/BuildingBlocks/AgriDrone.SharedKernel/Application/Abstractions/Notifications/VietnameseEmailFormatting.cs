@@ -24,7 +24,9 @@ public static class VietnameseEmailFormatting
     public static string EncodeHtml(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return VietnameseHtmlEncoder.Encode(value);
+        return VietnameseHtmlEncoder
+            .Encode(value)
+            .Replace("&#x2B;", "+", StringComparison.Ordinal);
     }
 
     public static string FormatVietnamDateTime(DateTimeOffset utc)
