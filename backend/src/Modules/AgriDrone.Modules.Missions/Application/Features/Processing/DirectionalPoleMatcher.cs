@@ -54,7 +54,8 @@ internal static class DirectionalPoleMatcher
         double? CrossTrackMeters,
         double? RowProgressTime,
         double? RowProgressPole,
-        string? SkipReason);
+        string? SkipReason,
+        double? TimeOffsetSeconds = null);
 
     internal sealed record DirectionalMatchResult(
         MissionDiseaseJobProcessor.PoleMatchOutcome Outcome,
@@ -407,13 +408,15 @@ internal static class DirectionalPoleMatcher
                     SkipReason: null));
         }
 
+        var alignedTimeUtc = captureTimeUtc.Value.AddSeconds(policy.TelemetryTimeOffsetSeconds);
+
         // GoPro internal GPS can drift 15-20m horizontally; when PreferTelemetryPosition is enabled,
         // keep a wider sanity radius on the raw EXIF point while trusting the Blackbox timestamp & track.
         var maxLegProximityM = policy.PreferTelemetryPosition
             ? 35.0
             : Math.Max(15.0, policy.CrossTrackToleranceMeters + policy.CameraOffsetMeters + 10.0);
 
-        var leg = FindMatchingLeg(legs, captureTimeUtc.Value, detectionLat, detectionLon, maxLegProximityM);
+        var leg = FindMatchingLeg(legs, alignedTimeUtc, detectionLat, detectionLon, maxLegProximityM);
         if (leg is null)
         {
             return new DirectionalMatchResult(
@@ -431,7 +434,8 @@ internal static class DirectionalPoleMatcher
                     CrossTrackMeters: null,
                     RowProgressTime: null,
                     RowProgressPole: null,
-                    SkipReason: "TURN_PHASE"));
+                    SkipReason: "TURN_PHASE",
+                    TimeOffsetSeconds: policy.TelemetryTimeOffsetSeconds));
         }
 
         var baseLat = detectionLat;
@@ -439,14 +443,14 @@ internal static class DirectionalPoleMatcher
         var positionSource = "IMAGE_EXIF";
 
         if (policy.PreferTelemetryPosition &&
-            TryInterpolateTelemetryPosition(telemetry, captureTimeUtc.Value, out var telLat, out var telLon))
+            TryInterpolateTelemetryPosition(telemetry, alignedTimeUtc, out var telLat, out var telLon))
         {
             baseLat = telLat;
             baseLon = telLon;
             positionSource = "TELEMETRY_INTERPOLATED";
         }
 
-        var headingDeg = FindSmoothedTelemetryHeading(telemetry, captureTimeUtc.Value) ?? leg.BearingDeg;
+        var headingDeg = FindSmoothedTelemetryHeading(telemetry, alignedTimeUtc) ?? leg.BearingDeg;
         var cameraLookDeg = NormalizeAngleDeg(headingDeg + policy.CameraMountAngleDeg);
         var (compLat, compLon) = OffsetPointMeters(
             baseLat,
@@ -455,7 +459,7 @@ internal static class DirectionalPoleMatcher
             cameraLookDeg);
 
         var rowProgressTime = leg.DurationSeconds > 0.0
-            ? Math.Clamp((captureTimeUtc.Value - leg.StartTime).TotalSeconds / leg.DurationSeconds, 0.0, 1.0)
+            ? Math.Clamp((alignedTimeUtc - leg.StartTime).TotalSeconds / leg.DurationSeconds, 0.0, 1.0)
             : 0.5;
 
         var legPoleProgress = ComputeLegPoleProgress(
@@ -550,7 +554,8 @@ internal static class DirectionalPoleMatcher
                     CrossTrackMeters: null,
                     RowProgressTime: Math.Round(rowProgressTime, 4),
                     RowProgressPole: null,
-                    SkipReason: "NO_POLE_IN_CORRIDOR"));
+                    SkipReason: "NO_POLE_IN_CORRIDOR",
+                    TimeOffsetSeconds: policy.TelemetryTimeOffsetSeconds));
         }
 
         var matchConf = (decimal)Math.Round(Math.Max(0.1, 1.0 - (bestDist / policy.MatchingToleranceMeters)), 4);
@@ -581,7 +586,8 @@ internal static class DirectionalPoleMatcher
                 CrossTrackMeters: Math.Round(bestCross, 3),
                 RowProgressTime: Math.Round(rowProgressTime, 4),
                 RowProgressPole: bestPoleProgress.HasValue ? Math.Round(bestPoleProgress.Value, 4) : null,
-                SkipReason: null));
+                SkipReason: null,
+                TimeOffsetSeconds: policy.TelemetryTimeOffsetSeconds));
     }
 
     internal static bool TryInterpolateTelemetryPosition(

@@ -68,7 +68,8 @@ internal sealed record ComboInferencePolicy(
     double TurnAngleThresholdDeg = ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg,
     double RowProgressTolerance = ComboInferencePolicyHelper.DefaultRowProgressTolerance,
     bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching,
-    bool PreferTelemetryPosition = ComboInferencePolicyHelper.DefaultPreferTelemetryPosition);
+    bool PreferTelemetryPosition = ComboInferencePolicyHelper.DefaultPreferTelemetryPosition,
+    double TelemetryTimeOffsetSeconds = ComboInferencePolicyHelper.DefaultTelemetryTimeOffsetSeconds);
 
 internal sealed record V3ComboInferenceContext(
     Guid OrderId,
@@ -988,13 +989,17 @@ internal sealed class MissionDiseaseJobProcessor(
                 cross_track_m = item.DirectionalMetadata.CrossTrackMeters,
                 row_progress_time = item.DirectionalMetadata.RowProgressTime,
                 row_progress_pole = item.DirectionalMetadata.RowProgressPole,
+                telemetry_time_offset_s = item.DirectionalMetadata.TimeOffsetSeconds,
                 match_skip_reason = item.DirectionalMetadata.SkipReason
             }));
+
+            var obsLat = item.DirectionalMetadata.CompensatedLat ?? d.Lat;
+            var obsLon = item.DirectionalMetadata.CompensatedLon ?? d.Lon;
 
             observations.Add(MissionPlantObservation.Create(
                 farmId: farmId,
                 missionId: missionId,
-                detectedLocation: new Point(d.Lon, d.Lat) { SRID = 4326 },
+                detectedLocation: new Point(obsLon, obsLat) { SRID = 4326 },
                 detectionConfidence: (decimal)Math.Clamp(d.Confidence, 0.0, 1.0),
                 suggestedPlantId: item.MatchedPlantId,
                 resolvedPlantId: null,

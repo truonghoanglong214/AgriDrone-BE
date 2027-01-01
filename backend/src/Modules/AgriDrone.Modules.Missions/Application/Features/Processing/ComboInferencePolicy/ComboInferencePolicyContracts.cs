@@ -24,7 +24,8 @@ public sealed record ComboInferencePolicyResponse(
     double TurnAngleThresholdDeg = ComboInferencePolicyHelper.DefaultTurnAngleThresholdDeg,
     double RowProgressTolerance = ComboInferencePolicyHelper.DefaultRowProgressTolerance,
     bool EnableDirectionalMatching = ComboInferencePolicyHelper.DefaultEnableDirectionalMatching,
-    bool PreferTelemetryPosition = ComboInferencePolicyHelper.DefaultPreferTelemetryPosition);
+    bool PreferTelemetryPosition = ComboInferencePolicyHelper.DefaultPreferTelemetryPosition,
+    double TelemetryTimeOffsetSeconds = ComboInferencePolicyHelper.DefaultTelemetryTimeOffsetSeconds);
 
 public sealed record GetActiveComboInferencePolicyQuery()
     : IRequest<Result<ComboInferencePolicyResponse>>;
@@ -44,7 +45,8 @@ public sealed record UpdateComboInferencePolicyCommand(
     double? TurnAngleThresholdDeg = null,
     double? RowProgressTolerance = null,
     bool? EnableDirectionalMatching = null,
-    bool? PreferTelemetryPosition = null)
+    bool? PreferTelemetryPosition = null,
+    double? TelemetryTimeOffsetSeconds = null)
     : IRequest<Result<ComboInferencePolicyResponse>>;
 
 internal static class ComboInferencePolicyHelper
@@ -60,6 +62,7 @@ internal static class ComboInferencePolicyHelper
     public const double DefaultRowProgressTolerance = 0.15;
     public const bool DefaultEnableDirectionalMatching = true;
     public const bool DefaultPreferTelemetryPosition = true;
+    public const double DefaultTelemetryTimeOffsetSeconds = -4.5;
 
     public static ComboInferencePolicy? Read(AiModelVersion model)
     {
@@ -151,6 +154,11 @@ internal static class ComboInferencePolicyHelper
             preferTelemetryPosition = preferTelProp.GetBoolean();
         }
 
+        if (!TryReadOptionalRangeNumber("telemetryTimeOffsetSeconds", DefaultTelemetryTimeOffsetSeconds, -30.0, 30.0, out var telemetryTimeOffsetSeconds))
+        {
+            return null;
+        }
+
         return new ComboInferencePolicy(
             model.Id,
             policyVersion.Trim(),
@@ -167,7 +175,8 @@ internal static class ComboInferencePolicyHelper
             turnAngleThresholdDeg,
             rowProgressTolerance,
             enableDirectionalMatching,
-            preferTelemetryPosition);
+            preferTelemetryPosition,
+            telemetryTimeOffsetSeconds);
 
         bool ReadNumber(string name, out double value)
         {
@@ -219,7 +228,8 @@ internal static class ComboInferencePolicyHelper
             TurnAngleThresholdDeg: policy.TurnAngleThresholdDeg,
             RowProgressTolerance: policy.RowProgressTolerance,
             EnableDirectionalMatching: policy.EnableDirectionalMatching,
-            PreferTelemetryPosition: policy.PreferTelemetryPosition);
+            PreferTelemetryPosition: policy.PreferTelemetryPosition,
+            TelemetryTimeOffsetSeconds: policy.TelemetryTimeOffsetSeconds);
 
     public static JsonDocument BuildMetricsWithPolicy(
         JsonDocument existingMetrics,
@@ -237,7 +247,8 @@ internal static class ComboInferencePolicyHelper
         double turnAngleThresholdDeg = DefaultTurnAngleThresholdDeg,
         double rowProgressTolerance = DefaultRowProgressTolerance,
         bool enableDirectionalMatching = DefaultEnableDirectionalMatching,
-        bool preferTelemetryPosition = DefaultPreferTelemetryPosition)
+        bool preferTelemetryPosition = DefaultPreferTelemetryPosition,
+        double telemetryTimeOffsetSeconds = DefaultTelemetryTimeOffsetSeconds)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -271,6 +282,7 @@ internal static class ComboInferencePolicyHelper
             writer.WriteNumber("rowProgressTolerance", rowProgressTolerance);
             writer.WriteBoolean("enableDirectionalMatching", enableDirectionalMatching);
             writer.WriteBoolean("preferTelemetryPosition", preferTelemetryPosition);
+            writer.WriteNumber("telemetryTimeOffsetSeconds", telemetryTimeOffsetSeconds);
             writer.WriteEndObject();
 
             writer.WriteEndObject();

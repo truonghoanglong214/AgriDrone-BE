@@ -86,6 +86,9 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                 var effectivePreferTelemetryPosition = request.PreferTelemetryPosition
                     ?? currentPolicy?.PreferTelemetryPosition
                     ?? ComboInferencePolicyHelper.DefaultPreferTelemetryPosition;
+                var effectiveTelemetryTimeOffset = request.TelemetryTimeOffsetSeconds
+                    ?? currentPolicy?.TelemetryTimeOffsetSeconds
+                    ?? ComboInferencePolicyHelper.DefaultTelemetryTimeOffsetSeconds;
 
                 if (currentPolicy is not null)
                 {
@@ -103,7 +106,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                         Math.Abs(currentPolicy.TurnAngleThresholdDeg - effectiveTurnAngleThreshold) < Tolerance &&
                         Math.Abs(currentPolicy.RowProgressTolerance - effectiveRowProgressTolerance) < Tolerance &&
                         currentPolicy.EnableDirectionalMatching == effectiveEnableDirectionalMatching &&
-                        currentPolicy.PreferTelemetryPosition == effectivePreferTelemetryPosition;
+                        currentPolicy.PreferTelemetryPosition == effectivePreferTelemetryPosition &&
+                        Math.Abs(currentPolicy.TelemetryTimeOffsetSeconds - effectiveTelemetryTimeOffset) < Tolerance;
 
                     if (sameValues && string.Equals(currentPolicy.Version, trimmedVersion, StringComparison.Ordinal))
                     {
@@ -142,7 +146,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     effectiveTurnAngleThreshold,
                     effectiveRowProgressTolerance,
                     effectiveEnableDirectionalMatching,
-                    effectivePreferTelemetryPosition);
+                    effectivePreferTelemetryPosition,
+                    effectiveTelemetryTimeOffset);
 
                 using var oldData = currentPolicy is null
                     ? null
@@ -162,7 +167,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                         turnAngleThresholdDeg = currentPolicy.TurnAngleThresholdDeg,
                         rowProgressTolerance = currentPolicy.RowProgressTolerance,
                         enableDirectionalMatching = currentPolicy.EnableDirectionalMatching,
-                        preferTelemetryPosition = currentPolicy.PreferTelemetryPosition
+                        preferTelemetryPosition = currentPolicy.PreferTelemetryPosition,
+                        telemetryTimeOffsetSeconds = currentPolicy.TelemetryTimeOffsetSeconds
                     });
 
                 using var newData = JsonSerializer.SerializeToDocument(new
@@ -181,7 +187,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     turnAngleThresholdDeg = effectiveTurnAngleThreshold,
                     rowProgressTolerance = effectiveRowProgressTolerance,
                     enableDirectionalMatching = effectiveEnableDirectionalMatching,
-                    preferTelemetryPosition = effectivePreferTelemetryPosition
+                    preferTelemetryPosition = effectivePreferTelemetryPosition,
+                    telemetryTimeOffsetSeconds = effectiveTelemetryTimeOffset
                 });
 
                 model.UpdateComboInferencePolicy(updatedMetrics, now);
@@ -215,7 +222,8 @@ internal sealed class UpdateComboInferencePolicyCommandHandler(
                     effectiveTurnAngleThreshold,
                     effectiveRowProgressTolerance,
                     effectiveEnableDirectionalMatching,
-                    effectivePreferTelemetryPosition);
+                    effectivePreferTelemetryPosition,
+                    effectiveTelemetryTimeOffset);
 
                 return Result.Success(ComboInferencePolicyHelper.ToResponse(model, updatedPolicy));
             },

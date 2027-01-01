@@ -17,4 +17,5 @@ public sealed record UpdateComboInferencePolicyRequest(
     [param: Range(1.0, 90.0)] double? TurnAngleThresholdDeg = null,
     [param: Range(0.05, 1.0)] double? RowProgressTolerance = null,
     bool? EnableDirectionalMatching = null,
-    bool? PreferTelemetryPosition = null);
+    bool? PreferTelemetryPosition = null,
+    [param: Range(-30.0, 30.0)] double? TelemetryTimeOffsetSeconds = null);
