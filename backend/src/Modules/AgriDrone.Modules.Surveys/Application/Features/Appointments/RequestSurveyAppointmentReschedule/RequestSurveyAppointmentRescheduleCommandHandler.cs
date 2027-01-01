@@ -121,6 +121,11 @@ internal sealed class RequestSurveyAppointmentRescheduleCommandHandler(
             order.EnsureVersion(command.ExpectedOrderVersion);
             appointment.EnsureVersion(command.ExpectedAppointmentVersion);
             appointment.RequestReschedule(command.Reason, requestedAt);
+            if (appointment.Purpose == SurveyAppointmentPurpose.Capture)
+            {
+                stateResult.Value.ActiveAssignment?.ClearFutureFlightDeadline(requestedAt);
+            }
+
             if (appointment.Purpose == SurveyAppointmentPurpose.Capture &&
                 previousOrderStatus is SurveyOrderStatus.AwaitingDeposit or SurveyOrderStatus.ReadyForCapture)
             {

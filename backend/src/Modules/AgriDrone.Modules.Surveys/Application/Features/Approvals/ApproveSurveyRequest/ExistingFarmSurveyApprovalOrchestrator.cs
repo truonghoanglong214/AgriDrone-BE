@@ -109,8 +109,6 @@ internal sealed class ExistingFarmSurveyApprovalOrchestrator(
                 context.ApprovedAt,
                 deadlinePlan.PolicyVersionId,
                 deadlinePlan.FlightDeadlineDays,
-                deadlinePlan.InitialFlightDeadlineAt,
-                deadlinePlan.DeadlineLocalDate,
                 deadlinePlan.DeadlineTimeZoneId);
             order.AssignManager(managerId, orderManagerAssignment.Id);
             orderRepository.Add(order);

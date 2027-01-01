@@ -16,7 +16,7 @@ public sealed class SurveyOrderManagerAssignmentConfiguration
             {
                 table.HasCheckConstraint(
                     "ck_order_mgr_assignments_deadline_all_or_none",
-                    "(flight_deadline_policy_version_id IS NULL AND flight_deadline_days IS NULL AND initial_flight_deadline_at IS NULL AND current_flight_deadline_at IS NULL AND deadline_local_date IS NULL AND deadline_time_zone_id IS NULL) OR (flight_deadline_policy_version_id IS NOT NULL AND flight_deadline_days BETWEEN 1 AND 180 AND initial_flight_deadline_at IS NOT NULL AND current_flight_deadline_at IS NOT NULL AND deadline_local_date IS NOT NULL AND deadline_time_zone_id IS NOT NULL)");
+                    "(flight_deadline_policy_version_id IS NULL AND flight_deadline_days IS NULL AND deadline_time_zone_id IS NULL AND flight_deadline_start_at IS NULL AND initial_flight_deadline_at IS NULL AND current_flight_deadline_at IS NULL AND deadline_local_date IS NULL) OR (flight_deadline_policy_version_id IS NOT NULL AND flight_deadline_days IS NOT NULL AND flight_deadline_days BETWEEN 1 AND 180 AND deadline_time_zone_id IS NOT NULL AND ((flight_deadline_start_at IS NULL AND initial_flight_deadline_at IS NULL AND current_flight_deadline_at IS NULL AND deadline_local_date IS NULL) OR ((flight_deadline_start_at IS NOT NULL OR status NOT IN ('ASSIGNED', 'ACCEPTED')) AND initial_flight_deadline_at IS NOT NULL AND current_flight_deadline_at >= initial_flight_deadline_at AND current_flight_deadline_at IS NOT NULL AND deadline_local_date IS NOT NULL)))");
             });
 
         builder.HasKey(x => x.Id)
@@ -119,6 +119,10 @@ public sealed class SurveyOrderManagerAssignmentConfiguration
         builder.Property(x => x.FlightDeadlineDays)
             .HasColumnName("flight_deadline_days")
             .HasColumnType("integer");
+
+        builder.Property(x => x.FlightDeadlineStartAt)
+            .HasColumnName("flight_deadline_start_at")
+            .HasColumnType("timestamp with time zone");
 
         builder.Property(x => x.InitialFlightDeadlineAt)
             .HasColumnName("initial_flight_deadline_at")

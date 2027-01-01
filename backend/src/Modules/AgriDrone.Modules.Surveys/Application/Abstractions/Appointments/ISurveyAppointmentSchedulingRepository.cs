@@ -38,4 +38,5 @@ public sealed record SurveyAppointmentOwnerState(
     SurveyAppointment Appointment,
     bool HasActivePayment,
     bool DepositSatisfied,
-    bool HasActiveCaptureAttempt);
+    bool HasActiveCaptureAttempt,
+    SurveyOrderManagerAssignment? ActiveAssignment = null);

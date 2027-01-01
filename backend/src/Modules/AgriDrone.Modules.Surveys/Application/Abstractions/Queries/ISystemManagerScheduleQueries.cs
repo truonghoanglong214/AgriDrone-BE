@@ -64,7 +64,9 @@ public sealed record ManagerActiveAssignmentScheduleItem(
     string? CheckoutBlockReason,
     DateTimeOffset? NextAppointmentStartAt,
     DateTimeOffset? NextAppointmentEndAt,
-    SurveyAppointmentStatus? NextAppointmentStatus);
+    SurveyAppointmentStatus? NextAppointmentStatus,
+    DateTimeOffset? FlightDeadlineStartAt,
+    bool CanRequestExtension);
 
 public sealed record ManagerScheduledFlightSlot(
     Guid AppointmentId,

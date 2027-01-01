@@ -95,16 +95,10 @@ internal sealed class SurveyApprovalPrerequisiteResolver(
             }
         }
 
-        var calculatedDeadline = ManagerFlightDeadlineCalculator.Calculate(
-            approvalTime,
-            resolvedDays,
-            deadlinePolicy.TimeZoneId);
         var deadlinePlan = new SurveyApprovalFlightDeadlinePlan(
             deadlinePolicy.PolicyId,
             resolvedDays,
-            calculatedDeadline.DeadlineAtUtc,
-            calculatedDeadline.DeadlineLocalDate,
-            calculatedDeadline.TimeZoneId);
+            deadlinePolicy.TimeZoneId);
 
         var applicableDeposit = 0m;
         var applicableDiscount = 0m;

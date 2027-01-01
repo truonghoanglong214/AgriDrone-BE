@@ -129,6 +129,8 @@ internal sealed class ConfirmSurveyAppointmentCommandHandler(
                 }
 
                 order.RecordOwnerConfirmedCaptureStart(appointment.ProposedStartAt);
+                stateResult.Value.ActiveAssignment?.ScheduleFlightDeadline(
+                    appointment.ProposedStartAt, confirmedAt);
             }
             else if (appointment.Purpose == SurveyAppointmentPurpose.BaselineMapping)
             {

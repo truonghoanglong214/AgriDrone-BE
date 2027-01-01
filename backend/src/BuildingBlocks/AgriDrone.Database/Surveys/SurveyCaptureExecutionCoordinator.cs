@@ -421,6 +421,11 @@ internal sealed class SurveyCaptureExecutionCoordinator(
                 request.ExpectedAttemptVersion);
             mission.Cancel(now);
             appointment.RequestReschedule(reason, now);
+            var assignment = await db.Set<SurveyOrderManagerAssignment>()
+                .SingleOrDefaultAsync(a => a.SurveyOrderId == order.Id &&
+                    (a.Status == SurveyOrderManagerAssignmentStatus.Assigned ||
+                     a.Status == SurveyOrderManagerAssignmentStatus.Accepted), token);
+            assignment?.ClearFutureFlightDeadline(now);
             order.TransitionToAwaitingAppointmentV3(now);
             AddCaptureEvidence(order, request.ActorId, request.CorrelationId,
                 PreflightPostponementAction, now, attempt.Id, mission.Id);

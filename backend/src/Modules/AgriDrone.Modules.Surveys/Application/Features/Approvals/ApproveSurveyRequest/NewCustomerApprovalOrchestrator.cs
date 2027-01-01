@@ -136,8 +136,6 @@ internal sealed class NewCustomerApprovalOrchestrator(
                 context.ApprovedAt,
                 deadlinePlan.PolicyVersionId,
                 deadlinePlan.FlightDeadlineDays,
-                deadlinePlan.InitialFlightDeadlineAt,
-                deadlinePlan.DeadlineLocalDate,
                 deadlinePlan.DeadlineTimeZoneId);
             order.AssignManager(prerequisites.Manager.SystemManagerProfileId, orderManagerAssignment.Id);
             orderRepository.Add(order);

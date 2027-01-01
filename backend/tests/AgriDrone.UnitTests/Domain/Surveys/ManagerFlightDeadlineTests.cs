@@ -71,13 +71,27 @@ public sealed class ManagerFlightDeadlineTests
             T0,
             Guid.NewGuid(),
             7,
-            initial.DeadlineAtUtc,
-            initial.DeadlineLocalDate,
             initial.TimeZoneId);
+
+        Assert.Null(assignment.CurrentFlightDeadlineAt);
+        Assert.False(assignment.CanRequestExtension(T0));
+        assignment.Accept(Guid.NewGuid(), null, T0);
+        Assert.False(assignment.CanRequestExtension(T0));
+        var nextSeason = T0.AddMonths(3);
+        assignment.ScheduleFlightDeadline(nextSeason, T0);
+        Assert.Equal(new DateOnly(2027, 3, 16), assignment.DeadlineLocalDate);
+        Assert.False(assignment.CanRequestExtension(nextSeason.AddTicks(-1)));
+        assignment.ClearFutureFlightDeadline(T0);
+        Assert.Null(assignment.InitialFlightDeadlineAt);
+        Assert.Null(assignment.CurrentFlightDeadlineAt);
+        assignment.ScheduleFlightDeadline(T0, T0);
+        Assert.True(assignment.CanRequestExtension(T0));
 
         var extended = ManagerFlightDeadlineCalculator.Extend(initial.DeadlineAtUtc, T0.AddDays(6), 5, "Asia/Ho_Chi_Minh");
         assignment.ApplyApprovedDeadlineExtension(extended.DeadlineAtUtc, extended.DeadlineLocalDate, 5, T0.AddDays(6));
 
+        assignment.ClearFutureFlightDeadline(T0.AddDays(6));
+        assignment.ScheduleFlightDeadline(nextSeason, T0.AddDays(6));
         Assert.Equal(initial.DeadlineAtUtc, assignment.InitialFlightDeadlineAt);
         Assert.Equal(extended.DeadlineAtUtc, assignment.CurrentFlightDeadlineAt);
         Assert.Equal(7, assignment.FlightDeadlineDays);

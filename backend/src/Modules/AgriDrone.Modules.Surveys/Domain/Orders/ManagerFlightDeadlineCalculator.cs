@@ -16,11 +16,11 @@ public static class ManagerFlightDeadlineCalculator
         new TimeOnly(23, 59, 59, 999).Add(TimeSpan.FromTicks(9990));
 
     public static ManagerFlightDeadlineResult Calculate(
-        DateTimeOffset assignedAtUtc,
+        DateTimeOffset anchorUtc,
         int deadlineDays,
         string timeZoneId = DefaultTimeZoneId)
     {
-        DomainGuard.Utc(assignedAtUtc, nameof(assignedAtUtc));
+        DomainGuard.Utc(anchorUtc, nameof(anchorUtc));
         if (deadlineDays < 1)
         {
             throw new ArgumentOutOfRangeException(
@@ -33,8 +33,8 @@ public static class ManagerFlightDeadlineCalculator
             ? DefaultTimeZoneId
             : timeZoneId.Trim();
         var tz = TimeZoneInfo.FindSystemTimeZoneById(normalizedTzId);
-        var localAssigned = TimeZoneInfo.ConvertTime(assignedAtUtc, tz);
-        var targetLocalDate = DateOnly.FromDateTime(localAssigned.DateTime).AddDays(deadlineDays);
+        var localAnchor = TimeZoneInfo.ConvertTime(anchorUtc, tz);
+        var targetLocalDate = DateOnly.FromDateTime(localAnchor.DateTime).AddDays(deadlineDays);
 
         return CreateResultForLocalDate(targetLocalDate, tz, normalizedTzId);
     }

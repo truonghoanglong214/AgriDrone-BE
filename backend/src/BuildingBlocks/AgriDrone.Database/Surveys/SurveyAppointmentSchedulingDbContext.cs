@@ -105,6 +105,8 @@ public sealed class SurveyAppointmentSchedulingDbContext(
     {
         modelBuilder.ApplyConfiguration(new SurveyOrderConfiguration());
         modelBuilder.ApplyConfiguration(new SurveyAppointmentConfiguration());
+        modelBuilder.ApplyConfiguration(new SurveyOrderManagerAssignmentConfiguration());
+        modelBuilder.ApplyConfiguration(new ManagerFlightDeadlinePolicyConfiguration());
         modelBuilder.ApplyConfiguration(new AuditLogConfiguration());
         modelBuilder.ApplyConfiguration(new OutboxMessageConfiguration());
 

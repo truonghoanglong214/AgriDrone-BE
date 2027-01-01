@@ -128,6 +128,14 @@ internal sealed class SurveyAppointmentSchedulingRepository(
         var order = await context.SurveyOrders.SingleAsync(
             item => item.Id == surveyOrderId,
             cancellationToken);
+        var assignment = await context.Set<SurveyOrderManagerAssignment>()
+            .FromSqlInterpolated($$"""
+                SELECT a.* FROM survey.survey_order_manager_assignments a
+                WHERE a.survey_order_id = {{surveyOrderId}}
+                  AND a.status IN ('ASSIGNED', 'ACCEPTED')
+                FOR UPDATE OF a
+                """)
+            .SingleOrDefaultAsync(cancellationToken);
         var appointments = await context.SurveyAppointments
             .FromSqlInterpolated($$"""
                 SELECT appointment.*, appointment.xmin
@@ -152,7 +160,8 @@ internal sealed class SurveyAppointmentSchedulingRepository(
                     cancellationToken),
                 await HasActiveCaptureAttemptAsync(
                     surveyOrderId,
-                    cancellationToken)));
+                    cancellationToken),
+                assignment));
     }
 
     public void Add(SurveyAppointment appointment)

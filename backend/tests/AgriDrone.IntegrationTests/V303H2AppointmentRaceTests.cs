@@ -4,6 +4,7 @@ using AgriDrone.Database;
 using AgriDrone.Database.Surveys;
 using AgriDrone.IntegrationContracts.Surveys;
 using AgriDrone.Modules.Missions.Domain.Missions;
+using AgriDrone.Modules.Identity.Domain.SystemManagers;
 using AgriDrone.Modules.Surveys.Application.Abstractions.Appointments;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ConfirmSurveyAppointment;
 using AgriDrone.Modules.Surveys.Application.Features.Appointments.ProposeSurveyAppointment;
@@ -183,6 +184,22 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
             ownerCancellationCutoffHours: cutoffHours, proposedCaptureStartAt: firstStart);
 
         await using var context = CreateContext(DatabaseName);
+        var managerId = await context.Set<SystemManagerProfile>().Where(p => p.UserId == seeded.ManagerUserId)
+            .Select(p => p.Id).SingleAsync();
+        var policy = await context.Set<ManagerFlightDeadlinePolicy>().SingleAsync(p => p.EffectiveTo == null);
+        var assignment = SurveyOrderManagerAssignment.CreateAssigned(
+            Guid.NewGuid(), seeded.OrderId, seeded.TenantId, seeded.FarmId, managerId,
+            seeded.AdminUserId, Guid.NewGuid(), "Seasonal survey", clock.UtcNow,
+            policy.Id, 3, policy.TimeZoneId);
+        assignment.Accept(Guid.NewGuid(), null, clock.UtcNow);
+        context.Add(assignment);
+        await context.SaveChangesAsync();
+        context.Entry(assignment).State = EntityState.Detached;
+
+        Task<SurveyOrderManagerAssignment> ReadAssignmentAsync() =>
+            context.Set<SurveyOrderManagerAssignment>().AsNoTracking().SingleAsync(a => a.Id == assignment.Id);
+
+        Assert.Null((await ReadAssignmentAsync()).CurrentFlightDeadlineAt);
         var firstProposal = await context.Set<SurveyAppointment>().AsNoTracking()
             .SingleAsync(row => row.SurveyOrderId == seeded.OrderId);
         var orderVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
@@ -196,6 +213,8 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
         Assert.NotEqual(orderVersion, firstConfirmation.Value.OrderVersion);
         Assert.Equal(firstStart, (await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
 
+        Assert.Equal(ManagerFlightDeadlineCalculator.Calculate(firstStart, 3).DeadlineAtUtc,
+            (await ReadAssignmentAsync()).CurrentFlightDeadlineAt);
         clock.UtcNow = firstStart.AddHours(-cutoffHours).AddMinutes(1);
         var reschedule = await owner.RescheduleHandler.Handle(new RequestSurveyAppointmentRescheduleCommand(
             seeded.OrderId, firstProposal.Id, "Owner needs a later appointment",
@@ -211,7 +230,8 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
         Assert.Equal(firstStart.AddHours(-cutoffHours), whileRescheduling.CancellationDeadlineAt);
 
         clock.UtcNow = clock.UtcNow.AddMinutes(1);
-        var replacementStart = firstStart.AddDays(2);
+        Assert.Null((await ReadAssignmentAsync()).CurrentFlightDeadlineAt);
+        var replacementStart = firstStart.AddMonths(3);
         var manager = CreateSchedulingServices(DatabaseName, seeded.ManagerUserId, clock);
         await using var managerContext = manager.DbContext;
         var replacement = await manager.ProposeHandler.Handle(new ProposeSurveyAppointmentCommand(
@@ -242,6 +262,8 @@ public sealed class V303H2AppointmentRaceTests : V303H2IntegrationTestBase
             replacement.Value.AppointmentVersion, ContractScope.V3), CancellationToken.None);
         Assert.True(secondConfirmation.IsSuccess, secondConfirmation.Error.Description);
         Assert.Equal(replacementStart, (await ReadOrderAsync()).LastOwnerConfirmedCaptureStartAt);
+        Assert.Equal(ManagerFlightDeadlineCalculator.Calculate(replacementStart, 3).DeadlineAtUtc,
+            (await ReadAssignmentAsync()).CurrentFlightDeadlineAt);
 
         var cancelled = await coordinator.CancelOrderAsync(CreateOwnerCancellation(seeded, secondConfirmation.Value.OrderVersion));
         Assert.True(cancelled.Success, cancelled.ErrorMessage);

@@ -27,6 +27,7 @@ public sealed class SurveyOrderManagerAssignment
     public string? ReleaseReason { get; private set; }
     public Guid? FlightDeadlinePolicyVersionId { get; private set; }
     public int? FlightDeadlineDays { get; private set; }
+    public DateTimeOffset? FlightDeadlineStartAt { get; private set; }
     public DateTimeOffset? InitialFlightDeadlineAt { get; private set; }
     public DateTimeOffset? CurrentFlightDeadlineAt { get; private set; }
     public DateOnly? DeadlineLocalDate { get; private set; }
@@ -64,8 +65,6 @@ public sealed class SurveyOrderManagerAssignment
         DateTimeOffset assignedAt,
         Guid flightDeadlinePolicyVersionId,
         int flightDeadlineDays,
-        DateTimeOffset initialFlightDeadlineAt,
-        DateOnly deadlineLocalDate,
         string deadlineTimeZoneId)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
@@ -90,13 +89,6 @@ public sealed class SurveyOrderManagerAssignment
                 "Deadline time zone id must be between 1 and 100 characters.");
         }
 
-        if (initialFlightDeadlineAt <= assignedAt)
-        {
-            throw new SurveyDomainException(
-                "SurveyOrderManagerAssignment.InvalidFlightDeadlineAt",
-                "Initial flight deadline timestamp must be later than assigned timestamp.");
-        }
-
         if (string.IsNullOrWhiteSpace(assignmentReason) || assignmentReason.Trim().Length > 500)
         {
             throw new SurveyDomainException(
@@ -118,9 +110,6 @@ public sealed class SurveyOrderManagerAssignment
             OperationId = operationId,
             FlightDeadlinePolicyVersionId = flightDeadlinePolicyVersionId,
             FlightDeadlineDays = flightDeadlineDays,
-            InitialFlightDeadlineAt = initialFlightDeadlineAt,
-            CurrentFlightDeadlineAt = initialFlightDeadlineAt,
-            DeadlineLocalDate = deadlineLocalDate,
             DeadlineTimeZoneId = deadlineTimeZoneId.Trim(),
             CreatedAt = assignedAt,
             UpdatedAt = assignedAt
@@ -198,17 +187,50 @@ public sealed class SurveyOrderManagerAssignment
         UpdatedAt = releasedAt;
     }
 
+    public void ScheduleFlightDeadline(DateTimeOffset startAt, DateTimeOffset now)
+    {
+        // Legacy assignments without a policy remain exempt. Never reset a running deadline.
+        if (!IsActive || FlightDeadlineDays is not int days || DeadlineTimeZoneId is null ||
+            FlightDeadlineStartAt <= now)
+        {
+            return;
+        }
+
+        var deadline = ManagerFlightDeadlineCalculator.Calculate(startAt, days, DeadlineTimeZoneId);
+        FlightDeadlineStartAt = startAt;
+        InitialFlightDeadlineAt = deadline.DeadlineAtUtc;
+        CurrentFlightDeadlineAt = deadline.DeadlineAtUtc;
+        DeadlineLocalDate = deadline.DeadlineLocalDate;
+        UpdatedAt = now;
+    }
+
+    public void ClearFutureFlightDeadline(DateTimeOffset now)
+    {
+        if (IsActive && FlightDeadlineStartAt > now)
+        {
+            FlightDeadlineStartAt = null;
+            InitialFlightDeadlineAt = null;
+            CurrentFlightDeadlineAt = null;
+            DeadlineLocalDate = null;
+            UpdatedAt = now;
+        }
+    }
+
+    public bool CanRequestExtension(DateTimeOffset now) =>
+        Status == SurveyOrderManagerAssignmentStatus.Accepted &&
+        CurrentFlightDeadlineAt.HasValue && FlightDeadlineStartAt <= now;
+
     public void ApplyApprovedDeadlineExtension(
         DateTimeOffset newDeadlineAtUtc,
         DateOnly newLocalDate,
         int addedDays,
         DateTimeOffset updatedAt)
     {
-        if (!IsActive)
+        if (!CanRequestExtension(updatedAt))
         {
             throw new SurveyDomainException(
-                "SurveyOrderManagerAssignment.NotActive",
-                $"Cannot extend flight deadline when assignment is in '{Status}' status.");
+                "SurveyOrderManagerAssignment.FlightNotStarted",
+                "An accepted assignment and a started flight deadline are required.");
         }
 
         if (addedDays is < 1 or > 180)
@@ -218,14 +240,7 @@ public sealed class SurveyOrderManagerAssignment
                 "Approved deadline extension days must be between 1 and 180.");
         }
 
-        if (CurrentFlightDeadlineAt is null)
-        {
-            throw new SurveyDomainException(
-                "SurveyOrderManagerAssignment.MissingDeadline",
-                "Assignment does not have an active flight deadline.");
-        }
-
-        if (newDeadlineAtUtc <= CurrentFlightDeadlineAt.Value)
+        if (newDeadlineAtUtc <= CurrentFlightDeadlineAt)
         {
             throw new SurveyDomainException(
                 "SurveyOrderManagerAssignment.InvalidExtendedDeadline",

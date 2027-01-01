@@ -220,7 +220,8 @@ internal sealed class SystemManagerScheduleQueries(
                 a.InitialFlightDeadlineAt,
                 a.CurrentFlightDeadlineAt,
                 a.DeadlineLocalDate,
-                a.DeadlineTimeZoneId))
+                a.DeadlineTimeZoneId,
+                a.FlightDeadlineStartAt))
             .ToListAsync(cancellationToken);
 
         var activeByProfile = activeAssignments
@@ -332,7 +333,8 @@ internal sealed class SystemManagerScheduleQueries(
                 var overdueMinutes = isOverdue && active.CurrentFlightDeadlineAt is { } dl
                     ? (int)Math.Min(int.MaxValue, Math.Ceiling((now - dl).TotalMinutes))
                     : 0;
-                int? daysRemaining = active.CurrentFlightDeadlineAt is { } dlRem
+                int? daysRemaining = active.FlightDeadlineStartAt <= now &&
+                    active.CurrentFlightDeadlineAt is { } dlRem
                     ? (int)Math.Floor((dlRem - now).TotalDays)
                     : null;
 
@@ -378,7 +380,10 @@ internal sealed class SystemManagerScheduleQueries(
                     checkoutBlockReason,
                     nextSlot?.StartAt,
                     nextSlot?.EndAt,
-                    nextSlot?.Status);
+                    nextSlot?.Status,
+                    active.FlightDeadlineStartAt,
+                    active.AssignmentStatus == SurveyOrderManagerAssignmentStatus.Accepted &&
+                    active.CurrentFlightDeadlineAt.HasValue && active.FlightDeadlineStartAt <= now);
             }
 
             results.Add(new ManagerAvailabilityBoardItem(
@@ -582,7 +587,8 @@ internal sealed class SystemManagerScheduleQueries(
         DateTimeOffset? InitialFlightDeadlineAt,
         DateTimeOffset? CurrentFlightDeadlineAt,
         DateOnly? DeadlineLocalDate,
-        string? DeadlineTimeZoneId);
+        string? DeadlineTimeZoneId,
+        DateTimeOffset? FlightDeadlineStartAt);
 
     private sealed record OverrunSummaryRow(
         Guid AssignmentId,

@@ -384,11 +384,6 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
                 [EmailTemplateVariableKeys.IsNewCustomer] =
                     surveyRequest.Kind == SurveyRequestKind.NewCustomer ? "true" : "false"
             };
-            if (prerequisiteResult.Value.FlightDeadlinePlan is { } emailDeadlinePlan)
-            {
-                approvedVariables[EmailTemplateVariableKeys.FlightDeadlineAt] =
-                    emailDeadlinePlan.InitialFlightDeadlineAt.ToString("O", CultureInfo.InvariantCulture);
-            }
 
             var approvedEmail = new EmailNotificationRequestedV1(
                 NotificationId: emailId,
@@ -449,7 +444,7 @@ internal sealed partial class ApproveSurveyRequestCommandHandler(
             approval.Order.PreviousOrderCompatibilityPolicyVersion,
             approval.Order.PreviousOrderCompatibilityReason,
             approvedAt,
-            prerequisiteResult.Value.FlightDeadlinePlan?.InitialFlightDeadlineAt,
+            null,
             prerequisiteResult.Value.FlightDeadlinePlan?.FlightDeadlineDays);
         using var resultSnapshot = SurveyApprovalReplaySnapshot.Create(response);
         idempotencyClaim.Complete(resultSnapshot, approvedAt);

@@ -18,8 +18,6 @@ internal sealed record SurveyApprovalPrerequisites(
 internal sealed record SurveyApprovalFlightDeadlinePlan(
     Guid PolicyVersionId,
     int FlightDeadlineDays,
-    DateTimeOffset InitialFlightDeadlineAt,
-    DateOnly DeadlineLocalDate,
     string DeadlineTimeZoneId);
 
 internal sealed record SurveyApprovalOrderCompatibilityDecision(

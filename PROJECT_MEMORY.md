@@ -2,7 +2,7 @@
 
 **Repository**: `D:\Project\ProjectMonHoc\DoAn\AgriDrone`  
 **Current Active Branch**: `LongTH`  
-**Last Updated**: 2026-12-12
+**Last Updated**: 2027-01-01
 **Tech Stack**: .NET 10, C# 14, Clean Architecture, Entity Framework Core, PostgreSQL 17 + PostGIS 3.5, NetTopologySuite, RabbitMQ 4.2.7, Redis 8.8.1, MinIO.
 
 ---
@@ -35,6 +35,7 @@ AgriDrone là hệ thống quản lý và điều phối dịch vụ khảo sát
 | **V3-07** | Owner portal, media viewer, comparison | **[ ] Planned** | Historical comparison UI |
 | **V3-08** | Claims, refund execution, post-release correction | **[>] In Progress (Admin Claim Window Code)** | Đã xong tách publish/activation `ClaimPolicy`, verify snapshot/release/deadline & docs `V3-T58`–`V3-T60`; còn transfer proofs & V3-10 |
 | **V3-09** | Financial reporting, revenue dashboard, Excel | **[>] In Progress** | Có API Admin + Excel/query tháng. Còn nối facts V3-06/08, cutoff và đối soát. |
+| **Manager deadline** | Hạn thực hiện theo lịch CAPTURE | **[>] Code** | Build 0W/0E. Đã áp dụng migration local, chờ nghiệm thu V3-10. |
 | **V3-10** | **Comprehensive Acceptance, Cutover & Release** | **[ ] Final Gate** | **Toàn bộ Integration Test Suite chạy tập trung tại đây** |
 
 ---
@@ -199,6 +200,12 @@ Các hạng mục cốt lõi đã hoàn thành trong V3-05A & V3-05B:
    - **API & Kiểm thử**: Bổ sung 4 endpoint Manager trên `V3SystemManagerSurveyOrdersController`, 2 endpoint Admin trên `V3SystemAdminSurveyOrdersController`, 3 trường tóm tắt (`HasValidFieldCheckin`, `LatestFieldCheckinAt`, `LatestFieldCheckinStatus`) trên `capture-attempts`, seed policy mặc định trong `V303H2IntegrationTestBase` / `ApiHttpTestBase`, unit tests (`FieldCheckinPolicyTests.cs`, `CaptureFieldEvidenceStorageTests.cs`), integration tests (`V3FieldCheckinIntegrationTests.cs`), và ca nghiệm thu `V3-T71`–`V3-T76` chờ chạy tại **V3-10**.
 
 ---
+
+### Hạn bay theo lịch khách xác nhận (2027-01-01)
+
+Thay quy tắc Wave 5 tính từ phân công. Chỉ lưu số ngày và chính sách khi duyệt, tính hạn từ lịch CAPTURE khách xác nhận. Đổi lịch trước giờ bắt đầu xóa hạn đến khi xác nhận lại. Gia hạn cần Accepted, đến giờ bắt đầu và bằng chứng MinIO. Lịch trả `flightDeadlineStartAt` và `canRequestExtension`. Giữ quy tắc Busy hiện có.
+
+Migration `20270101090000_AnchorManagerDeadlineToCapture` tính lại hạn cho phân công đang mở có chính sách, giữ nguyên lịch sử đã đóng. Đã áp dụng đủ 148 migration trên DB local mới agridrone (127.0.0.1:5433), EF còn 0 pending. Đã xác nhận cột và ràng buộc mới. Chưa có dữ liệu phân công cũ để kiểm tra chuyển đổi, chưa có chính sách hạn bay hoạt động. Đã cài SDK .NET 10.0.405, restore 18 project và build solution thành công với 0 cảnh báo, 0 lỗi. Test dành cho V3-10. Xem `docs/superpowers/plans/2027-01-01-manager-flight-deadline.md`.
 
 ## 6. Nguyên tắc Vận hành Bắt buộc cho AI Agent
 1. **KHÔNG CHẠY TEST TÍCH HỢP TRONG CÁC PHASE CODE (V3-01 -> V3-09)**:

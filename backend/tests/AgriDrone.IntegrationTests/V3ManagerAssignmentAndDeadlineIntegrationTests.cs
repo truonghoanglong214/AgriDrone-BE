@@ -48,15 +48,16 @@ public sealed class V3ManagerAssignmentAndDeadlineIntegrationTests()
     [Fact]
     public async Task OverdueCheckoutRejectsPriorApprovedExtensionAndSucceedsAfterOverrunExplanationWithDroneMissionXmin()
     {
+        var t0 = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var start = t0.AddMonths(3);
         var seeded = await SeedV3OrderGraphAsync(
             DatabaseName,
-            initialStatus: SurveyOrderStatus.AwaitingInputReview);
-
-        var t0 = new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero); // 10:00 GMT+7
+            initialStatus: SurveyOrderStatus.AwaitingInputReview,
+            proposedCaptureStartAt: start);
         var clock = new TestClock(t0);
         var evidence = new InMemoryDeadlineEvidenceStorage();
 
-        // Assign manager via V3OrderLifecycleActions to create an active assignment + deadline + mark manager Busy
+        // Assign manager via V3OrderLifecycleActions to create an active assignment + policy + mark manager Busy
         var profileId = await GetManagerProfileIdAsync(DatabaseName, seeded.ManagerUserId);
         var initialVersion = await GetOrderVersionAsync(DatabaseName, seeded.OrderId);
 
@@ -109,6 +110,21 @@ public sealed class V3ManagerAssignmentAndDeadlineIntegrationTests()
             var overrunCoordinator = new ManagerFlightDeadlineOverrunCoordinator(
                 db, new TestExecutionContext(seeded.ManagerUserId), clock, evidence);
 
+            var assignment = await db.Set<SurveyOrderManagerAssignment>()
+                .SingleAsync(a => a.SurveyOrderId == seeded.OrderId &&
+                    a.Status == SurveyOrderManagerAssignmentStatus.Accepted);
+            Assert.Equal(start, assignment.FlightDeadlineStartAt);
+            Assert.Equal(ManagerFlightDeadlineCalculator.Calculate(start, 3).DeadlineAtUtc,
+                assignment.CurrentFlightDeadlineAt);
+            var earlyExtension = await overrunCoordinator.SubmitOverrunAsync(
+                seeded.OrderId, ManagerDeadlineOverrunKind.ExtensionRequest,
+                ManagerDeadlineOverrunReasonCodes.WeatherAdverse,
+                "Early extension request before the scheduled season.",
+                validRef, "Weather alert", 2, Guid.NewGuid(), CancellationToken.None);
+            Assert.True(earlyExtension.IsFailure);
+            Assert.Equal("MANAGER_FLIGHT_NOT_STARTED", earlyExtension.Error.Code);
+            clock.UtcNow = start;
+
             var earlyExplanation = await overrunCoordinator.SubmitOverrunAsync(
                 seeded.OrderId,
                 ManagerDeadlineOverrunKind.OverrunExplanation,
@@ -151,6 +167,12 @@ public sealed class V3ManagerAssignmentAndDeadlineIntegrationTests()
 
             var adminOverrunCoordinator = new ManagerFlightDeadlineOverrunCoordinator(
                 db, new TestExecutionContext(seeded.AdminUserId), clock, evidence);
+            evidence.RemoveProof(validRef);
+            var missingProof = await adminOverrunCoordinator.DecideOverrunAsync(
+                seeded.OrderId, extSubmit.Value.Id, true, "Xác minh bằng chứng", 2, CancellationToken.None);
+            Assert.True(missingProof.IsFailure);
+            Assert.Equal(ManagerFlightDeadlineErrors.EvidenceInvalidCode, missingProof.Error.Code);
+            evidence.AddProof(seeded.TenantId, seeded.OrderId, "weather-proof.pdf");
             var extApprove = await adminOverrunCoordinator.DecideOverrunAsync(
                 seeded.OrderId,
                 extSubmit.Value.Id,
@@ -301,6 +323,8 @@ public sealed class V3ManagerAssignmentAndDeadlineIntegrationTests()
     private sealed class InMemoryDeadlineEvidenceStorage : IManagerDeadlineEvidenceStorage
     {
         private readonly HashSet<string> _references = new(StringComparer.Ordinal);
+
+        public void RemoveProof(string reference) => _references.Remove(reference);
 
         public string AddProof(Guid tenantId, Guid orderId, string fileName)
         {

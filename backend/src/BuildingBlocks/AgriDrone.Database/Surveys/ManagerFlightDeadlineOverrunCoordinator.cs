@@ -186,13 +186,21 @@ internal sealed class ManagerFlightDeadlineOverrunCoordinator(
                         requestedExtensionDays);
                 }
 
+                var now = timeProvider.GetUtcNow();
+                if (kind == ManagerDeadlineOverrunKind.ExtensionRequest &&
+                    !assignment.CanRequestExtension(now))
+                {
+                    return Result.Failure<ManagerDeadlineOverrunView>(
+                        Conflict("MANAGER_FLIGHT_NOT_STARTED",
+                            "Chỉ được xin gia hạn sau khi nhận đơn và đến giờ bắt đầu lịch bay khách đã xác nhận."));
+                }
+
                 if (assignment.CurrentFlightDeadlineAt is not { } currentDeadline)
                 {
                     return Result.Failure<ManagerDeadlineOverrunView>(
                         Conflict("ASSIGNMENT_DEADLINE_MISSING", "Phân công hiện tại chưa có hạn bay để gửi báo cáo."));
                 }
 
-                var now = timeProvider.GetUtcNow();
                 if (kind == ManagerDeadlineOverrunKind.OverrunExplanation && now <= currentDeadline)
                 {
                     return Result.Failure<ManagerDeadlineOverrunView>(
@@ -299,6 +307,31 @@ internal sealed class ManagerFlightDeadlineOverrunCoordinator(
                 InvalidInput("ReviewNote must be between 1 and 500 characters."));
         }
 
+        // Verify storage outside the row locks. The evidence reference is immutable.
+        if (approved)
+        {
+            if (!await IsActiveAdminAsync(actorId, cancellationToken))
+            {
+                return Result.Failure<ManagerDeadlineOverrunView>(Forbidden());
+            }
+
+            var proof = await db.Set<ManagerFlightDeadlineOverrun>().AsNoTracking()
+                .Where(o => o.Id == overrunId && o.SurveyOrderId == orderId)
+                .Select(o => new { o.TenantId, o.EvidenceReference })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (proof is null)
+            {
+                return Result.Failure<ManagerDeadlineOverrunView>(
+                    AppError.NotFound("ManagerDeadlineOverrun.NotFound", "Hồ sơ quá hạn / gia hạn không tồn tại."));
+            }
+
+            if (!await evidenceStorage.ExistsAsync(proof.TenantId, orderId, proof.EvidenceReference, cancellationToken))
+            {
+                return Result.Failure<ManagerDeadlineOverrunView>(
+                    ManagerFlightDeadlineErrors.EvidenceInvalid("Không tìm thấy tệp minh chứng để phê duyệt."));
+            }
+        }
+
         return await ExecuteInTransactionAsync<ManagerDeadlineOverrunView>(
             async token =>
             {
@@ -374,6 +407,15 @@ internal sealed class ManagerFlightDeadlineOverrunCoordinator(
                             {
                                 return Result.Failure<ManagerDeadlineOverrunView>(
                                     Conflict("ASSIGNMENT_NOT_ACTIVE", "Chỉ có thể gia hạn cho phân công Manager đang hoạt động và có hạn bay."));
+                            }
+
+                            if (!assignment.CanRequestExtension(now) ||
+                                overrun.SubmittedAt < assignment.FlightDeadlineStartAt ||
+                                overrun.DeadlineAtSubmissionUtc != currentDeadline)
+                            {
+                                return Result.Failure<ManagerDeadlineOverrunView>(
+                                    Conflict("MANAGER_EXTENSION_OUTDATED",
+                                        "Yêu cầu được gửi trước giờ bắt đầu hoặc hạn bay đã thay đổi. Vui lòng gửi lại."));
                             }
 
                             var days = approvedExtensionDays ?? overrun.RequestedExtensionDays ?? 0;

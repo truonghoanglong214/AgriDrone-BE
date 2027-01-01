@@ -149,7 +149,6 @@ public sealed class SurveyOrderManagerAssignmentTests
 
     private static SurveyOrderManagerAssignment CreateAssigned()
     {
-        var deadline = ManagerFlightDeadlineCalculator.Calculate(Now, 7, "Asia/Ho_Chi_Minh");
         return SurveyOrderManagerAssignment.CreateAssigned(
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -162,8 +161,6 @@ public sealed class SurveyOrderManagerAssignmentTests
             Now,
             Guid.NewGuid(),
             7,
-            deadline.DeadlineAtUtc,
-            deadline.DeadlineLocalDate,
-            deadline.TimeZoneId);
+            "Asia/Ho_Chi_Minh");
     }
 }

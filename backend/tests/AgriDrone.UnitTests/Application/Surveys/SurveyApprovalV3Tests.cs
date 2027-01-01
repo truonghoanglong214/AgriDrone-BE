@@ -986,8 +986,6 @@ public sealed class SurveyApprovalV3Tests
                 FlightDeadlinePlan: new SurveyApprovalFlightDeadlinePlan(
                     Guid.NewGuid(),
                     requestedFlightDeadlineDays ?? 7,
-                    ManagerFlightDeadlineCalculator.Calculate(approvalTime, requestedFlightDeadlineDays ?? 7, "Asia/Ho_Chi_Minh").DeadlineAtUtc,
-                    ManagerFlightDeadlineCalculator.Calculate(approvalTime, requestedFlightDeadlineDays ?? 7, "Asia/Ho_Chi_Minh").DeadlineLocalDate,
                     "Asia/Ho_Chi_Minh"))));
         }
     }

@@ -217,10 +217,6 @@ internal sealed class V3OrderLifecycleActions(
             }
 
             var now = timeProvider.GetUtcNow();
-            var calculatedDeadline = ManagerFlightDeadlineCalculator.Calculate(
-                now,
-                resolvedDeadlineDays,
-                deadlinePolicy.TimeZoneId);
             var changed = order.AssignedSystemManagerProfileId != managerProfileId;
             var needsOrderAssignment = activeAssignment is null || activeAssignment.SystemManagerProfileId != managerProfileId;
             if (!changed && !needsOrderAssignment &&
@@ -285,9 +281,19 @@ internal sealed class V3OrderLifecycleActions(
                     now,
                     deadlinePolicy.Id,
                     resolvedDeadlineDays,
-                    calculatedDeadline.DeadlineAtUtc,
-                    calculatedDeadline.DeadlineLocalDate,
-                    calculatedDeadline.TimeZoneId);
+                    deadlinePolicy.TimeZoneId);
+                var confirmedStart = activeAssignment?.FlightDeadlineStartAt ??
+                    await db.Set<SurveyAppointment>()
+                        .Where(a => a.SurveyOrderId == order.Id &&
+                            a.Purpose == SurveyAppointmentPurpose.Capture &&
+                            a.Status == SurveyAppointmentStatus.Confirmed &&
+                            a.ConfirmedByTenantOwnerId != null)
+                        .Select(a => (DateTimeOffset?)a.ProposedStartAt)
+                        .SingleOrDefaultAsync(token);
+                if (confirmedStart.HasValue)
+                {
+                    newAssignment.ScheduleFlightDeadline(confirmedStart.Value, now);
+                }
                 db.Set<SurveyOrderManagerAssignment>().Add(newAssignment);
                 if (newProfile.Availability == SystemManagerAvailabilityStatus.Available)
                 {

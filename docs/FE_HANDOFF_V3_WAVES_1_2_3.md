@@ -14,7 +14,7 @@
 |---|---|---|
 | **Wave 1** | Chuẩn hóa SĐT Việt Nam (`10–11` số, tự đổi `+84`/`84` → `0`, raw tối đa `15` ký tự); chuyển tiếp `applicantName` & `applicantPhone` từ đơn khách mới vào `TenantInvitation`; bắt buộc SĐT khi kích hoạt tài khoản chưa có SĐT; sửa validation `PUT /current/profile`; bổ sung `phone` vào hồ sơ System Manager. | Cập nhật màn **Kích hoạt lời mời Owner**, **Kích hoạt lời mời System Manager**, **Cập nhật hồ sơ**, **Danh sách/Chi tiết Manager** và rule validate input SĐT. |
 | **Wave 2** | **Xóa `tenantCode`** khỏi Public Intake V3; cho phép bỏ trống `tenantCode` khi Admin tạo Tenant; Backend tự sinh mã `TEN-...`; chặn trùng email đã là Owner / đang có lời mời / đang có đơn mở (`409`); trả cảnh báo trùng tên công ty cho màn duyệt của System Admin. | **Breaking Change** ở form gửi đơn công khai (`POST /api/v3/public/survey-requests`), xử lý mã lỗi `409` mới, hiển thị badge/panel cảnh báo trùng công ty trên màn Admin, và đổi `tenantCode` thành tùy chọn khi Admin tạo doanh nghiệp. |
-| **Wave 3** | Việt hóa 100% toàn bộ hệ thống email (8 email cũ + 9 email trạng thái mới = **17 loại email tiếng Việt**, múi giờ `GMT+7`, tiền `VNĐ`, kèm `flightDeadlineAt`); tự động fallback gửi email cho `NewCustomer` chưa kích hoạt tài khoản; bổ sung web notification cho hoãn bay & vắng mặt. | **Không cần gọi API gửi email** (BE tự động chạy qua Outbox/RabbitMQ/SMTP). FE cập nhật render chuông thông báo cho các notice mới và xử lý an toàn khi `target === null`. |
+| **Wave 3** | Việt hóa 100% toàn bộ hệ thống email (8 email cũ + 9 email trạng thái mới = **17 loại email tiếng Việt**, múi giờ `GMT+7`, tiền `VNĐ`); tự động fallback gửi email cho `NewCustomer` chưa kích hoạt tài khoản; bổ sung web notification cho hoãn bay & vắng mặt. | **Không cần gọi API gửi email** (BE tự động chạy qua Outbox/RabbitMQ/SMTP). FE cập nhật render chuông thông báo cho các notice mới và xử lý an toàn khi `target === null`. |
 | **Wave 4** | Thêm trạng thái **`BUSY`** cho System Manager (`Available` ↔ `Busy` quản lý tự động, khóa cứng **1 Manager tối đa 1 đơn bận chưa checkout**); Manager bắt buộc bấm **Nhận đơn (`accept`)** trước khi đề xuất lịch bay (hoặc **Từ chối `decline`** có lý do); bấm **Checkout (`checkout`)** sau khi hoàn tất bay & chốt dữ liệu đầu vào để giải phóng về `Available` nhận đơn mới mà vẫn giữ quyền review/chốt hóa đơn cho đơn cũ. | **Breaking Workflow** ở luồng Manager & Admin: thêm nút **Nhận đơn / Từ chối / Checkout**, xử lý `409 MANAGER_ACCEPTANCE_REQUIRED` khi chưa nhận đơn, hiển thị badge `BUSY`, chặn đặt `BUSY` thủ công ở màn Admin. |
 | **Wave 5** | Chính sách **Deadline hoàn thành lịch bay** theo phiên bản do System Admin tự cấu hình (**fail-closed** nếu chưa cấu hình); tùy chọn `flightDeadlineDays` khi duyệt/gán đơn; kho bằng chứng **MinIO** (PNG/JPEG/PDF ≤ 5 MB, kiểm tra magic bytes thật); **2 chốt chặn cứng** khi đặt lịch vượt hạn (phải xin `EXTENSION_REQUEST` & Admin duyệt) và khi Checkout quá hạn (phải nộp `OVERRUN_EXPLANATION` kèm bằng chứng MinIO → Checkout ngay, đẩy Admin hậu kiểm); màn hình **Admin xem lịch Manager** & **Manager tự xem lịch**. | Thêm màn hình **Cấu hình chính sách hạn bay (Admin)**, **Bảng điều phối lịch Manager (Admin)**, **Lịch của tôi (Manager)**, form **Upload minh chứng & Xin gia hạn / Giải trình quá hạn**, và hàng đợi **Admin duyệt/hậu kiểm quá hạn**. |
 
@@ -188,7 +188,7 @@ Backend dùng chung `PhoneNumberNormalizer` cho mọi luồng nhập SĐT (`Subm
 }
 ```
 - **Soft warning:** Không khóa nút Duyệt — dùng để Admin đối chiếu gọi xác minh trước khi duyệt.
-- **Duyệt đơn (`POST /api/v3/system-admin/survey-requests/{requestId}/approve`):** kiểm tra lại email lần cuối (nếu race trả `409 SurveyApproval.ApplicantEmailAlreadyOwnsTenant`), tự sinh mã `TEN-...`, chuyển tiếp `presetFullName`/`presetPhone` vào lời mời Owner, đồng thời áp dụng khóa `BUSY` (Wave 4) & chốt `flightDeadlineAt` (Wave 5).
+- **Duyệt đơn (`POST /api/v3/system-admin/survey-requests/{requestId}/approve`):** kiểm tra lại email lần cuối (nếu race trả `409 SurveyApproval.ApplicantEmailAlreadyOwnsTenant`), tự sinh mã `TEN-...`, chuyển tiếp `presetFullName`/`presetPhone` vào lời mời Owner, đồng thời áp dụng khóa `BUSY` (Wave 4) & chốt `flightDeadlineDays` (Wave 5).
 
 ### 3.3. Admin tạo doanh nghiệp thủ công (`POST /api/system/tenants`)
 
@@ -209,7 +209,7 @@ Backend dùng chung `PhoneNumberNormalizer` cho mọi luồng nhập SĐT (`Subm
 
 | # | `templateKey` | Sự kiện kích hoạt | Nội dung chính |
 |---|---|---|---|
-| 1 | `survey-request-approved` | Admin duyệt đơn | Mã đơn `ORD-...`, dịch vụ, vườn, tiền cọc, **hạn hoàn thành lịch bay dự kiến (`flightDeadlineAt`, GMT+7)**; nhắc kiểm tra email kích hoạt nếu là `NEW_CUSTOMER`. |
+| 1 | `survey-request-approved` | Admin duyệt đơn | Mã đơn `ORD-...`, dịch vụ, vườn, tiền cọc; nhắc kiểm tra email kích hoạt nếu là `NEW_CUSTOMER`. |
 | 2 | `survey-appointment-proposed` | Manager đề xuất lịch bay hoặc tạo bay lại miễn phí | Khung giờ dự kiến (GMT+7), đánh dấu bay lại miễn phí (nếu có). |
 | 3 | `survey-appointment-updated` | Xác nhận lịch (`CONFIRMED_AWAITING_DEPOSIT`/`CONFIRMED_READY`), Hoãn preflight (`POSTPONED_PREFLIGHT`), Vắng mặt (`NO_SHOW_*`), Lịch bay bệnh / đổi lịch / bay lại bệnh (`DISEASE_CAPTURE_*`) | Trạng thái đơn tiếng Việt, khung giờ, lý do và bước tiếp theo. |
 | 4 | `survey-deposit-paid` | Callback thanh toán hoàn tất nghĩa vụ đặt cọc (`DEPOSIT_OBLIGATION_SATISFIED` — **không gửi trùng** khi chuyển thừa) | Tổng tiền cọc đã ghi nhận (`VNĐ`), mã giao dịch, đơn chuyển sang *"Sẵn sàng bay khảo sát"*. |
@@ -345,7 +345,10 @@ Base route: `/api/v3/system-admin/manager-flight-deadline-policies` (`Authorize(
 }
 ```
 - **Ràng buộc:** `minAllowedDeadlineDays` ∈ `[1, 90]`, `maxAllowedDeadlineDays` ∈ `[min, 180]`, `defaultDeadlineDays` ∈ `[min, min(max, 90)]`, `expectedLatestVersion` dùng chống ghi đè đồng thời (`0` cho phiên bản đầu tiên hoặc `null`).
-- **Quy tắc tính mốc deadline:** Lấy ngày giao theo `timeZoneId` (`Asia/Ho_Chi_Minh`) + `deadlineDays` ngày lịch, chốt mốc cuối ngày **`23:59:59.999999` giờ VN** (quy đổi UTC lưu DB).
+- Duyệt đơn chỉ chốt số ngày. Khi `currentFlightDeadlineAt` rỗng, hiển thị “Chờ khách xác nhận lịch”. Không tự cộng ngày từ `assignedAt` hoặc `acceptedAt`.
+- Khi khách xác nhận lịch CAPTURE, hạn là ngày hẹn theo múi giờ chính sách cộng `flightDeadlineDays` ngày lịch, lúc 23:59:59.999999. Yêu cầu đổi lịch trước giờ bắt đầu xóa hạn đến khi khách xác nhận lại. Đổi lịch sau giờ bắt đầu giữ hạn hiện tại.
+- Trong `activeAssignment` của lịch Manager và bảng điều phối, `flightDeadlineStartAt` là giờ bắt đầu. Trước giờ này `daysRemaining` rỗng. Chỉ bật nút xin gia hạn khi `canRequestExtension` là true. Tải lại lịch khi tới giờ, sau khi nhận đơn, đổi lịch hoặc có quyết định của Admin.
+- Gửi sớm trả `409 MANAGER_FLIGHT_NOT_STARTED`. Nếu duyệt yêu cầu gửi sớm hoặc hạn đã thay đổi, API trả `409 MANAGER_EXTENSION_OUTDATED`. Phải hiển thị tệp bằng chứng cho Admin. Backend kiểm tra lại tệp trên MinIO trước khi duyệt.
 
 ### 6.2. Ghi đè `flightDeadlineDays` theo từng đơn khi Duyệt hoặc Gán Manager
 
@@ -454,6 +457,8 @@ Base route: `/api/v3/system-admin/manager-flight-deadline-policies` (`Authorize(
         "assignedAt": "2026-12-09T03:00:00Z",
         "acceptedAt": "2026-12-09T03:15:00Z",
         "flightDeadlineDays": 3,
+        "flightDeadlineStartAt": "2026-12-09T04:00:00Z",
+        "canRequestExtension": true,
         "initialFlightDeadlineAt": "2026-12-12T16:59:59.999999Z",
         "currentFlightDeadlineAt": "2026-12-12T16:59:59.999999Z",
         "deadlineLocalDate": "2026-12-12",
@@ -525,9 +530,9 @@ sequenceDiagram
     Admin->>FE: Kiểm tra policy hạn bay + chọn Manager rảnh từ /managers/availability
     Admin->>FE: Xem chi tiết đơn (có duplicateCompanyWarning) & bấm Duyệt
     FE->>BE: POST /api/v3/system-admin/survey-requests/{id}/approve (kèm flightDeadlineDays tùy chọn)
-    BE->>BE: Sinh TEN-... + Lưu presetFullName & presetPhone + Gán Manager sang BUSY + Chốt Deadline
+    BE->>BE: Sinh TEN-... + Lưu presetFullName & presetPhone + Gán Manager sang BUSY + Lưu số ngày hạn bay
     BE-->>FE: 200 OK (surveyOrderId, orderNumber, flightDeadlineAt, flightDeadlineDays)
-    BE--)Guest: Email: Yêu cầu được chấp nhận (kèm hạn bay dự kiến)
+    BE--)Guest: Email: Yêu cầu được chấp nhận
     BE--)Guest: Email: Mời kích hoạt tài khoản Chủ doanh nghiệp
 
     Guest->>FE: Bấm link Gmail mở /accept-invitation?token=...
@@ -566,10 +571,13 @@ flowchart TD
 ```mermaid
 flowchart TD
     S0["Admin cấu hình Policy hạn bay (POST /manager-flight-deadline-policies)"] --> S1["Admin duyệt đơn hoặc gán Manager AVAILABLE"]
-    S1 -->|"Manager -> BUSY, Assignment -> ASSIGNED, chốt CurrentFlightDeadlineAt"| S2{"Manager phản hồi đơn"}
+    S1 -->|"Manager -> BUSY, Assignment -> ASSIGNED, chốt flightDeadlineDays"| S2{"Manager phản hồi đơn"}
     S2 -->|"POST .../decline (có lý do)"| S3["Assignment -> REJECTED, Manager -> AVAILABLE, Web Notice ADMIN"]
     S2 -->|"POST .../accept"| S4["Assignment -> ACCEPTED (Manager giữ BUSY)"]
-    S4 --> S5{"Đặt / đổi lịch bay / bay lại"}
+    S4 --> C["Đề xuất lịch theo mùa vụ"]
+    C --> D["Khách xác nhận lịch, tính hạn từ ngày hẹn"]
+    D -->|"Đổi lịch trước giờ bắt đầu"| C
+    D -->|"Đến giờ bắt đầu"| S5{"Đặt / đổi lịch bay / bay lại"}
     S5 -->|"Trong hạn (<= CurrentFlightDeadlineAt)"| S6["Cho phép đặt lịch & thực hiện bay"]
     S5 -->|"Vượt hạn -> 409 MANAGER_FLIGHT_DEADLINE_EXCEEDED"| S5A["Upload ảnh/PDF MinIO -> Gửi EXTENSION_REQUEST"]
     S5A -->|"Admin duyệt (POST .../decide)"| S5B["Tịnh tiến CurrentFlightDeadlineAt (giữ nguyên InitialFlightDeadlineAt)"]
